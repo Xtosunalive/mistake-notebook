@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>错题本 · J Dashboard 交互原型</title>
+  <title>错题本 · Mistake Notebook 交互原型</title>
   <meta name="description" content="题卷分离、随卷判题、周期复盘与 Markdown / JSON 真源演示。" />
   <script>
     try {
-      const savedTheme = localStorage.getItem('j_dashboard_mn_theme');
+      const savedTheme = localStorage.getItem('mistake_notebook_mn_theme');
       document.documentElement.dataset.theme = savedTheme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
     } catch (_) { document.documentElement.dataset.theme = 'light'; }
   </script>
@@ -276,7 +276,7 @@
           <i data-lucide="book-open-check" class="w-4 h-4"></i>
         </div>
         <div class="min-w-0">
-          <div class="font-semibold text-sm sm:text-base text-zinc-900 truncate">错题本 <span class="text-zinc-400 font-normal">/</span> J Dashboard</div>
+          <div class="font-semibold text-sm sm:text-base text-zinc-900 truncate">错题本 <span class="text-zinc-400 font-normal">/</span> Mistake Notebook</div>
           <div class="brand-subtitle text-[10px] tracking-wide text-zinc-400">ENGLISH · SPACED REVIEW</div>
         </div>
       </div>
@@ -579,7 +579,7 @@ She is looking forward ___ you. | | to | at | look forward to doing | 词汇/介
     // =========================================================================
     // State Model (Mianshiya-inspired: questions + paper_links + cards + attempts + daily_log)
     // =========================================================================
-    const STORE_KEY = 'j_dashboard_srs_v3_mianshiya';
+    const STORE_KEY = 'mistake_notebook_srs_v3_mianshiya';
 
     function seed() {
       const q1 = {
@@ -820,7 +820,7 @@ She is looking forward ___ you. | | to | at | look forward to doing | 词汇/介
     function toggleTheme() {
       const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
       document.documentElement.dataset.theme = next;
-      try { localStorage.setItem('j_dashboard_mn_theme', next); } catch (_) {}
+      try { localStorage.setItem('mistake_notebook_mn_theme', next); } catch (_) {}
       updateThemeChrome();
       toast(next === 'dark' ? '已切换深色主题' : '已切换浅色主题');
     }
@@ -1720,11 +1720,11 @@ She is looking forward ___ you. | | to | at | look forward to doing | 词汇/介
       const root = document.getElementById('view-vault');
       const p = state.papers.find(x => x.id === vaultPaperId) || state.papers[0];
       let path = '', body = '';
-      if (vaultMode === 'paper_links') { path = '.j-dashboard/english-srs/paper_links.json'; body = JSON.stringify(state.paper_links, null, 2); }
-      else if (vaultMode === 'questions') { path = '.j-dashboard/english-srs/questions.json'; body = JSON.stringify(state.questions, null, 2); }
-      else if (vaultMode === 'cards') { path = '.j-dashboard/english-srs/cards.json'; body = JSON.stringify(state.cards, null, 2); }
-      else if (vaultMode === 'attempts') { path = '.j-dashboard/english-srs/attempts.jsonl'; body = state.attempts.map(a => JSON.stringify(a)).join('\n'); }
-      else if (vaultMode === 'daily') { path = '.j-dashboard/english-srs/daily_log.json'; body = JSON.stringify(state.daily_log, null, 2); }
+      if (vaultMode === 'paper_links') { path = '.mistake-notebook/english-srs/paper_links.json'; body = JSON.stringify(state.paper_links, null, 2); }
+      else if (vaultMode === 'questions') { path = '.mistake-notebook/english-srs/questions.json'; body = JSON.stringify(state.questions, null, 2); }
+      else if (vaultMode === 'cards') { path = '.mistake-notebook/english-srs/cards.json'; body = JSON.stringify(state.cards, null, 2); }
+      else if (vaultMode === 'attempts') { path = '.mistake-notebook/english-srs/attempts.jsonl'; body = state.attempts.map(a => JSON.stringify(a)).join('\n'); }
+      else if (vaultMode === 'daily') { path = '.mistake-notebook/english-srs/daily_log.json'; body = JSON.stringify(state.daily_log, null, 2); }
       else if (vaultMode === 'notebook' && p) { path = p.nb_path; body = genNbMd(p); }
       else if (vaultMode === 'paper' && p) { path = p.path; body = genPaperMd(p); }
 

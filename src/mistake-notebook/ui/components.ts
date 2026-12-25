@@ -113,15 +113,15 @@ export interface CollapsibleCardOptions {
   actions?: string;
   body: string;
   collapsed?: boolean;
-  /** nested：嵌在父卡片正文里的无外框子板块；tabs：把页签并进 J Dashboard 风格标头。 */
+  /** nested：嵌在父卡片正文里的无外框子板块；tabs：把页签并进模块卡片标头。 */
   variant?: "nested" | "tabs";
-  /** 标头内嵌页签（对齐 J Dashboard .jd-module-header-extra），放在标题和右侧操作之间。 */
+  /** 标头内嵌页签，放在标题和右侧操作之间。 */
   headerExtra?: string;
   className?: string;
   titleAttr?: string;
 }
 
-// 对齐 J Dashboard ModuleCard：标头仅保留标题、右侧操作区与折叠交互，正文由 WAAPI 驱动高度/内边距/透明度过渡。
+// 统一模块卡片：标头仅保留标题、右侧操作区与折叠交互，正文由 WAAPI 驱动高度/内边距/透明度过渡。
 const CARD_EASE = "cubic-bezier(0.42, 0, 0.58, 1)";
 const CARD_DURATION_MIN = 240;
 const CARD_DURATION_MAX = 320;
@@ -206,7 +206,7 @@ export interface TaskRowOptions {
   actions?: string;
 }
 
-/** 全局共享待办任务行：对齐 J Dashboard .jd-task-row 的 DOM 结构，页面只传数据与动作。 */
+/** 全局共享待办任务行：统一 DOM 结构，页面只传数据与动作。 */
 export function taskRow(options: TaskRowOptions): string {
   const tag = options.tag || "div";
   const textTag = tag === "button" ? "span" : "div";

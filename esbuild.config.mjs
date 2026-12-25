@@ -3,7 +3,7 @@ import process from "process";
 import builtins from "builtin-modules";
 
 const banner = `/*
- * J Dashboard Mistake Notebook for Obsidian (v1.0.0)
+ * Mistake Notebook for Obsidian (v1.0.0)
  */`;
 
 const production = process.argv[2] === "production";

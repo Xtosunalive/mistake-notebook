@@ -1,6 +1,6 @@
 # 错题本（Obsidian 插件）
 
-基于 `jidashboard` 工程基座构建的英语错题本插件。工程层复用 Obsidian TypeScript、esbuild、主视图 / 命令 / 设置页能力；业务层采用四步流程、题卷分离、自动判分、艾宾浩斯扩张间隔调度（答对后 5 / 10 / 20 天逐次拉长，封顶 60 天）和按区间查看的学习分析。
+面向 Obsidian 的英语错题本插件（`mistake-notebook`）。基于 Obsidian TypeScript、esbuild、主视图 / 命令 / 设置页能力构建；业务层采用四步流程、题卷分离、自动判分、艾宾浩斯扩张间隔调度（答对后 5 / 10 / 20 天逐次拉长，封顶 60 天）和按区间查看的学习分析。
 
 ## 主流程
 
@@ -13,7 +13,7 @@
 
 ## 数据真源
 
-默认数据目录：`.j-dashboard/english-srs/`
+默认数据目录：`.mistake-notebook/english-srs/`
 
 - `papers.json`：卷子元数据与导入指纹 `import_key`
 - `questions.json`：单题唯一正文，按 `stem_key` 去重
@@ -28,7 +28,7 @@
 
 ## Markdown 契约
 
-当前采用单向、可检查的资产契约。`.j-dashboard/english-srs/` 是题目、复习状态、排期和作答流水的唯一状态源。原卷 Markdown 由用户填写，插件生成的原卷草稿在确认导入后会补齐 frontmatter、题目唯一标识和 Block ID。手动打开的 Markdown 仍按用户文件读取。随卷错题本由插件生成并同步。
+当前采用单向、可检查的资产契约。`.mistake-notebook/english-srs/` 是题目、复习状态、排期和作答流水的唯一状态源。原卷 Markdown 由用户填写，插件生成的原卷草稿在确认导入后会补齐 frontmatter、题目唯一标识和 Block ID。手动打开的 Markdown 仍按用户文件读取。随卷错题本由插件生成并同步。
 
 导入页提供「从原卷模板新建」。点击后插件会读取 `原卷模板.md`，在卷子目录创建并打开一份新的 Markdown。填写题目后回到错题本，点击「读取选中的文件」，插件会按 `## Q1 标题`、题干、`- A. 选项`、`> **答案：**`、`> **解析：**` 和标签行解析题目，再进入原有的检查解析和确认导入流程。模板可以自由调整说明文字和视觉结构，题目标题和答案标记需要保留，保证插件能识别内容。
 
@@ -48,7 +48,7 @@ npm run test:domain # 领域与调度回归
 npm run build       # UI 门禁 + 类型检查 + 生产构建 main.js 与 styles.css
 ```
 
-调试安装：把本目录复制到 `<vault>/.obsidian/plugins/j-dashboard-mistake-notebook/`，或将构建产物 `main.js`、`manifest.json`、`styles.css` 放入同名插件目录后启用。
+调试安装：把本目录复制到 `<vault>/.obsidian/plugins/mistake-notebook/`，或将构建产物 `main.js`、`manifest.json`、`styles.css` 放入同名插件目录后启用。
 
 ## 代码结构
 
@@ -110,4 +110,4 @@ src/mistake-notebook/
 
 ## 界面约定
 
-- 模块卡片统一采用 J Dashboard 风格标头：左侧标题与副标题、右侧操作区、末尾 chevron；点击标头或箭头收起/展开，折叠状态保存在本地。
+- 模块卡片统一采用标准标头：左侧标题与副标题、右侧操作区、末尾 chevron；点击标头或箭头收起/展开，折叠状态保存在本地。

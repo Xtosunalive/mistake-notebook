@@ -6,16 +6,16 @@ import { tmpdir } from "node:os";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const vault = "obsidian-sample-vault";
-const pluginId = "j-dashboard-mistake-notebook";
+const pluginId = "mistake-notebook";
 const pluginDir = join(root, "obsidian-sample-vault/.obsidian/plugins", pluginId);
 const paperDir = join(root, "obsidian-sample-vault/04-项目/英语/试卷");
-const dataDir = join(root, "obsidian-sample-vault/.j-dashboard/english-srs");
+const dataDir = join(root, "obsidian-sample-vault/.mistake-notebook/english-srs");
 const shots = join(root, "tests/ui-baseline");
 mkdirSync(shots, { recursive: true });
 
 // 视觉冒烟使用示例数据，但不能把示例状态永久写回用户正在查看的仓库。
 // 先快照试卷目录和数据目录，在正常结束、报错和收到中断信号时恢复。
-const backupRoot = mkdtempSync(join(tmpdir(), "j-dashboard-smoke-"));
+const backupRoot = mkdtempSync(join(tmpdir(), "mistake-notebook-smoke-"));
 const backupPaperDir = join(backupRoot, "papers");
 const backupDataDir = join(backupRoot, "data");
 cpSync(paperDir, backupPaperDir, { recursive: true });
@@ -200,7 +200,7 @@ try {
     if (notebookMd.includes(marker)) throw new Error(`随卷错题本 Markdown 残留标记 ${marker}`);
   }
   if (!notebookMd.includes("Q3 拼写 environment")) throw new Error("随卷错题本缺少题目锚点");
-  if (!notebookMd.includes("j-dashboard-review") || !notebookMd.includes("^nb-")) throw new Error("随卷错题本缺少隐藏唯一标识");
+  if (!notebookMd.includes("mistake-notebook-review") || !notebookMd.includes("^nb-")) throw new Error("随卷错题本缺少隐藏唯一标识");
   for (const template of ["原卷模板.md", "随卷错题本模板.md"]) {
     readFileSync(join(root, "obsidian-sample-vault/07-模板/错题本", template), "utf8");
   }

@@ -1,5 +1,5 @@
 {
-  "name": "obsidian-j-dashboard-mistake-notebook",
+  "name": "obsidian-mistake-notebook",
   "version": "1.0.0",
   "description": "错题本 —— 面向 Obsidian 的英语错题导入、判分、周期复习与学习复盘插件",
   "main": "main.js",

@@ -233,7 +233,7 @@ test("页面与随卷 Markdown 不暴露块 ID、内联字段等底层标记", (
   assert.doesNotMatch(uiSource, /#\^/);
   assert.doesNotMatch(uiSource, /local_block_id/);
   // 结构化模板把 qid、paper_id 与 Block ID 写进隐藏契约，阅读视图不展示这些字段。
-  assert.match(markdown, /j-dashboard-question|j-dashboard-review/);
+  assert.match(markdown, /mistake-notebook-question|mistake-notebook-review/);
   assert.match(markdown, /\^nb-\$\{link\.local_block_id\}/);
   assert.match(markdown, /questionHeading/);
   assert.match(markdown, /<%\s*\.\.\.\s*%>|Templater/);
@@ -379,7 +379,7 @@ test("学习分析只保留成效、诊断与行动，复盘错题库只放错�
   assert.match(analysis, /data-priority-tab="\$\{bucket\.id\}"[\s\S]*?mn-header-tab-count/, "优先处理应使用带计数的轻量页签");
   assert.match(view, /variant: "tabs"[\s\S]*?headerExtra: `<div class="mn-header-tabs"/, "优先处理页签应并进共享卡片标头");
   assert.match(analysis, /role="tabpanel"[\s\S]*?data-priority-panel/, "优先处理应按页签切换题干列表");
-  assert.match(allCss, /\.mn-root button\.mn-header-tab\.is-active::after \{[^}]*background: var\(--mn-tab-underline\)/, "标头页签需要 J Dashboard 同款中性选中底线");
+  assert.match(allCss, /\.mn-root button\.mn-header-tab\.is-active::after \{[^}]*background: var\(--mn-tab-underline\)/, "标头页签需要统一中性选中底线");
 
   // 错题队列：筛选与开始复习放进统一卡片标头 actions，正文只包住行本身。
   assert.match(home, /id: "home-bank"[\s\S]*?actions: `\$\{this\.dropdownHtml[\s\S]*?data-home-primary/, "待复习列表筛选和开始复习应放进统一卡片标头");
@@ -460,7 +460,7 @@ test("今日复习合并错题队列，只保留主入口和文件契约", () =>
   assert.match(home, /id: "home-bank"[\s\S]*?actions: `[\s\S]*?data-home-primary/, "开始复习按钮应位于列表标头右侧");
   assert.equal((home.match(/actionButton\(\{[^}]*variant: "primary"/g) || []).length, 1, "今日复习每屏只允许一个实心主按钮");
   assert.doesNotMatch(home, /mn-home-stats|mn-home-grid|mn-home-papers|mn-home-next|最近卷子|data-home-paper|data-home-next|mn-home-queue/, "首页仍堆叠旧队列块或重复统计");
-  assert.match(allCss, /\.mn-task-row \{[^}]*flex-wrap: wrap[^}]*padding: 5px 8px/, "待办任务行应统一走 J Dashboard 紧凑行距");
+  assert.match(allCss, /\.mn-task-row \{[^}]*flex-wrap: wrap[^}]*padding: 5px 8px/, "待办任务行应统一走紧凑行距");
   assert.match(view, /taskRow\(\{\s*className: "mn-bank-row"/, "待复习列表应复用共享 taskRow 组件");
   assert.match(allCss, /\.mn-root \.mn-task-index,[\s\S]*?\.mn-modal \.mn-task-index \{[^}]*min-width: 20px[^}]*white-space: nowrap/, "待办任务行左侧应只显示题号数字");
   assert.match(allCss, /\.mn-task-src \{[^}]*order: 3[^}]*margin-left: 24px/, "待办任务行来源需要缩进到正文下方");
@@ -526,7 +526,7 @@ test("字体与间距遵循统一尺度", () => {
   }
 });
 
-test("全局模块卡片统一为 J Dashboard 标头加可点击收起", () => {
+test("全局模块卡片统一为标准标头加可点击收起", () => {
   for (const id of ["home-bank", "import-card", "import-papers", "analysis-overview", "analysis-tags", "analysis-priority", "notebook-cleared", "vault-card"]) {
     assert.match(view, new RegExp(`collapsibleCard\\(\\{[\\s\\S]*?id: "${id}"`), `页面卡片 ${id} 未走统一可折叠卡片`);
   }
@@ -537,19 +537,19 @@ test("全局模块卡片统一为 J Dashboard 标头加可点击收起", () => {
   assert.match(modalTs, /mn-app-modal-head[\s\S]*?mn-app-modal-body[\s\S]*?mn-app-modal-foot/, "AppModal 缺少固定顶栏 / 滚动正文 / 可选底栏三段插槽");
   assert.doesNotMatch(modalTs, /collapsibleCard\(|bindCollapsibleCards\(/, "弹窗内不应再嵌套可折叠卡片");
   assert.match(css.get("components.css"), /\.mn-card-head \{[^}]*cursor: pointer/, "卡片标头需要可点击指针");
-  assert.match(css.get("components.css"), /\.mn-card-head-title \{[^}]*font-size: var\(--mn-font-card-title\)[^}]*font-weight: 600/, "卡片标头字号字重应对齐 J Dashboard");
-  assert.match(css.get("tokens.css"), /--mn-font-card-title:\s*14px/, "卡片标头应使用对齐 J Dashboard 的 14px 令牌");
-  assert.match(css.get("components.css"), /\.mn-card-head \{[^}]*display: flex[^}]*align-items: center[^}]*gap: 8px[^}]*min-height: 46px[^}]*padding: 0 14px/, "卡片标头需完整对齐 J Dashboard 的统一行高与布局");
+  assert.match(css.get("components.css"), /\.mn-card-head-title \{[^}]*font-size: var\(--mn-font-card-title\)[^}]*font-weight: 600/, "卡片标头字号字重应保持统一");
+  assert.match(css.get("tokens.css"), /--mn-font-card-title:\s*14px/, "卡片标头应使用 14px 令牌");
+  assert.match(css.get("components.css"), /\.mn-card-head \{[^}]*display: flex[^}]*align-items: center[^}]*gap: 8px[^}]*min-height: 46px[^}]*padding: 0 14px/, "卡片标头需保持统一行高与布局");
   assert.doesNotMatch(css.get("components.css"), /\.mn-card-head-icon/, "模块卡片标头不再渲染前置小图标");
   assert.doesNotMatch(readFileSync(join(sourceRoot, "ui/components.ts"), "utf8"), /mn-card-head-icon/, "模块卡片标头不得回流前置小图标");
-  assert.match(css.get("components.css"), /\.mn-card-head-actions \{[^}]*gap: 2px/, "标头操作区需对齐 J Dashboard 的 2px 间距");
-  assert.match(css.get("components.css"), /\.mn-card-body \{[^}]*--mn-body-pad-y: 12px[^}]*padding: var\(--mn-body-pad-y\) 14px[^}]*overflow: hidden/, "卡片正文需对齐 J Dashboard 的 12px/14px 内边距");
+  assert.match(css.get("components.css"), /\.mn-card-head-actions \{[^}]*gap: 2px/, "标头操作区需使用 2px 间距");
+  assert.match(css.get("components.css"), /\.mn-card-body \{[^}]*--mn-body-pad-y: 12px[^}]*padding: var\(--mn-body-pad-y\) 14px[^}]*overflow: hidden/, "卡片正文需使用 12px/14px 内边距");
   const cardHelperTs = readFileSync(join(sourceRoot, "ui/components.ts"), "utf8");
   assert.match(cardHelperTs, /role="heading" aria-level="2"[\s\S]*?mn-card-head-title/, "卡片标头需具备 heading 语义与标题");
   assert.doesNotMatch(cardHelperTs, /data-icon="\$\{escapeHtml\(icon\)\}"/, "卡片标头不再输出前置图标");
   assert.doesNotMatch(cardHelperTs, /data-card-toggle|mn-card-collapse/, "卡片标头不再渲染独立的折叠箭头按钮，点击标头即可收起");
   const cardHelper = readFileSync(join(sourceRoot, "ui/components.ts"), "utf8");
-  assert.match(cardHelper, /CARD_EASE = "cubic-bezier\(0\.42, 0, 0\.58, 1\)"/, "卡片折叠缓动需要对齐 J Dashboard");
-  assert.match(cardHelper, /body\.animate\([\s\S]*?fill: "forwards"/, "卡片收起/展开需使用 J Dashboard 同款 WAAPI 高度透明度动画");
+  assert.match(cardHelper, /CARD_EASE = "cubic-bezier\(0\.42, 0, 0\.58, 1\)"/, "卡片折叠缓动需使用统一曲线");
+  assert.match(cardHelper, /body\.animate\([\s\S]*?fill: "forwards"/, "卡片收起/展开需使用 WAAPI 高度透明度动画");
   assert.doesNotMatch(css.get("components.css"), /\.mn-card-collapse/, "折叠箭头按钮的样式应一并删除");
 });

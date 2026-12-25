@@ -215,8 +215,8 @@ test("指标、错误分布与 Markdown 双向链接", () => {
   assert.ok(notebookMd.includes("待重做"));
   assert.ok(notebookMd.includes("> [!answer]-"));
   assert.ok(!notebookMd.includes("🔁"));
-  assert.ok(paperMd.includes("j-dashboard-question"));
-  assert.ok(notebookMd.includes("j-dashboard-review"));
+  assert.ok(paperMd.includes("mistake-notebook-question"));
+  assert.ok(notebookMd.includes("mistake-notebook-review"));
   const structuredPaperTemplate = [
     "---",
     "paper_id: {{paper_id}}",
@@ -249,13 +249,13 @@ test("指标、错误分布与 Markdown 双向链接", () => {
   const manualNotebookMd = generateNotebookMarkdown(state, manualPaper, structuredNotebookTemplate);
   assert.ok(structuredPaperMd.includes("paper_id: p1"));
   assert.ok(structuredPaperMd.includes("question_count: 1"));
-  assert.ok(structuredPaperMd.includes("j-dashboard-question"));
+  assert.ok(structuredPaperMd.includes("mistake-notebook-question"));
   assert.ok(structuredPaperMd.includes("qid: q-1"));
   assert.ok(structuredPaperMd.includes("^q01-0001"));
   assert.equal(parseBatchInput(structuredPaperMd).items.length, 1);
   assert.ok(structuredNotebookMd.includes("paper_id: p1"));
   assert.ok(structuredNotebookMd.includes("active_count: 1"));
-  assert.ok(structuredNotebookMd.includes("j-dashboard-review"));
+  assert.ok(structuredNotebookMd.includes("mistake-notebook-review"));
   assert.ok(structuredNotebookMd.includes("^nb-q01-0001"));
   assert.ok(structuredNotebookMd.includes("[[04-项目/英语/试卷/周测#^q01-0001|Q1 现在完成时]]"));
   assert.ok(manualNotebookMd.includes("[[04-项目/英语/试卷/周测#Q1 现在完成时|Q1 现在完成时]]"));

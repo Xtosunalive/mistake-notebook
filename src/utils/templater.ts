@@ -74,7 +74,7 @@ export async function renderWithTemplater(
     const rendered = await templater.parse_template(config, content);
     return typeof rendered === "string" ? rendered : null;
   } catch (err) {
-    console.warn("J Dashboard: Templater 渲染失败，模板标签保持原样", err);
+    console.warn("错题本: Templater 渲染失败，模板标签保持原样", err);
     return null;
   }
 }

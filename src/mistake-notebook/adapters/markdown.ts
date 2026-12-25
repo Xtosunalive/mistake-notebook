@@ -15,7 +15,7 @@ schema: v1.3
 paper_id: "{{paper_id}}"
 title: "{{title}}"
 date: "{{date}}"
-j_dashboard_source: "{{j_dashboard_source}}"
+mistake_notebook_source: "{{mistake_notebook_source}}"
 tags: []
 updated_at: "{{updated_at}}"
 notebook: "{{notebook_link}}"
@@ -57,7 +57,7 @@ paper_id: "{{paper_id}}"
 title: "{{title}}-错题本"
 date: "{{date}}"
 tags: []
-j_dashboard_source: "{{j_dashboard_source}}"
+mistake_notebook_source: "{{mistake_notebook_source}}"
 updated_at: "{{updated_at}}"
 source_paper: "{{paper_link}}"
 active_count: "{{active_count}}"
@@ -149,7 +149,7 @@ function paperTemplateVars(
     question_count: String(links.length),
     wrong_count: String(activeCount),
     source_hash: paper.import_key || "",
-    j_dashboard_source: "true",
+    mistake_notebook_source: "true",
     updated_at: nowIso(),
   };
 }
@@ -160,7 +160,7 @@ function structuredPaperMetadata(
   link: PaperLink,
 ): string {
   return [
-    "<!-- j-dashboard-question",
+    "<!-- mistake-notebook-question",
     `qid: ${question.qid}`,
     `paper_id: ${paper.id}`,
     `local_block_id: ${link.local_block_id}`,
@@ -185,7 +185,7 @@ function structuredNotebookMetadata(
   attemptCount: number,
 ): string {
   return [
-    "<!-- j-dashboard-review",
+    "<!-- mistake-notebook-review",
     `qid: ${question.qid}`,
     `paper_id: ${paper.id}`,
     `local_block_id: ${link.local_block_id}`,
