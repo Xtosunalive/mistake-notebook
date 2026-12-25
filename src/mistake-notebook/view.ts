@@ -435,6 +435,7 @@ export class MistakeNotebookView extends ItemView {
   private requestTab(tab: MainTab): void {
     const activate = () => {
       this.activeTab = tab;
+      if (tab === "import") this.importStep = 1;
       this.render();
     };
     if (this.reviewSession) {
