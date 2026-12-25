@@ -3,6 +3,26 @@
 本文件记录 `mistake-notebook`（错题本）插件的迭代与变更记录。
 新增功能时请在顶部追加一条。
 
+## [2.0.0](https://github.com/Xtosunalive/mistake-notebook/compare/v1.0.0...v2.0.0) (2026-12-25)
+
+
+### ⚠ BREAKING CHANGES
+
+* rebrand completely to mistake-notebook and remove legacy jidashboard files ([#5](https://github.com/Xtosunalive/mistake-notebook/issues/5))
+
+### Features
+
+* adapt paths, atomic writes, parsing and desktop styles for Windows ([#1](https://github.com/Xtosunalive/mistake-notebook/issues/1)) ([055cef8](https://github.com/Xtosunalive/mistake-notebook/commit/055cef86c84bdcdc95eaef71244bf2277e8b5012e1899e23ed199cfbb156bddf))
+* rebrand completely to mistake-notebook and remove legacy jidashboard files ([#5](https://github.com/Xtosunalive/mistake-notebook/issues/5)) ([2556feb](https://github.com/Xtosunalive/mistake-notebook/commit/2556febbede5fafb401221cfe548e0e41f3b374bb859cc74e6f2192e376dfc2b))
+* 复习作答回路键盘化并保留提交后选项标对错 ([#9](https://github.com/Xtosunalive/mistake-notebook/issues/9)) ([2881097](https://github.com/Xtosunalive/mistake-notebook/commit/288109737220000f1255b6ff40c50874e3b26fbfb82e6ec49268ad9a0c0fb356))
+* 适配 Windows 端路径、写盘、文本解析与桌面样式 ([#1](https://github.com/Xtosunalive/mistake-notebook/issues/1)) ([0e29861](https://github.com/Xtosunalive/mistake-notebook/commit/0e29861fe628b6edcbb302debb8f70ebda17c13528463f655d6845ebe60904f2))
+
+
+### Bug Fixes
+
+* restore import flow after legacy data migration ([#7](https://github.com/Xtosunalive/mistake-notebook/issues/7)) ([0f93614](https://github.com/Xtosunalive/mistake-notebook/commit/0f936148134ab2719f972cb103c3850fd69e9d7eb48e2476d0df164b9b14ce6c))
+* 修复 SHA-256 仓库在 Actions 中的 checkout 失败 ([#12](https://github.com/Xtosunalive/mistake-notebook/issues/12)) ([b082430](https://github.com/Xtosunalive/mistake-notebook/commit/b082430e70e45480159782d70da183df95fa77102846348d2d7a64ce5672d67a))
+
 ## 2026-12-25
 
 ### 界面收敛：图标按钮、精简文案、自定义下拉
