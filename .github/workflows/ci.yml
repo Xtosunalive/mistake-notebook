@@ -16,7 +16,18 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      # 本仓库是 sha256 对象格式，actions/checkout 默认 git init 成 sha1 后按 64 位 SHA 取包会失败。
+      # 用 git clone 让客户端按服务端协商对象格式，PR 再补拉 pull/<n>/merge 引用。
+      - name: Checkout
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git clone --depth=1 "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" .
+          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
+            git fetch --depth=1 origin "refs/pull/${{ github.event.pull_request.number }}/merge" || git fetch --depth=1 origin "refs/pull/${{ github.event.pull_request.number }}/head"
+            git checkout --detach FETCH_HEAD
+          fi
       - uses: actions/setup-node@v4
         with:
           node-version: 20
