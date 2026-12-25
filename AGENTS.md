@@ -32,7 +32,7 @@ Issue（定边界） → 独立分支 + Conventional Commits（干活） → PR�
 ---
 
 ## 3. 五条不可突破的代码铁律
-1. **SSOT 与只增流水**：`.j-dashboard/english-srs/` 是唯一状态源；所有写盘必须走 `MistakeNotebookStore.serialize` 串行队列；`attempts.jsonl` 与 `rounds.jsonl` 只追加、不覆写；不主动破坏用户手动编写的原卷 Markdown。
+1. **SSOT 与只增流水**：`.mistake-notebook/english-srs/` 是唯一状态源；所有写盘必须走 `MistakeNotebookStore.serialize` 串行队列；`attempts.jsonl` 与 `rounds.jsonl` 只追加、不覆写；不主动破坏用户手动编写的原卷 Markdown。
 2. **跨平台安全（macOS / Windows）**：Vault 内部路径统一 `/`（`cleanFolder`/`joinPath`/`normalizePath`）；文件名经 `safeFileName` 过滤控制字符、末尾空格/点号与 Windows 保留名；文本/JSON 读取剥离 UTF-8 BOM 并兼容 `\r\n` / `\r`。
 3. **UI 令牌与静态门禁**：样式只改 `src/mistake-notebook/styles/`（根 `styles.css` 为构建产物）；字阶/圆角/颜色/边框只引用 `--mn-*` 令牌；按钮选择器必须写成 `.mn-root button.mn-*` / `.mn-modal button.mn-*`；改动界面必过 `npm run test:ui`。
 4. **范围纯净与零兼容层**：严格按 Issue 边界施工；废弃代码/样式整链清理，不留死分支。
