@@ -112,10 +112,31 @@
   scrollbar-width: none;
 }
 
-.mn-nav::-webkit-scrollbar,
+.mn-nav::-webkit-scrollbar {
+  display: none;
+}
+
+.mn-body,
+.mn-code {
+  scrollbar-width: thin;
+  scrollbar-color: var(--mn-border) transparent;
+}
+
 .mn-body::-webkit-scrollbar,
 .mn-code::-webkit-scrollbar {
-  display: none;
+  width: 6px;
+  height: 6px;
+}
+
+.mn-body::-webkit-scrollbar-track,
+.mn-code::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.mn-body::-webkit-scrollbar-thumb,
+.mn-code::-webkit-scrollbar-thumb {
+  border-radius: var(--mn-radius-sm);
+  background: var(--mn-border);
 }
 
 .mn-root .mn-tab,
@@ -191,7 +212,6 @@
   overflow: auto;
   padding: 24px 24px 40px;
   background: var(--mn-surface);
-  scrollbar-width: none;
 }
 
 .mn-body-inner {

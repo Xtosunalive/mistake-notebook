@@ -65,13 +65,23 @@ export function yamlString(value: string): string {
   return JSON.stringify(String(value ?? ""));
 }
 
+const WINDOWS_RESERVED_NAME = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i;
+
+export function stripBom(value: string): string {
+  return String(value ?? "").replace(/^\uFEFF/, "");
+}
+
 export function safeFileName(value: string): string {
-  return String(value || "未命名卷子")
-    .replace(/[\\/:*?"<>|#^[\]]/g, "-")
+  let cleaned = String(value || "未命名卷子")
+    .replace(/[\x00-\x1f\\/:*?"<>|#^[\]]/g, "-")
     .replace(/\s+/g, " ")
-    .replace(/\.+$/g, "")
     .trim()
-    .slice(0, 100) || "未命名卷子";
+    .slice(0, 100)
+    .replace(/[. ]+$/g, "")
+    .trim();
+  if (!cleaned) return "未命名卷子";
+  if (WINDOWS_RESERVED_NAME.test(cleaned)) cleaned = `_${cleaned}`;
+  return cleaned;
 }
 
 export function cleanFolder(value: string): string {
@@ -85,7 +95,7 @@ export function cleanFolder(value: string): string {
 
 export function joinPath(...parts: string[]): string {
   return parts
-    .flatMap((part) => String(part || "").split("/"))
+    .flatMap((part) => String(part || "").replace(/\\/g, "/").split("/"))
     .map((part) => part.trim())
     .filter(Boolean)
     .join("/");
