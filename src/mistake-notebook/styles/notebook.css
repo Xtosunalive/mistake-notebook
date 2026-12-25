@@ -762,3 +762,71 @@
   width: min(100%, 320px);
   height: var(--mn-control-height-sm);
 }
+
+.mn-resume-body {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.mn-resume-copy {
+  margin: 0;
+  color: var(--mn-muted);
+  font-size: var(--mn-font-sm);
+  line-height: 1.6;
+}
+
+.mn-resume-actions,
+.mn-summary-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mn-review-summary {
+  width: 100%;
+  max-width: var(--mn-reading-width);
+  margin: 0 auto;
+}
+
+.mn-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 12px;
+}
+
+.mn-summary-cell {
+  display: grid;
+  gap: 4px;
+  padding: 12px 16px;
+  border: var(--mn-line);
+  border-radius: var(--mn-radius-sm);
+  background: var(--mn-canvas);
+}
+
+.mn-summary-cell strong {
+  color: var(--mn-text);
+  font-family: var(--mn-font-mono);
+  font-size: var(--mn-font-lg);
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.mn-summary-cell span {
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+}
+
+.mn-summary-note {
+  margin: 12px 0 0;
+  color: var(--mn-muted);
+  font-size: var(--mn-font-sm);
+  line-height: 1.6;
+}
+
+.mn-summary-actions {
+  margin-top: 16px;
+}

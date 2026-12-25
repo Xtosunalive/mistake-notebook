@@ -5,7 +5,15 @@ import { errorDistribution, reviewMetrics } from "../src/mistake-notebook/domain
 import { dailySeries, previousSeries, rangeStats } from "../src/mistake-notebook/domain/analysis";
 import { buildReviewQueue, filterQueueRows, itemsForRows, priorityQueueItems, queueCounts, reviewItemForQuestion, tagQueueItems } from "../src/mistake-notebook/domain/review-queue";
 import {
+  createReviewSession,
+  restoreReviewSession,
+  sessionSummary,
+  toReviewSessionSnapshot,
+  wrongRetryItems,
+} from "../src/mistake-notebook/domain/review-session";
+import {
   applyCorrect,
+  applyManualMastered,
   applyWrong,
   consolidationIntervalDays,
   consolidationLadder,
@@ -512,6 +520,117 @@ test("首页队列口径：默认列表、状态筛选、标签/搜索交集与�
   assert.deepEqual(priorityQueueItems(state, "returned", today).map((item) => item.qid), ["q2"]);
   assert.deepEqual(reviewItemForQuestion(state, "q4"), { qid: "q4", paperId: "p1" }, "详情练这题不要求卡片仍在复习队列");
   assert.equal(reviewItemForQuestion(state, "q5"), null, "无关联卷子不能进入会话");
+});
+
+test("复习会话快照恢复：校验失效题、越界与损坏回退", () => {
+  const state = emptyState();
+  state.papers = [
+    { id: "p1", title: "卷一", path: "a.md", nb_path: "a-nb.md", created_at: today },
+    { id: "p2", title: "卷二", path: "b.md", nb_path: "b-nb.md", created_at: today },
+  ];
+  state.questions = [
+    { qid: "q1", question_no: 1, title: "t1", type: "single_choice", stem: "题干一", stem_key: "k1", options: [], answer: "A", explain: "", tags: [] },
+    { qid: "q2", question_no: 2, title: "t2", type: "single_choice", stem: "题干二", stem_key: "k2", options: [], answer: "B", explain: "", tags: [] },
+    { qid: "q3", question_no: 3, title: "t3", type: "fill_blank", stem: "题干三", stem_key: "k3", options: [], answer: "x", explain: "", tags: [] },
+  ];
+  state.paper_links = [
+    { paper_id: "p1", qid: "q1", order: 1, local_block_id: "b1" },
+    { paper_id: "p2", qid: "q2", order: 1, local_block_id: "b2" },
+    { paper_id: "p1", qid: "q3", order: 2, local_block_id: "b3" },
+  ];
+  const items = [
+    { qid: "q1", paperId: "p1" },
+    { qid: "q2", paperId: "p2" },
+    { qid: "q3", paperId: "p1" },
+  ];
+  const paused = createReviewSession(items);
+  paused.index = 1;
+  paused.drafts = { q2: "B", q3: "C" };
+  const snapshot = toReviewSessionSnapshot(paused);
+  const roundTrip = restoreReviewSession(state, JSON.parse(JSON.stringify(snapshot)));
+  assert.ok(roundTrip);
+  assert.equal(roundTrip.index, 1);
+  assert.equal(roundTrip.submitted, false);
+  assert.equal(roundTrip.drafts.q2, "B");
+  assert.equal(roundTrip.drafts.q3, "C");
+
+  const prunedState = { ...state, paper_links: state.paper_links.filter((link) => !(link.qid === "q2" && link.paper_id === "p2")) };
+  const pruned = restoreReviewSession(prunedState, snapshot);
+  assert.ok(pruned);
+  assert.deepEqual(pruned.items.map((item) => item.qid), ["q1", "q3"]);
+  assert.equal(pruned.index, 1, "当前题失效后在校验后的合法题中重新定位");
+  assert.equal(pruned.drafts.q2, undefined, "失效题的草稿一并丢弃");
+  assert.equal(pruned.drafts.q3, "C");
+
+  const submitted = createReviewSession(items);
+  submitted.index = 0;
+  submitted.submitted = true;
+  submitted.result = false;
+  submitted.submittedAnswer = "D";
+  submitted.previousAnswer = "B";
+  submitted.outcomes = { q1: "wrong" };
+  const restoredSubmitted = restoreReviewSession(state, toReviewSessionSnapshot(submitted));
+  assert.ok(restoredSubmitted);
+  assert.equal(restoredSubmitted.submitted, true);
+  assert.equal(restoredSubmitted.result, false);
+  assert.equal(restoredSubmitted.submittedAnswer, "D");
+  assert.equal(restoredSubmitted.previousAnswer, "B");
+  assert.equal(restoredSubmitted.outcomes.q1, "wrong");
+
+  assert.equal(restoreReviewSession(state, { ...snapshot, version: 2 }), null, "版本不符直接失效");
+  assert.equal(restoreReviewSession(state, { ...snapshot, index: 9 }), null, "越界下标直接失效");
+  assert.equal(restoreReviewSession(state, "bad"), null, "损坏快照直接失效");
+  assert.equal(restoreReviewSession(state, { ...snapshot, items: [{ qid: "nope", paperId: "nope" }] }), null, "全部失效时丢弃会话");
+});
+
+test("会话汇总与错题再练只统计本轮处理结果", () => {
+  const state = emptyState();
+  state.papers = [{ id: "p1", title: "卷一", path: "a.md", nb_path: "a-nb.md", created_at: today }];
+  state.questions = [
+    { qid: "q1", question_no: 1, title: "t1", type: "single_choice", stem: "题干一", stem_key: "k1", options: [], answer: "A", explain: "", tags: [] },
+    { qid: "q2", question_no: 2, title: "t2", type: "single_choice", stem: "题干二", stem_key: "k2", options: [], answer: "B", explain: "", tags: [] },
+    { qid: "q3", question_no: 3, title: "t3", type: "fill_blank", stem: "题干三", stem_key: "k3", options: [], answer: "x", explain: "", tags: [] },
+  ];
+  state.paper_links = [
+    { paper_id: "p1", qid: "q1", order: 1, local_block_id: "b1" },
+    { paper_id: "p1", qid: "q2", order: 2, local_block_id: "b2" },
+    { paper_id: "p1", qid: "q3", order: 3, local_block_id: "b3" },
+  ];
+  const session = createReviewSession([
+    { qid: "q1", paperId: "p1" },
+    { qid: "q2", paperId: "p1" },
+    { qid: "q3", paperId: "p1" },
+  ]);
+  session.outcomes = { q1: "wrong", q2: "correct", q3: "skipped" };
+  assert.deepEqual(sessionSummary(session), { total: 3, processed: 3, remaining: 0, correct: 1, wrong: 1, skipped: 1, mastered: 0 });
+  assert.deepEqual(wrongRetryItems(state, session), [{ qid: "q1", paperId: "p1" }]);
+
+  session.outcomes = { q1: "wrong", q2: "mastered" };
+  assert.deepEqual(sessionSummary(session), { total: 3, processed: 2, remaining: 1, correct: 0, wrong: 1, skipped: 0, mastered: 1 }, "未处理题计为剩余，不进入完成统计");
+  assert.deepEqual(wrongRetryItems(state, session), [{ qid: "q1", paperId: "p1" }]);
+  const brokenState = { ...state, paper_links: state.paper_links.filter((link) => link.qid !== "q1") };
+  assert.deepEqual(wrongRetryItems(brokenState, session), [], "关联卷子失效的错题不再进入重练");
+});
+
+test("手动已掌握：移出待复习并停排，不伪造作答历史", () => {
+  const { card } = createWrongCard("q1", "A", DEFAULT_REVIEW_CONFIG, today);
+  const before = {
+    last_result: card.schedule.last_result,
+    last_attempt_at: card.schedule.last_attempt_at,
+    total_planned_appearances: card.schedule.total_planned_appearances,
+  };
+  const transition = applyManualMastered(card, "2026-12-26T10:00:00+08:00");
+  assert.equal(transition.dueAfter, null);
+  assert.match(transition.actionTaken, /手动标记已掌握/);
+  assert.equal(card.status, "mastered");
+  assert.equal(card.in_notebook, false);
+  assert.equal(card.mastered_at, "2026-12-26T10:00:00+08:00");
+  assert.equal(card.cleared_at, "2026-12-26T10:00:00+08:00");
+  assert.equal(card.schedule.remaining_appearances, 0);
+  assert.equal(card.schedule.last_result, before.last_result, "不伪造判分结果");
+  assert.equal(card.schedule.last_attempt_at, before.last_attempt_at, "不伪造作答时间");
+  assert.equal(card.schedule.total_planned_appearances, before.total_planned_appearances);
+  assert.equal(liveStatus(card, today), "mastered");
 });
 
 console.log(`\nDomain acceptance passed: ${passed} tests`);

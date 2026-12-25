@@ -647,3 +647,74 @@ test("首页入口一致与直达练习：默认待复习、搜索、设置收�
   assert.match(view, /tagQueueItems\(this\.state, tag\)/, "薄弱知识点未按标签子集开练");
   assert.match(view, /priorityQueueItems\(this\.state, bucket, todayString\(\)\)/, "优先处理分组未按子集开练");
 });
+
+test("会话控制与完成闭环：跳过、暂停续播、完成汇总与手动已掌握", () => {
+  const store = readFileSync(join(sourceRoot, "adapters/store.ts"), "utf8");
+  const scheduler = readFileSync(join(sourceRoot, "domain/scheduler.ts"), "utf8");
+  const sessionStart = view.indexOf("private renderReviewSession(): void {");
+  const sessionEnd = view.indexOf("private applyReviewCover(): void {");
+  const session = view.slice(sessionStart, sessionEnd);
+  const homeStart = view.indexOf("private renderHome");
+  const home = view.slice(homeStart, view.indexOf("private setImportStep"));
+
+  // S1 跳过本题与 S4 已掌握入口放在作答前操作区，按钮顺序保持主次。
+  assert.match(session, /label: "已掌握"/, "缺少手动已掌握按钮文案");
+  assert.match(session, /标记答对[\s\S]*标记答错[\s\S]*跳过本题[\s\S]*\$\{masteredControl\}[\s\S]*提交答案/, "作答前操作区按钮顺序不符合标记答对、标记答错、跳过本题、已掌握、提交答案");
+  assert.match(session, /data-session-skip/, "缺少跳过本题按钮标记");
+  assert.match(session, /data-session-master/, "缺少手动已掌握按钮标记");
+  assert.match(view, /private skipReviewSessionItem\(\): void \{[\s\S]*?session\.outcomes\[item\.qid\] = "skipped"[\s\S]*?moveToNextReviewItem\(\)/, "跳过本题需要记 skipped 并推进");
+  const skipStart = view.indexOf("private skipReviewSessionItem(): void {");
+  const skipEnd = view.indexOf("private confirmManualMastery(): void {");
+  const skip = view.slice(skipStart, skipEnd);
+  assert.doesNotMatch(skip, /this\.store\.judge/, "跳过本题不得判分");
+  assert.doesNotMatch(skip, /completeRound/, "跳过本题不得落轮次记录");
+
+  // S2 暂停与续播：封面暂停、切页签自动暂停、首页续播卡片与降级主按钮。
+  assert.match(session, /data-session-pause>暂停</, "封面缺少暂停按钮");
+  assert.match(view, /private persistActiveSession\(\): boolean/, "缺少会话快照持久化");
+  assert.match(view, /localStorage\.setItem\(REVIEW_SESSION_STORAGE_KEY/, "会话快照需要写入约定存储键");
+  assert.match(view, /private loadPausedSession\(\): void/, "缺少暂停快照恢复");
+  assert.match(view, /private resumeReviewSession\(\): void/, "缺少续播入口");
+  const requestTabStart = view.indexOf("private requestTab(tab: MainTab): void {");
+  const requestTabEnd = view.indexOf("private replaceImportDraft(");
+  const requestTab = view.slice(requestTabStart, requestTabEnd);
+  assert.match(requestTab, /if \(this\.reviewSession\) \{\s*this\.pauseReviewSession\(tab, false\);\s*return;\s*\}/, "切换页签需要自动暂停而不是结束会话");
+  assert.doesNotMatch(requestTab, /结束当前复习？/, "切换页签不应再弹结束当前复习确认");
+  assert.match(home, /collapsibleCard\(\{\s*id: "home-resume",\s*title: "继续上次复习"/, "首页续播需要复用统一可折叠卡片");
+  assert.match(home, /data-home-resume/, "首页缺少继续复习主按钮");
+  assert.match(home, /继续复习（第 \$\{paused\.index \+ 1\} \/ \$\{paused\.items\.length\} 题）/, "续播按钮需要标明进度");
+  assert.match(home, /data-home-discard/, "首页缺少放弃本轮入口");
+  assert.match(home, /variant: this\.pausedSession \? "subtle" : "primary"/, "存在暂停快照时列表标头开始复习需降级为次级按钮");
+  assert.match(view, /放弃上次复习并开始？/, "有暂停快照时直接开始新复习需要先确认");
+  assert.match(view, /private confirmDiscardPausedSession\(\): void/, "放弃本轮需要确认流程");
+  assert.match(view, /if \(tab === "import"\) this\.importStep = 1;[\s\S]*?this\.render\(\);\s*\}\s*\n\s*private confirmDiscardPausedSession/, "暂停后切到导入页应回到导入首页");
+  assert.match(view, /if \(this\.reviewSession\) this\.persistActiveSession\(\);/, "关闭视图时需要保存当前会话快照");
+
+  // S3 完成汇总与错题再练。
+  assert.match(view, /private async commitFinishedSession\(/, "缺少统一完成落点");
+  assert.match(view, /const wrongItems = wrongRetryItems\(this\.state, session\);/, "完成汇总需要计算错题重练子集");
+  assert.match(view, /if \(summary\.processed > 0\) \{\s*this\.reviewSummary = \{ summary, wrongItems \};/, "有处理结果才进入汇总");
+  assert.match(view, /const round = await this\.store\.completeRound\(\);/, "有作答时沿用现有 completeRound 写轮次");
+  assert.match(view, /private renderReviewSummary\(\): void/, "缺少完成汇总页面");
+  assert.match(view, /id: "review-summary"[\s\S]*?className: "mn-summary-card"/, "完成汇总需要复用统一可折叠卡片");
+  assert.match(view, /data-summary-retry/, "汇总缺少错题再练按钮");
+  assert.match(view, /错题再练一遍（\$\{wrongItems\.length\} 题）/, "错题再练按钮需要标明题数");
+  assert.match(view, /data-summary-home/, "汇总缺少返回今日复习按钮");
+  assert.match(view, /this\.bindOne\("\[data-summary-retry\]", "click", \(\) => this\.startReviewSubset\(wrongItems\)\)/, "错题再练需要只启动答错子集");
+
+  // S4 手动已掌握走独立写盘，不伪造 Attempt / 判分流水。
+  assert.match(view, /new ConfirmActionModal\(\s*this\.app,\s*"标记为已掌握？"/, "手动已掌握需要确认弹窗");
+  assert.match(view, /await this\.store\.markMastered\(currentItem\.qid\);/, "确认后需要调用 markMastered");
+  assert.match(store, /async markMastered\(qid: string\): Promise<void> \{[\s\S]*?applyManualMastered\(card, nowIso\(\)\)[\s\S]*?await this\.persist\(\)[\s\S]*?await this\.syncNotebooksForQuestions\(\[qid\]\)/, "markMastered 需要只改卡片并持久化同步随卷错题本");
+  const masterStart = store.indexOf("async markMastered(qid: string): Promise<void> {");
+  const masterEnd = store.indexOf("async completeRound(): Promise<RoundLog | null> {");
+  const master = store.slice(masterStart, masterEnd);
+  assert.doesNotMatch(master, /attempts|daily_log|rounds\.jsonl|judge\(/, "手动已掌握不得写判分与轮次流水");
+  assert.match(scheduler, /export function applyManualMastered\(card: Card, timestamp = nowIso\(\)\): JudgeTransition/, "缺少手动已掌握的状态迁移函数");
+  assert.match(scheduler, /card\.status = "mastered";[\s\S]*?card\.schedule\.remaining_appearances = 0;/, "手动已掌握需要移出待复习并停排");
+
+  // 样式与文案约束：新增卡片与汇总数字走令牌，不使用禁用字符。
+  assert.match(css.get("notebook.css"), /\.mn-summary-grid \{/, "缺少汇总统计网格样式");
+  assert.match(css.get("notebook.css"), /\.mn-resume-body \{/, "缺少续播卡片样式");
+  assert.doesNotMatch(uiTextSource, /[·↔✓✗→]/, "新增文案不得使用禁用字符");
+});
