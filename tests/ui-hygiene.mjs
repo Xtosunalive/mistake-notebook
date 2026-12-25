@@ -589,10 +589,11 @@ test("复习作答回路：键盘作答、提交后保留选项与反馈补齐�
   assert.match(session, /第 \$\{question\.question_no\} 题/, "会话卡片缺少题号");
   assert.match(session, /mn-session-source/, "会话卡片缺少来源卷名");
   assert.match(session, /mn-session-hint/, "操作区缺少键盘提示");
-  assert.match(session, /shortcut: "⏎"/, "主按钮缺少回车快捷键角标");
-  assert.match(components, /shortcut\?: string/, "actionButton 需要支持快捷键参数");
-  assert.match(components, /<kbd class="mn-kbd"/, "actionButton 需要渲染快捷键角标");
-  assert.match(css.get("components.css"), /\.mn-kbd \{[^}]*padding: 0 6px/, "快捷键角标缺少样式");
+  // 快捷键提示只放在操作区左侧，按钮内部不再塞角标，保证主次按钮版式一致。
+  assert.doesNotMatch(components, /shortcut\?: string|mn-kbd/, "actionButton 不应在按钮内部渲染快捷键角标");
+  assert.doesNotMatch(session, /shortcut: "⏎"/, "主按钮不应带快捷键角标");
+  assert.match(css.get("components.css"), /\.mn-kbd \{[^}]*padding: 0 6px/, "快捷键提示缺少样式");
+  assert.doesNotMatch(css.get("components.css"), /\.mn-kbd[^{]*button|button[^{]*\.mn-kbd/, "快捷键样式不应覆盖按钮内部");
   assert.match(css.get("notebook.css"), /\.mn-option\.is-correct \{/, "缺少选项正确态样式");
   assert.match(css.get("notebook.css"), /\.mn-option\.is-wrong \{/, "缺少选项错误态样式");
   assert.match(css.get("notebook.css"), /\.mn-option\.is-dimmed \{/, "缺少选项淡化样式");

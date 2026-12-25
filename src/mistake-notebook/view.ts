@@ -839,8 +839,8 @@ export class MistakeNotebookView extends ItemView {
     const enterHint = `<span class="mn-session-hint-group"><kbd class="mn-kbd">⏎</kbd><span>${submitted ? (nextLabel === "完成复习" ? "完成" : "下一题") : "提交"}</span></span>`;
     const escHint = `<span class="mn-session-hint-group"><kbd class="mn-kbd">Esc</kbd><span>结束</span></span>`;
     const actionButtons = submitted
-      ? actionButton({ label: nextLabel, variant: "primary", attrs: "data-session-next", shortcut: "⏎" })
-      : `${actionButton({ label: "标记答对", variant: "subtle", className: "mn-correct-button", attrs: 'data-session-judge="true"' })}${actionButton({ label: "标记答错", variant: "subtle", className: "mn-wrong-button", attrs: 'data-session-judge="false"' })}${actionButton({ label: "提交答案", variant: "primary", attrs: "data-session-submit", shortcut: "⏎" })}`;
+      ? actionButton({ label: nextLabel, variant: "primary", attrs: "data-session-next" })
+      : `${actionButton({ label: "标记答对", variant: "subtle", className: "mn-correct-button", attrs: 'data-session-judge="true"' })}${actionButton({ label: "标记答错", variant: "subtle", className: "mn-wrong-button", attrs: 'data-session-judge="false"' })}${actionButton({ label: "提交答案", variant: "primary", attrs: "data-session-submit" })}`;
     const sessionActions = `<div class="mn-session-actions has-hint"><div class="mn-session-hint">${submitted ? "" : choiceHint}${enterHint}${escHint}</div><div class="mn-session-action-group">${actionButtons}</div></div>`;
 
     const tags = question.tags.map((tag) => `<span class="mn-tag">${escapeHtml(tag)}</span>`).join("");
