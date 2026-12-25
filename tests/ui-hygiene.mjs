@@ -553,3 +553,62 @@ test("全局模块卡片统一为标准标头加可点击收起", () => {
   assert.match(cardHelper, /body\.animate\([\s\S]*?fill: "forwards"/, "卡片收起/展开需使用 WAAPI 高度透明度动画");
   assert.doesNotMatch(css.get("components.css"), /\.mn-card-collapse/, "折叠箭头按钮的样式应一并删除");
 });
+
+test("复习作答回路：键盘作答、提交后保留选项与反馈补齐关键信息", () => {
+  const main = readFileSync(join(sourceRoot, "main.ts"), "utf8");
+  const sessionStart = view.indexOf("private renderReviewSession(): void {");
+  const sessionEnd = view.indexOf("private applyReviewCover(): void {");
+  assert.ok(sessionStart > 0 && sessionEnd > sessionStart, "找不到 renderReviewSession");
+  const session = view.slice(sessionStart, sessionEnd);
+
+  // 作答键盘走视图作用域，不额外注册 document 级按键监听。
+  assert.match(view, /import \{[^}]*\bScope\b[^}]*\} from "obsidian"/, "view 需要引入 Obsidian Scope");
+  assert.match(view, /this\.scope = new Scope\(this\.app\.scope\)/, "复习快捷键需要绑定视图作用域");
+  assert.match(view, /this\.scope\?\.register\(null, null/, "需要注册作用域按键处理");
+  assert.match(view, /handleReviewShortcut/, "缺少复习会话按键处理器");
+  assert.match(view, /document\.querySelector\("\.modal-container"\)/, "有弹窗打开时不得拦截复习按键");
+  assert.match(view, /this\.bodyEl\?\.querySelector\("\.mn-dropdown\.is-open"\)/, "下拉打开时不得拦截复习按键");
+  // 提交后保留选项并标注对错，不再整块移除答题区。
+  assert.doesNotMatch(session, /submitted \? "" : `<div class="mn-answer-field">/, "提交后不应移除答题区");
+  assert.match(session, /<div class="mn-answer-field">\$\{answerField\}<\/div>/, "答题区应始终渲染");
+  assert.match(session, /is-correct/, "提交后正确答案需要正确态样式");
+  assert.match(session, /is-wrong/, "提交后错选项需要错误态样式");
+  assert.match(session, /is-dimmed/, "提交后其余选项需要淡化样式");
+  assert.match(session, /mn-option-mark/, "选项右侧需要对错文字标记");
+  assert.doesNotMatch(session, /last_student_answer/, "作答前不应把上次作答当标签展示");
+
+  // 反馈区：结论、完整选项文本、上次作答、下次复习。
+  assert.match(session, /mn-feedback-verdict/, "反馈缺少答对/答错结论");
+  assert.match(session, /mn-feedback-schedule/, "反馈缺少下次复习排程");
+  assert.match(view, /下次复习：/, "反馈需要给出下次复习时间");
+  assert.match(view, /已掌握，不再安排复习/, "答对已掌握的题不应显示下次复习日期");
+  assert.match(session, /上次作答 /, "上次作答应只在反馈区补充");
+  assert.match(view, /private answerDisplay\(question: Question, answer: string\)/, "反馈需要把答案字母补成完整选项文本");
+
+  // 会话头：题号、题型与来源卷；操作区：键盘提示与快捷键角标。
+  assert.match(session, /第 \$\{question\.question_no\} 题/, "会话卡片缺少题号");
+  assert.match(session, /mn-session-source/, "会话卡片缺少来源卷名");
+  assert.match(session, /mn-session-hint/, "操作区缺少键盘提示");
+  // 快捷键提示只放在操作区左侧，按钮内部不再塞角标，保证主次按钮版式一致。
+  assert.doesNotMatch(components, /shortcut\?: string|mn-kbd/, "actionButton 不应在按钮内部渲染快捷键角标");
+  assert.doesNotMatch(session, /shortcut: "⏎"/, "主按钮不应带快捷键角标");
+  assert.match(css.get("components.css"), /\.mn-kbd \{[^}]*padding: 0 6px/, "快捷键提示缺少样式");
+  assert.doesNotMatch(css.get("components.css"), /\.mn-kbd[^{]*button|button[^{]*\.mn-kbd/, "快捷键样式不应覆盖按钮内部");
+  assert.match(css.get("notebook.css"), /\.mn-option\.is-correct \{/, "缺少选项正确态样式");
+  assert.match(css.get("notebook.css"), /\.mn-option\.is-wrong \{/, "缺少选项错误态样式");
+  assert.match(css.get("notebook.css"), /\.mn-option\.is-dimmed \{/, "缺少选项淡化样式");
+  assert.match(css.get("notebook.css"), /\.mn-feedback-schedule \{[^}]*border-top: var\(--mn-line\)/, "下次复习行需要用分隔线收尾");
+
+  // 提交前先记住旧作答，再由判分覆盖。
+  const submitStart = view.indexOf("private submitReviewAnswer(");
+  const submitEnd = view.indexOf("private advanceReviewSession(");
+  const submit = view.slice(submitStart, submitEnd);
+  const capture = submit.indexOf("const previousAnswer");
+  assert.ok(capture > 0 && capture < submit.indexOf("this.store.judge("), "需要在判分前捕获上次作答");
+  assert.match(submit, /session\.previousAnswer = previousAnswer/, "提交后需要把上次作答写入会话状态");
+
+  // 命令面板入口。
+  assert.match(main, /id: "start-review"/, "缺少命令面板「开始今日复习」入口");
+  assert.match(main, /view\.startReviewSession\(\)/, "命令应调用 startReviewSession");
+  assert.match(view, /^  startReviewSession\(\): void \{/m, "startReviewSession 需要对命令入口开放");
+});

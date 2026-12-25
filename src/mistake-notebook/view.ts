@@ -1,4 +1,4 @@
-import { ItemView, Notice, TAbstractFile, TFile, WorkspaceLeaf, setIcon } from "obsidian";
+import { ItemView, Notice, Scope, TAbstractFile, TFile, WorkspaceLeaf, setIcon } from "obsidian";
 import {
   TABLE_LABELS,
   actionButton,
@@ -76,6 +76,8 @@ interface ReviewSessionState {
   submitted: boolean;
   result: boolean | null;
   submittedAnswer: string;
+  /** 提交前这道题上一次的学生作答，只在反馈区显示，不在作答前提示。 */
+  previousAnswer: string;
 }
 
 const TABS: Array<{ id: MainTab; label: string }> = [
@@ -142,6 +144,8 @@ export class MistakeNotebookView extends ItemView {
     this.rootEl = this.contentEl.createDiv({ cls: "mn-root" });
     this.loadCollapsedCards();
     this.buildShell();
+    this.scope = new Scope(this.app.scope);
+    this.registerReviewShortcuts();
     await this.reload();
     this.registerDataFolderEvents();
     this.registerInterval(window.setInterval(() => void this.scanDueInBackground(), 30 * 60 * 1000));
@@ -625,20 +629,160 @@ export class MistakeNotebookView extends ItemView {
       });
   }
 
-  private startReviewSession(): void {
+  /** 开始今日复习；命令面板与首页「开始复习」共用，重复触发时只回到会话不重置。 */
+  startReviewSession(): void {
+    if (!this.rootEl) return;
+    if (this.loading) {
+      new Notice("错题本正在读取数据，请稍候");
+      return;
+    }
+    if (this.reviewSession) {
+      this.render();
+      return;
+    }
     const items = this.buildReviewQueue();
     if (!items.length) {
       new Notice("当前没有待复习题");
       return;
     }
-    this.reviewSession = { items, index: 0, submitted: false, result: null, submittedAnswer: "" };
+    this.reviewSession = { items, index: 0, submitted: false, result: null, submittedAnswer: "", previousAnswer: "" };
     this.activeTab = "home";
     this.render();
+    this.scrollReviewToTop();
   }
 
   private currentReviewSessionItem(): ReviewSessionItem | undefined {
     if (!this.reviewSession) return undefined;
     return this.reviewSession.items[this.reviewSession.index];
+  }
+
+  /** 把单选项或文本题的答案补成完整选项文本，反馈区不再只剩一个字母。 */
+  private answerDisplay(question: Question, answer: string): string {
+    const raw = (answer || "").trim();
+    if (!raw || raw.startsWith("[")) return raw;
+    if (question.type === "single_choice") {
+      const key = raw.charAt(0).toUpperCase();
+      const option = question.options.find((entry) => entry.trim().charAt(0).toUpperCase() === key);
+      if (option) return option;
+    }
+    return displayAnswer(raw);
+  }
+
+  /** 判分后的下次复习说明：用排程结果的 due_date 现算，已掌握时不再提示日期。 */
+  private reviewScheduleLabel(card: Card): string {
+    if (card.status === "mastered") return "已掌握，不再安排复习";
+    const days = diffDays(card.schedule.due_date, todayString());
+    const when = days <= 0 ? "今天" : `${days} 天后`;
+    return `下次复习：${when}（${card.schedule.due_date}）`;
+  }
+
+  /** 复习会话的键盘选择：只更新单选框与选中态，不整块重绘，滚动位置不跳。 */
+  private applyReviewChoice(question: Question, choice: string): void {
+    if (!this.reviewSession || this.reviewSession.submitted) return;
+    this.draftAnswers.set(question.qid, choice);
+    this.bodyEl?.querySelectorAll<HTMLInputElement>(`input[name="mn-session-answer-${question.qid}"]`).forEach((radio) => {
+      radio.checked = radio.value === choice;
+      radio.closest(".mn-option")?.classList.toggle("is-selected", radio.checked);
+    });
+  }
+
+  private submitDraftReviewAnswer(question: Question): void {
+    if (!this.reviewSession || this.reviewSession.submitted) return;
+    const submittedAnswer = (this.draftAnswers.get(question.qid) || "").trim();
+    if (!submittedAnswer) {
+      new Notice("请先作答");
+      return;
+    }
+    const result = gradeAnswer(question, submittedAnswer);
+    void this.submitReviewAnswer(result.ok, submittedAnswer, "auto");
+  }
+
+  private confirmFinishReview(): void {
+    new ConfirmActionModal(
+      this.app,
+      "结束当前复习？",
+      "已经提交的作答会保留，当前复习进度会结束。",
+      "结束复习",
+      () => this.finishReviewSession(),
+    ).open();
+  }
+
+  private scrollReviewToTop(): void {
+    this.bodyEl?.closest<HTMLElement>(".mn-body")?.scrollTo({ top: 0 });
+  }
+
+  private scrollReviewActionsIntoView(): void {
+    if (!this.reviewSession?.submitted) return;
+    this.bodyEl?.querySelector<HTMLElement>(".mn-session-actions")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+
+  private isEditableTarget(target: EventTarget | null): boolean {
+    const element = target as HTMLElement | null;
+    if (!element || !element.tagName) return false;
+    const tag = element.tagName.toUpperCase();
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+    return Boolean(element.isContentEditable);
+  }
+
+  /** 视图作用域键盘：只在错题本视图聚焦且处于作答会话时生效，不注册全局 Enter 监听。 */
+  private registerReviewShortcuts(): void {
+    this.scope?.register(null, null, (evt) => this.handleReviewShortcut(evt));
+  }
+
+  private handleReviewShortcut(evt: KeyboardEvent): boolean | void {
+    const session = this.reviewSession;
+    if (!session || !this.rootEl || this.loading || this.busy) return true;
+    if (evt.metaKey || evt.ctrlKey || evt.altKey) return true;
+    if (document.querySelector(".modal-container")) return true;
+    if (this.bodyEl?.querySelector(".mn-dropdown.is-open")) return true;
+    const item = this.currentReviewSessionItem();
+    const question = item ? this.question(item.qid) : undefined;
+    if (!item || !question) return true;
+    const target = evt.target as HTMLElement | null;
+    const fromAnswerField = Boolean(target?.closest?.(".mn-answer-field"));
+    const fromTextAnswer = Boolean(target?.classList?.contains("mn-text-answer"));
+    if (target?.closest?.("button")) return true;
+    if (!fromAnswerField && this.isEditableTarget(target)) return true;
+    const key = evt.key;
+
+    if (key === "Escape") {
+      evt.preventDefault();
+      this.confirmFinishReview();
+      return false;
+    }
+    if (session.submitted) {
+      if (key === "Enter" || key === " " || key === "ArrowRight") {
+        evt.preventDefault();
+        this.advanceReviewSession();
+        return false;
+      }
+      return true;
+    }
+    if (fromTextAnswer) {
+      if (key === "Enter") {
+        evt.preventDefault();
+        this.submitDraftReviewAnswer(question);
+        return false;
+      }
+      return true;
+    }
+    const lower = key.toLowerCase();
+    let choice = "";
+    if (lower.length === 1 && "abcd".includes(lower)) choice = lower.toUpperCase();
+    else if (["1", "2", "3", "4"].includes(key)) choice = ["A", "B", "C", "D"][Number(key) - 1];
+    if (choice && question.type === "single_choice") {
+      const exists = question.options.some((option) => option.trim().charAt(0).toUpperCase() === choice);
+      if (!exists) return true;
+      evt.preventDefault();
+      this.applyReviewChoice(question, choice);
+      return false;
+    }
+    if (key === "Enter" || key === " ") {
+      evt.preventDefault();
+      this.submitDraftReviewAnswer(question);
+      return false;
+    }
+    return true;
   }
 
   private renderReviewSession(): void {
@@ -654,28 +798,52 @@ export class MistakeNotebookView extends ItemView {
     const answer = this.draftAnswers.get(question.qid) || "";
     const submitted = this.reviewSession.submitted;
     const result = this.reviewSession.result;
+    const submittedAnswer = this.reviewSession.submittedAnswer;
+    const userChoice = submitted && !submittedAnswer.startsWith("[") ? submittedAnswer.trim().charAt(0).toUpperCase() : answer;
+    const correctChoice = question.answer.trim().charAt(0).toUpperCase();
     const answerField = question.type === "single_choice"
       ? `<div class="mn-options${submitted ? " is-disabled" : ""}">${question.options.map((option) => {
           const choice = option.trim().charAt(0).toUpperCase();
           const optionText = option.replace(/^[A-Z][.、)]\s*/i, "");
-          return `<label class="mn-option ${answer === choice ? "is-selected" : ""}"><input type="radio" name="mn-session-answer-${question.qid}" value="${escapeHtml(choice)}" data-session-answer="${question.qid}" ${answer === choice ? "checked" : ""} ${submitted ? "disabled" : ""}><span class="mn-option-letter">${choice}</span><span class="mn-option-copy">${escapeHtml(optionText)}</span></label>`;
+          let stateClass = "";
+          let mark = "";
+          if (submitted) {
+            if (choice === correctChoice) { stateClass = "is-correct"; mark = "正确答案"; }
+            else if (choice === userChoice) { stateClass = "is-wrong"; mark = "你的作答"; }
+            else stateClass = "is-dimmed";
+          } else if (answer === choice) {
+            stateClass = "is-selected";
+          }
+          return `<label class="mn-option${stateClass ? ` ${stateClass}` : ""}"><input type="radio" name="mn-session-answer-${question.qid}" value="${escapeHtml(choice)}" data-session-answer="${question.qid}" ${answer === choice ? "checked" : ""} ${submitted ? "disabled" : ""}><span class="mn-option-letter">${choice}</span><span class="mn-option-copy">${escapeHtml(optionText)}</span>${mark ? `<span class="mn-option-mark">${mark}</span>` : ""}</label>`;
         }).join("")}</div>`
-      : `<input class="mn-text-answer" type="text" data-session-answer="${question.qid}" value="${escapeHtml(answer)}" placeholder="${question.type === "spelling" ? "输入正确拼写" : "在这里输入答案"}" autocomplete="off" ${submitted ? "disabled" : ""}>`;
+      : `<input class="mn-text-answer" type="text" data-session-answer="${question.qid}" value="${escapeHtml(submitted ? (submittedAnswer.startsWith("[") ? "" : submittedAnswer) : answer)}" placeholder="${question.type === "spelling" ? "输入正确拼写" : "在这里输入答案"}" autocomplete="off" ${submitted ? "disabled" : ""}>`;
     const status = card.schedule.phase === "wrong_review" ? "错题重做" : "答对巩固";
     const total = this.reviewSession.items.length;
     const current = this.reviewSession.index + 1;
     const progressPct = Math.round((current / total) * 100);
-    const submittedAnswer = this.reviewSession.submittedAnswer;
-    const yourAnswer = submittedAnswer.startsWith("[") ? "独立勾判" : (submittedAnswer || "未作答");
+    const paper = this.state.papers.find((entry) => entry.id === item.paperId);
+    const yourAnswer = submittedAnswer.startsWith("[") ? "独立勾判" : this.answerDisplay(question, submittedAnswer);
+    const previousAnswer = this.reviewSession.previousAnswer;
+    const previousNote = previousAnswer
+      ? `<span class="mn-feedback-prev">上次作答 ${escapeHtml(this.answerDisplay(question, previousAnswer))}</span>`
+      : "";
+    const verdictText = result ? "答对了，已移出错题本" : "答错了，已保留在错题本";
+    const scheduleIcon = card.status === "mastered" ? "" : '<span data-icon="calendar" aria-hidden="true"></span>';
     const feedback = submitted
-      ? `<div class="mn-session-feedback ${result ? "is-correct" : "is-wrong"}"><div class="mn-feedback-compare"><div class="mn-feedback-block"><span class="mn-feedback-label">你的作答</span><strong>${escapeHtml(yourAnswer)}</strong></div><div class="mn-feedback-block"><span class="mn-feedback-label">正确答案</span><strong>${escapeHtml(displayAnswer(question.answer))}</strong></div></div><div class="mn-feedback-explanation"><span class="mn-feedback-label">解析</span><p>${escapeHtml(question.explain || "暂无解析")}</p></div></div>`
+      ? `<div class="mn-session-feedback ${result ? "is-correct" : "is-wrong"}"><div class="mn-feedback-verdict"><strong>${verdictText}</strong></div><div class="mn-feedback-compare"><div class="mn-feedback-block"><span class="mn-feedback-label">你的作答</span><strong>${escapeHtml(yourAnswer)}</strong>${previousNote}</div><div class="mn-feedback-block"><span class="mn-feedback-label">正确答案</span><strong>${escapeHtml(this.answerDisplay(question, question.answer))}</strong></div></div><div class="mn-feedback-explanation"><span class="mn-feedback-label">解析</span><p>${escapeHtml(question.explain || "暂无解析")}</p></div><div class="mn-feedback-schedule">${scheduleIcon}<span>${escapeHtml(this.reviewScheduleLabel(card))}</span></div></div>`
       : "";
     const nextLabel = this.reviewSession.index + 1 >= this.reviewSession.items.length ? "完成复习" : "下一题";
+    const choiceHint = question.type === "single_choice"
+      ? `<span class="mn-session-hint-group"><kbd class="mn-kbd">A</kbd><span>–</span><kbd class="mn-kbd">D</kbd><span>选择</span></span>`
+      : "";
+    const enterHint = `<span class="mn-session-hint-group"><kbd class="mn-kbd">⏎</kbd><span>${submitted ? (nextLabel === "完成复习" ? "完成" : "下一题") : "提交"}</span></span>`;
+    const escHint = `<span class="mn-session-hint-group"><kbd class="mn-kbd">Esc</kbd><span>结束</span></span>`;
+    const actionButtons = submitted
+      ? actionButton({ label: nextLabel, variant: "primary", attrs: "data-session-next" })
+      : `${actionButton({ label: "标记答对", variant: "subtle", className: "mn-correct-button", attrs: 'data-session-judge="true"' })}${actionButton({ label: "标记答错", variant: "subtle", className: "mn-wrong-button", attrs: 'data-session-judge="false"' })}${actionButton({ label: "提交答案", variant: "primary", attrs: "data-session-submit" })}`;
+    const sessionActions = `<div class="mn-session-actions has-hint"><div class="mn-session-hint">${submitted ? "" : choiceHint}${enterHint}${escHint}</div><div class="mn-session-action-group">${actionButtons}</div></div>`;
 
-    const tags = [
-      ...question.tags.map((tag) => `<span class="mn-tag">${escapeHtml(tag)}</span>`),
-      card.last_student_answer ? `<span class="mn-tag">上次作答 ${escapeHtml(displayAnswer(card.last_student_answer))}</span>` : "",
-    ].filter(Boolean).join("");
+    const tags = question.tags.map((tag) => `<span class="mn-tag">${escapeHtml(tag)}</span>`).join("");
     this.bodyEl.innerHTML = `
       <div class="mn-review-session">
         <section class="mn-review-cover" id="mn-review-cover" aria-label="今日复习封面">
@@ -692,15 +860,15 @@ export class MistakeNotebookView extends ItemView {
           </div>
           <div class="mn-cover-progress" role="progressbar" aria-label="复习进度" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${current}"><i style="width:${progressPct}%"></i></div>
         </section>
-        <article class="mn-question-card mn-review-session-card">
-          <div class="mn-question-head"><div class="mn-question-heading"><span class="mn-question-type">${typeLabel(question.type)}</span></div>${iconButton({ icon: "history", label: "作答记录", attrs: "data-session-history" })}</div>
+        <article class="mn-question-card mn-review-session-card${submitted ? " is-submitted" : ""}">
+          <div class="mn-question-head"><div class="mn-question-heading"><span class="mn-qid">第 ${question.question_no} 题</span><span class="mn-question-type">${typeLabel(question.type)}</span>${paper ? `<span class="mn-session-source">${escapeHtml(paper.title)}</span>` : ""}</div>${iconButton({ icon: "history", label: "作答记录", attrs: "data-session-history" })}</div>
           <div class="mn-question-body">
             <p class="mn-stem-text">${escapeHtml(question.stem)}</p>
             ${tags ? `<div class="mn-tag-row">${tags}</div>` : ""}
           </div>
-          ${submitted ? "" : `<div class="mn-answer-field">${answerField}</div>`}
+          <div class="mn-answer-field">${answerField}</div>
           ${feedback}
-          <div class="mn-session-actions">${submitted ? actionButton({ label: nextLabel, variant: "primary", attrs: "data-session-next" }) : `${actionButton({ label: "标记答对", variant: "subtle", className: "mn-correct-button", attrs: 'data-session-judge="true"' })}${actionButton({ label: "标记答错", variant: "subtle", className: "mn-wrong-button", attrs: 'data-session-judge="false"' })}${actionButton({ label: "提交答案", variant: "primary", attrs: "data-session-submit" })}`}</div>
+          ${sessionActions}
         </article>
       </div>
     `;
@@ -733,15 +901,13 @@ export class MistakeNotebookView extends ItemView {
         });
       }
     });
-    this.bindOne("[data-session-submit]", "click", () => {
-      const submittedAnswer = (this.draftAnswers.get(question.qid) || "").trim();
-      if (!submittedAnswer) {
-        new Notice("请先作答");
-        return;
-      }
-      const result = gradeAnswer(question, submittedAnswer);
-      void this.submitReviewAnswer(result.ok, submittedAnswer, "auto");
+    this.bind("[data-session-answer]", "keydown", (element, event) => {
+      const input = element as HTMLInputElement;
+      if (input.type === "radio" || (event as KeyboardEvent).key !== "Enter") return;
+      event.preventDefault();
+      this.submitDraftReviewAnswer(question);
     });
+    this.bindOne("[data-session-submit]", "click", () => this.submitDraftReviewAnswer(question));
     this.bind("[data-session-judge]", "click", (element) => {
       const isCorrect = element.dataset.sessionJudge === "true";
       const submittedAnswer = this.draftAnswers.get(question.qid) || (isCorrect ? "[独立勾对]" : "[独立勾错]");
@@ -777,13 +943,15 @@ export class MistakeNotebookView extends ItemView {
     const session = this.reviewSession;
     const item = this.currentReviewSessionItem();
     if (!session || !item || session.submitted) return Promise.resolve();
+    const previousAnswer = this.card(item.qid)?.last_student_answer || "";
     return this.run(async () => {
       await this.store.judge(item.qid, item.paperId, isCorrect, answer, judgeMode);
       session.submitted = true;
       session.result = isCorrect;
       session.submittedAnswer = answer;
+      session.previousAnswer = previousAnswer;
       this.draftAnswers.delete(item.qid);
-    });
+    }).finally(() => this.scrollReviewActionsIntoView());
   }
 
   private advanceReviewSession(): void {
@@ -796,7 +964,9 @@ export class MistakeNotebookView extends ItemView {
     this.reviewSession.submitted = false;
     this.reviewSession.result = null;
     this.reviewSession.submittedAnswer = "";
+    this.reviewSession.previousAnswer = "";
     this.render();
+    this.scrollReviewToTop();
   }
 
   private finishReviewSession(nextTab: MainTab = "home"): void {

@@ -865,6 +865,24 @@
   opacity: 0.45;
 }
 
+/* 快捷键角标：只用于操作区左侧的按键提示，不放进按钮内部，保持按钮版式统一。 */
+.mn-kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  box-sizing: border-box;
+  padding: 0 6px;
+  border: var(--mn-line);
+  border-radius: var(--mn-radius-sm);
+  color: var(--mn-muted);
+  background: var(--mn-surface);
+  font-family: var(--mn-font-mono);
+  font-size: var(--mn-font-xs);
+  font-weight: 500;
+  line-height: 1;
+}
+
 .mn-root button.mn-link-button,
 .mn-root button.mn-question-link {
   display: inline-flex;
