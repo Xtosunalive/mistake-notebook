@@ -38,12 +38,25 @@
   display: none;
 }
 
-.mn-root button.mn-analysis-tag-row {
+.mn-analysis-panel-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 4px 8px;
+}
+
+.mn-analysis-panel-count {
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.mn-root .mn-analysis-tag-row {
   display: grid;
   align-items: center;
   gap: 14px;
   min-width: 0;
-  height: auto;
   min-height: 36px;
   box-sizing: border-box;
   padding: 6px 8px;
@@ -51,16 +64,22 @@
   border-radius: var(--mn-radius-sm);
   color: var(--mn-text);
   background: transparent;
-  box-shadow: var(--mn-shadow);
   font-size: var(--mn-font-task);
   text-align: left;
-  grid-template-columns: minmax(0, 1fr) 160px 44px;
+  grid-template-columns: minmax(0, 1fr) 160px 44px auto;
   transition: background var(--mn-duration-fast) var(--mn-ease);
 }
 
-.mn-root button.mn-analysis-tag-row:hover {
+.mn-root .mn-analysis-tag-row:hover {
   color: var(--mn-text);
   background: var(--mn-hover);
+}
+
+.mn-root .mn-analysis-tag-flag {
+  margin-right: 6px;
+  color: var(--mn-danger);
+  font-size: var(--mn-font-xs);
+  font-weight: 600;
 }
 
 .mn-root .mn-analysis-tag-name {

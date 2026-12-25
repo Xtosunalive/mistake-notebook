@@ -32,6 +32,15 @@ export class MistakeNotebookSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
+      .setName("数据文件")
+      .setDesc("查看和复制 questions / paper_links / cards / attempts 等真源文件；原卷与错题本 Markdown 也可在这里打开。")
+      .addButton((button) =>
+        button
+          .setButtonText("打开数据文件")
+          .onClick(() => void this.plugin.openDataFiles()),
+      );
+
+    new Setting(containerEl)
       .setName("卷子目录")
       .setDesc("新导入原卷和随卷错题本 Markdown 的保存位置")
       .addText((text) =>

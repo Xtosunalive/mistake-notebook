@@ -31,6 +31,16 @@ import {
 } from "./domain/analysis";
 import type { DayPoint, RangeStats } from "./domain/analysis";
 import { liveStatus } from "./domain/scheduler";
+import {
+  buildReviewQueue,
+  filterQueueRows,
+  itemsForRows,
+  priorityQueueItems,
+  queueCounts,
+  reviewItemForQuestion,
+  tagQueueItems,
+} from "./domain/review-queue";
+import type { PriorityBucket, QueueFilter, ReviewSessionItem } from "./domain/review-queue";
 import { SAMPLE_JSON, SAMPLE_PIPE, VIEW_TYPE_MISTAKE_NOTEBOOK } from "./settings";
 import type {
   Card,
@@ -52,7 +62,6 @@ import {
   withoutMd,
 } from "./utils";
 
-type BankStatus = "active" | "scheduled" | "mastered" | "leech" | "all";
 type VaultMode =
   | "papers"
   | "questions"
@@ -64,11 +73,6 @@ type VaultMode =
   | "rounds"
   | "notebook"
   | "paper";
-
-interface ReviewSessionItem {
-  qid: string;
-  paperId: string;
-}
 
 interface ReviewSessionState {
   items: ReviewSessionItem[];
@@ -83,6 +87,7 @@ interface ReviewSessionState {
 const TABS: Array<{ id: MainTab; label: string }> = [
   { id: "home", label: "今日复习" },
   { id: "notebook", label: "卷子" },
+  { id: "review", label: "学习分析" },
 ];
 
 export class MistakeNotebookView extends ItemView {
@@ -104,8 +109,9 @@ export class MistakeNotebookView extends ItemView {
   private scanError = "";
   private draftAnswers = new Map<string, string>();
   private pulseQid = "";
-  private bankStatus: BankStatus = "active";
+  private bankStatus: QueueFilter = "review";
   private bankTag = "all";
+  private bankQuery = "";
   private answerOpenQids = new Set<string>();
   private collapsedCards = new Set<string>(["notebook-cleared"]);
   private vaultMode: VaultMode = "paper_links";
@@ -298,8 +304,6 @@ export class MistakeNotebookView extends ItemView {
           </nav>
           <div class="mn-header-actions">
             ${actionButton({ label: "导入卷子", variant: "primary", icon: "plus", className: "mn-nav-import", attrs: 'data-tab="import"' })}
-            ${iconButton({ icon: "chart-line", label: "学习分析", attrs: 'data-tab="review"' })}
-            ${iconButton({ icon: "database", label: "数据文件", attrs: 'data-tab="vault"' })}
           </div>
         </div>
       </header>
@@ -618,19 +622,8 @@ export class MistakeNotebookView extends ItemView {
     });
   }
 
-  /** 全量待复习队列：所有错过且尚未掌握（用完巩固期）的题，含错题本待做与巩固中。 */
-  private buildReviewQueue(): ReviewSessionItem[] {
-    return this.state.cards
-      .filter((card) => card.status !== "mastered" && card.status !== "archived")
-      .sort((left, right) => left.schedule.due_date.localeCompare(right.schedule.due_date) || right.schedule.lapses - left.schedule.lapses)
-      .flatMap((card) => {
-        const link = this.linksForQuestion(card.qid)[0];
-        return link ? [{ qid: card.qid, paperId: link.paper_id }] : [];
-      });
-  }
-
-  /** 开始今日复习；命令面板与首页「开始复习」共用，重复触发时只回到会话不重置。 */
-  startReviewSession(): void {
+  /** 开始今日复习；不传 items 时启动全量待复习队列，命令面板也走同一入口。 */
+  startReviewSession(items?: ReviewSessionItem[]): void {
     if (!this.rootEl) return;
     if (this.loading) {
       new Notice("错题本正在读取数据，请稍候");
@@ -640,15 +633,51 @@ export class MistakeNotebookView extends ItemView {
       this.render();
       return;
     }
-    const items = this.buildReviewQueue();
-    if (!items.length) {
+    const queue = items ?? buildReviewQueue(this.state);
+    if (!queue.length) {
       new Notice("当前没有待复习题");
       return;
     }
-    this.reviewSession = { items, index: 0, submitted: false, result: null, submittedAnswer: "", previousAnswer: "" };
+    this.reviewSession = { items: queue, index: 0, submitted: false, result: null, submittedAnswer: "", previousAnswer: "" };
     this.activeTab = "home";
     this.render();
     this.scrollReviewToTop();
+  }
+
+  /** 从单题、知识点或分组建入口开练；已有未完成会话时先确认再切换，避免静默丢进度。 */
+  private startReviewSubset(items: ReviewSessionItem[]): void {
+    if (!this.rootEl) return;
+    if (this.loading) {
+      new Notice("错题本正在读取数据，请稍候");
+      return;
+    }
+    if (!items.length) {
+      new Notice("当前没有可练的题");
+      return;
+    }
+    if (!this.reviewSession) {
+      this.startReviewSession(items);
+      return;
+    }
+    new ConfirmActionModal(
+      this.app,
+      "结束当前复习并开始？",
+      "当前复习进度会结束，已经提交的作答会保留。",
+      "开始练习",
+      () => {
+        void this.run(async () => {
+          const round = await this.store.completeRound();
+          this.reviewSession = null;
+          this.startReviewSession(items);
+          if (round) new Notice(`本轮已记录：${round.answered} 题，答对 ${round.correct}`);
+        });
+      },
+    ).open();
+  }
+
+  /** 插件设置页的数据文件入口：复用现有数据文件视图，不占主导航。 */
+  openDataFiles(): void {
+    this.requestTab("vault");
   }
 
   private currentReviewSessionItem(): ReviewSessionItem | undefined {
@@ -983,33 +1012,28 @@ export class MistakeNotebookView extends ItemView {
     });
   }
 
-  /** 今日复习：4 张状态筛选卡 + 标签筛选 + 开始复习 + 待复习列表。 */
+  /** 今日复习：4 张状态筛选卡 + 题干搜索 + 标签筛选 + 开始复习 + 待复习列表。 */
   private renderHome(): void {
     if (!this.bodyEl) return;
     const today = todayString();
-    const active = this.state.cards.filter((card) => card.in_notebook).length;
-    const scheduled = this.state.cards.filter((card) => !card.in_notebook && card.status === "scheduled").length;
-    const mastered = this.state.cards.filter((card) => card.status === "mastered").length;
-    const leeches = this.state.cards.filter((card) => card.is_leech && card.status !== "mastered" && card.status !== "archived").length;
+    const counts = queueCounts(this.state);
     const tags = [...new Set(this.state.questions.flatMap((question) => question.tags))].sort((a, b) => a.localeCompare(b, "zh-CN"));
-    let rows = this.state.cards.flatMap((card) => {
-      const question = this.question(card.qid);
-      return question ? [{ card, question }] : [];
-    });
-    if (this.bankStatus === "active") rows = rows.filter((row) => row.card.in_notebook);
-    if (this.bankStatus === "scheduled") rows = rows.filter((row) => !row.card.in_notebook && row.card.status === "scheduled");
-    if (this.bankStatus === "mastered") rows = rows.filter((row) => row.card.status === "mastered");
-    if (this.bankStatus === "leech") rows = rows.filter((row) => row.card.is_leech && row.card.status !== "mastered" && row.card.status !== "archived");
-    if (this.bankTag !== "all") rows = rows.filter((row) => row.question.tags.includes(this.bankTag));
-    rows.sort((left, right) => left.card.schedule.due_date.localeCompare(right.card.schedule.due_date));
+    const rows = filterQueueRows(this.state, this.bankStatus, this.bankTag, this.bankQuery);
+    const queueItems = itemsForRows(this.state, rows);
+    const startCount = this.bankStatus === "mastered" ? 0 : queueItems.length;
+    const canStart = startCount > 0;
+    const startAttrs = canStart ? "data-home-primary" : "data-home-primary disabled";
+    const listEmpty = this.bankQuery.trim()
+      ? emptyState("没有匹配的错题", "换个关键词，或清空搜索查看当前列表。", actionButton({ label: "清空搜索", variant: "subtle", size: "sm", attrs: "data-home-search-clear" }))
+      : `<div class="mn-side-empty mn-padded">${this.bankStatus === "mastered" ? "还没有已掌握的题。" : "当前筛选下没有待复习题。"}</div>`;
 
     this.bodyEl.innerHTML = `
       <div class="mn-home">
         <div class="mn-stat-grid">
-          <button class="mn-stat-btn ${this.bankStatus === "active" ? "is-active" : ""}" type="button" data-bank-card="active"><span class="mn-stat-content"><strong>${active}</strong><span class="mn-stat-label">待作答</span></span></button>
-          <button class="mn-stat-btn ${this.bankStatus === "scheduled" ? "is-active" : ""}" type="button" data-bank-card="scheduled"><span class="mn-stat-content"><strong>${scheduled}</strong><span class="mn-stat-label">待重现</span></span></button>
-          <button class="mn-stat-btn ${this.bankStatus === "leech" ? "is-active" : ""}" type="button" data-bank-card="leech"><span class="mn-stat-content"><strong>${leeches}</strong><span class="mn-stat-label">顽固错题</span></span></button>
-          <button class="mn-stat-btn ${this.bankStatus === "mastered" ? "is-active" : ""}" type="button" data-bank-card="mastered"><span class="mn-stat-content"><strong>${mastered}</strong><span class="mn-stat-label">已掌握</span></span></button>
+          <button class="mn-stat-btn ${this.bankStatus === "review" ? "is-active" : ""}" type="button" data-bank-card="review"><span class="mn-stat-content"><strong>${counts.review}</strong><span class="mn-stat-label">待复习</span></span></button>
+          <button class="mn-stat-btn ${this.bankStatus === "scheduled" ? "is-active" : ""}" type="button" data-bank-card="scheduled"><span class="mn-stat-content"><strong>${counts.scheduled}</strong><span class="mn-stat-label">巩固中</span></span></button>
+          <button class="mn-stat-btn ${this.bankStatus === "leech" ? "is-active" : ""}" type="button" data-bank-card="leech"><span class="mn-stat-content"><strong>${counts.leech}</strong><span class="mn-stat-label">反复错</span></span></button>
+          <button class="mn-stat-btn ${this.bankStatus === "mastered" ? "is-active" : ""}" type="button" data-bank-card="mastered"><span class="mn-stat-content"><strong>${counts.mastered}</strong><span class="mn-stat-label">已掌握</span></span></button>
         </div>
         ${collapsibleCard({
           id: "home-bank",
@@ -1024,8 +1048,14 @@ export class MistakeNotebookView extends ItemView {
             className: "mn-tag-dropdown",
             align: "right",
             searchable: true,
-          })}${actionButton({ label: "开始复习", variant: "primary", size: "sm", icon: "play", attrs: "data-home-primary" })}`,
-          body: `<div class="mn-bank-list mn-task-list">${rows.length ? rows.map(({ card, question }) => {
+          })}${actionButton({ label: `开始复习（${startCount} 题）`, variant: "primary", size: "sm", icon: "play", attrs: startAttrs })}`,
+          body: `<div class="mn-bank-search-row">${searchBox({
+            attrs: "data-home-search",
+            value: this.bankQuery,
+            placeholder: "搜索题干",
+            ariaLabel: "搜索待复习题目",
+            className: "mn-bank-search",
+          })}</div><div class="mn-bank-list mn-task-list">${rows.length ? rows.map(({ card, question }) => {
             const links = this.linksForQuestion(card.qid);
             const link = links[0];
             const paper = this.state.papers.find((item) => item.id === link?.paper_id);
@@ -1038,22 +1068,40 @@ export class MistakeNotebookView extends ItemView {
               actions: `${iconButton({ icon: "history", label: "作答记录", size: "sm", attrs: `data-history="${card.qid}"` })}${iconButton({ icon: "notebook-pen", label: "去错题本", size: "sm", attrs: `data-go-notebook="${link?.paper_id || ""}|${card.qid}"` })}`,
               meta: `${escapeHtml(paper?.title || "暂无关联卷子")}，到期 ${escapeHtml(card.schedule.due_date)}`,
             });
-          }).join("") : '<div class="mn-side-empty mn-padded">当前筛选下没有错题。</div>'}</div>`,
+          }).join("") : listEmpty}</div>`,
         })}
       </div>
     `;
-    this.bindOne("[data-home-primary]", "click", () => this.startReviewSession());
+    this.bindOne("[data-home-primary]", "click", () => {
+      if (!canStart) return;
+      this.startReviewSession(queueItems);
+    });
     this.bind("[data-bank-card]", "click", (element) => {
-      this.bankStatus = (element.dataset.bankCard || "active") as BankStatus;
+      this.bankStatus = (element.dataset.bankCard || "review") as QueueFilter;
       this.renderHome();
     });
     this.bindDropdown("mn-bank-tag", (value) => {
       this.bankTag = value;
       this.renderHome();
     });
+    this.bind("[data-home-search]", "input", (element) => {
+      const input = element as HTMLInputElement;
+      const caret = input.selectionStart;
+      this.bankQuery = input.value;
+      this.renderHome();
+      const next = this.bodyEl?.querySelector<HTMLInputElement>("[data-home-search]");
+      if (next) {
+        next.focus();
+        const position = caret ?? next.value.length;
+        next.setSelectionRange(position, position);
+      }
+    });
+    this.bind("[data-home-search-clear]", "click", () => {
+      this.bankQuery = "";
+      this.renderHome();
+    });
     this.bind("[data-question-detail]", "click", (element) => {
-      const qid = element.dataset.questionDetail || "";
-      new QuestionDetailModal(this.app, this.state, { questionId: qid, onOpenPaper: (paperId, questionId) => this.jumpToNotebook(paperId, questionId) }).open();
+      this.openQuestionDetail(element.dataset.questionDetail || "");
     });
     this.bind("[data-go-notebook]", "click", (element) => {
       const [paperId, qid] = (element.dataset.goNotebook || "").split("|");
@@ -1064,6 +1112,19 @@ export class MistakeNotebookView extends ItemView {
       new QuestionHistoryModal(this.app, this.state, qid, (paperId, questionId) => this.jumpToNotebook(paperId, questionId)).open();
     });
     this.renderScanError();
+  }
+
+  /** 题目详情统一入口：既可从详情返回原卷，也可直接练这一题。 */
+  private openQuestionDetail(qid: string): void {
+    if (!qid) return;
+    new QuestionDetailModal(this.app, this.state, {
+      questionId: qid,
+      onOpenPaper: (paperId, questionId) => this.jumpToNotebook(paperId, questionId),
+      onStartPractice: (questionId) => {
+        const item = reviewItemForQuestion(this.state, questionId);
+        if (item) this.startReviewSubset([item]);
+      },
+    }).open();
   }
 
   private setImportStep(step: 1 | 2 | 3): void {
@@ -1616,7 +1677,6 @@ export class MistakeNotebookView extends ItemView {
     const xLabels = labelIndexes.map((index) => `<text class="mn-analysis-chart-label" x="${(padLeft + slot * index + slot / 2).toFixed(1)}" y="${height - 6}" text-anchor="middle">${series[index].date.slice(5)}</text>`).join("");
     const dailyAverageNumber = stats.total ? Number((stats.total / stats.days).toFixed(1)) : 0;
     const dailyAverage = String(dailyAverageNumber);
-    const accuracyText = stats.total ? `${stats.accuracy}<small>%</small>` : "—";
     const meanY = py(dailyAverageNumber);
     const meanLabelY = Math.max(padTop + 10, meanY - 4);
     const gridLines = ticks.slice(1).map((value) => `<line class="mn-bar-grid" x1="${padLeft}" y1="${py(value)}" x2="${width - padRight}" y2="${py(value)}"></line>`).join("");
@@ -1625,36 +1685,12 @@ export class MistakeNotebookView extends ItemView {
       : "";
     const emptyOverlay = stats.total
       ? ""
-      : `<div class="mn-chart-empty"><p>近 ${stats.days} 天还没有作答记录</p>${this.state.questions.length ? actionButton({ label: "开始今日复习", variant: "primary", attrs: "data-analysis-start-review" }) : actionButton({ label: "去导入第一份卷子", variant: "primary", attrs: "data-analysis-import" })}</div>`;
-    const { leeches, returned } = this.analysisPriorityBuckets();
-    const priorityTotal = new Set([...leeches, ...returned].map((card) => card.qid)).size;
+      : `<div class="mn-chart-empty"><p>近 ${stats.days} 天还没有作答记录</p>${this.state.questions.length ? actionButton({ label: "去今日复习", variant: "subtle", attrs: "data-analysis-home" }) : actionButton({ label: "去导入卷子", variant: "subtle", attrs: "data-analysis-import" })}</div>`;
     const headActions = `<div class="mn-analysis-head-actions">
       <div class="mn-seg" role="group" aria-label="作答统计时间范围">${[7, 30, 90].map((days) => `<button type="button" class="mn-seg-btn ${this.analysisRange === days ? "is-active" : ""}" data-analysis-range="${days}" aria-pressed="${this.analysisRange === days}">近 ${days} 天</button>`).join("")}</div>
     </div>`;
     const chartLegend = `<div class="mn-chart-head"><div class="mn-area-legend"><span><i class="mn-area-key"></i>每日作答</span><span><i class="mn-area-key is-wrong"></i>错题</span></div></div>`;
-    const body = `<div class="mn-kpi-grid">
-        <div class="mn-kpi-card">
-          <span class="mn-kpi-label">作答总数</span>
-          <strong class="mn-kpi-value">${stats.total}<small> 题</small></strong>
-          <span class="mn-kpi-sub">日均 ${dailyAverage} 题</span>
-        </div>
-        <div class="mn-kpi-card">
-          <span class="mn-kpi-label">正确率</span>
-          <strong class="mn-kpi-value">${accuracyText}</strong>
-          <span class="mn-kpi-sub mn-kpi-legend"><span><i class="mn-kpi-dot is-correct" aria-hidden="true"></i>答对 ${stats.correct}</span><span><i class="mn-kpi-dot is-wrong" aria-hidden="true"></i>答错 ${stats.wrong}</span></span>
-        </div>
-        <div class="mn-kpi-card">
-          <span class="mn-kpi-label">学习活跃</span>
-          <strong class="mn-kpi-value">${stats.activeDays}<small> / ${stats.days} 天</small></strong>
-          <span class="mn-kpi-sub">连续打卡 ${stats.streak} 天</span>
-        </div>
-        <button class="mn-kpi-card mn-kpi-action" type="button" data-analysis-jump="priority" aria-label="查看待优先处理题目">
-          <span class="mn-kpi-label">待优先处理</span>
-          <strong class="mn-kpi-value">${priorityTotal}<small> 题</small></strong>
-          <span class="mn-kpi-sub">顽固 ${leeches.length}，到期 ${returned.length}</span>
-        </button>
-      </div>
-      ${chartLegend}
+    const body = `${chartLegend}
       <div class="mn-chart-wrap ${stats.total ? "" : "is-empty"}">
         <svg class="mn-bars-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="近 ${stats.days} 天每日作答与答错量">
           ${gridLines}
@@ -1695,7 +1731,11 @@ export class MistakeNotebookView extends ItemView {
       return `${prefix}<span class="mn-analysis-tag-leaf">${escapeHtml(leaf)}</span>`;
     };
     const list = tags.length
-      ? tags.map((item) => `<button type="button" class="mn-analysis-tag-row" data-analysis-tag="${escapeHtml(item.tag)}"><span class="mn-analysis-tag-name">${tagLabel(item.tag)}</span><span class="mn-analysis-tag-bar"><i style="width:${Math.round((item.wrong / maxWrong) * 100)}%"></i></span><span class="mn-analysis-tag-value">${item.wrong} 题</span></button>`).join("")
+      ? tags.map((item, index) => {
+        const practiceItems = tagQueueItems(this.state, item.tag);
+        const priorityClass = !query && page === 0 && index < 3 ? " is-priority" : "";
+        return `<div class="mn-analysis-tag-row${priorityClass}"><span class="mn-analysis-tag-name">${priorityClass ? '<span class="mn-analysis-tag-flag">优先</span>' : ""}${tagLabel(item.tag)}</span><span class="mn-analysis-tag-bar"><i style="width:${Math.round((item.wrong / maxWrong) * 100)}%"></i></span><span class="mn-analysis-tag-value">${item.wrong} 题</span>${actionButton({ label: `练这组 ${practiceItems.length} 题`, variant: "subtle", size: "sm", attrs: `data-analysis-tag-practice="${escapeHtml(item.tag)}"${practiceItems.length ? "" : " disabled"}` })}</div>`;
+      }).join("")
       : `<div class="mn-side-empty mn-padded">${allTags.length ? "没有匹配的知识点标签。" : "本期还没有可分析的知识点错误。"}</div>`;
     const pager = filtered.length
       ? `<div class="mn-analysis-tag-pager"><span>${filtered.length > pageSize ? `第 ${page + 1} / ${pageCount} 页，共 ${filtered.length} 个标签` : `共 ${filtered.length} 个标签`}</span>${filtered.length > pageSize ? `<div class="mn-button-row">${actionButton({ label: "上一页", variant: "subtle", size: "sm", attrs: `data-analysis-tag-page="${page - 1}"${page === 0 ? " disabled" : ""}` })}${actionButton({ label: "下一页", variant: "subtle", size: "sm", attrs: `data-analysis-tag-page="${page + 1}"${page >= pageCount - 1 ? " disabled" : ""}` })}</div>` : ""}</div>`
@@ -1742,20 +1782,23 @@ export class MistakeNotebookView extends ItemView {
         meta: label,
       });
     };
+    const today = todayString();
     const buckets = [
       {
         id: "leech" as const,
-        label: "顽固错题",
+        label: "反复错",
         count: leeches.length,
-        empty: "当前没有顽固错题。",
-        rows: leeches.slice(0, 4).map((card) => item(card, `错 ${card.schedule.lapses} 次，${card.in_notebook ? "错题本内" : "巩固中"}`, 'data-analysis-leech="1"')).join(""),
+        empty: "当前没有反复错的题。",
+        practice: priorityQueueItems(this.state, "leech", today).length,
+        rows: leeches.slice(0, 4).map((card) => item(card, `错 ${card.schedule.lapses} 次，${card.in_notebook ? "错题本内" : "巩固中"}`, `data-analysis-item="${escapeHtml(card.qid)}"`)).join(""),
       },
       {
         id: "returned" as const,
         label: "巩固到期",
         count: returned.length,
         empty: "当前没有到期的巩固题。",
-        rows: returned.slice(0, 4).map((card) => item(card, `到期 ${escapeHtml(card.schedule.due_date)}`, `data-analysis-question="${escapeHtml(`${this.linksForQuestion(card.qid)[0]?.paper_id || ""}|${card.qid}`)}"`)).join(""),
+        practice: priorityQueueItems(this.state, "returned", today).length,
+        rows: returned.slice(0, 4).map((card) => item(card, `到期 ${escapeHtml(card.schedule.due_date)}`, `data-analysis-item="${escapeHtml(card.qid)}"`)).join(""),
       },
     ];
     const activeTab = this.analysisPriorityTab;
@@ -1765,7 +1808,13 @@ export class MistakeNotebookView extends ItemView {
     }).join("");
     const panels = buckets.map((bucket) => {
       const active = bucket.id === activeTab;
-      return `<div class="mn-analysis-panel mn-task-list" role="tabpanel" id="mn-priority-panel-${bucket.id}" aria-labelledby="mn-priority-tab-${bucket.id}" data-priority-panel="${bucket.id}"${active ? "" : " hidden"}>${bucket.rows || `<div class="mn-side-empty">${bucket.empty}</div>`}</div>`;
+      const practiceButton = actionButton({
+        label: `练这组 ${bucket.practice} 题`,
+        variant: "primary",
+        size: "sm",
+        attrs: `data-priority-practice="${bucket.id}"${bucket.practice ? "" : " disabled"}`,
+      });
+      return `<div class="mn-analysis-panel mn-task-list" role="tabpanel" id="mn-priority-panel-${bucket.id}" aria-labelledby="mn-priority-tab-${bucket.id}" data-priority-panel="${bucket.id}"${active ? "" : " hidden"}><div class="mn-analysis-panel-action">${practiceButton}<span class="mn-analysis-panel-count">共 ${bucket.count} 题</span></div>${bucket.rows || `<div class="mn-side-empty">${bucket.empty}</div>`}</div>`;
     }).join("");
     return collapsibleCard({
       id: "analysis-priority",
@@ -1826,28 +1875,22 @@ export class MistakeNotebookView extends ItemView {
         panel.hidden = panel.dataset.priorityPanel !== target;
       });
     });
-    this.bind("[data-analysis-jump]", "click", (element) => {
-      if (element.dataset.analysisJump !== "priority") return;
-      this.bodyEl?.querySelector(".mn-analysis-action-card")?.scrollIntoView({ behavior: "smooth", block: "start" });
-    });
-    this.bind("[data-analysis-start-review]", "click", () => this.startReviewSession());
+    this.bind("[data-analysis-home]", "click", () => this.requestTab("home"));
     this.bind("[data-analysis-import]", "click", () => this.requestTab("import"));
+    this.bind("[data-analysis-tag-practice]", "click", (element) => {
+      const tag = element.dataset.analysisTagPractice || "";
+      if (tag) this.startReviewSubset(tagQueueItems(this.state, tag));
+    });
+    this.bind("[data-priority-practice]", "click", (element) => {
+      const bucket: PriorityBucket = element.dataset.priorityPractice === "returned" ? "returned" : "leech";
+      this.startReviewSubset(priorityQueueItems(this.state, bucket, todayString()));
+    });
+    this.bind("[data-analysis-item]", "click", (element) => {
+      this.openQuestionDetail(element.dataset.analysisItem || "");
+    });
     this.bind("[data-history]", "click", (element) => {
       const qid = element.dataset.history || "";
       new QuestionHistoryModal(this.app, this.state, qid, (paperId, questionId) => this.jumpToNotebook(paperId, questionId)).open();
-    });
-    this.bind("[data-analysis-tag]", "click", (element) => {
-      this.bankStatus = "active";
-      this.bankTag = element.dataset.analysisTag || "all";
-      this.requestTab("home");
-    });
-    this.bind("[data-analysis-question]", "click", (element) => {
-      const [paperId, qid] = (element.dataset.analysisQuestion || "").split("|");
-      if (paperId) this.jumpToNotebook(paperId, qid);
-    });
-    this.bind("[data-analysis-leech]", "click", () => {
-      this.bankStatus = "leech";
-      this.requestTab("home");
     });
     this.renderScanError();
   }

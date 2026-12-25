@@ -99,6 +99,12 @@ export default class MistakeNotebookPlugin extends Plugin {
     if (leaf?.view instanceof MistakeNotebookView) leaf.view.startReviewSession();
   }
 
+  async openDataFiles(): Promise<void> {
+    await this.activateView();
+    const leaf = this.app.workspace.getLeavesOfType(VIEW_TYPE_MISTAKE_NOTEBOOK)[0];
+    if (leaf?.view instanceof MistakeNotebookView) leaf.view.openDataFiles();
+  }
+
   async activateView(sidebar = false): Promise<void> {
     const existing = this.app.workspace.getLeavesOfType(VIEW_TYPE_MISTAKE_NOTEBOOK)[0];
     let leaf: WorkspaceLeaf | null = existing || null;

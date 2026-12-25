@@ -3,6 +3,7 @@ import { gradeAnswer } from "../src/mistake-notebook/domain/grading";
 import { parseBatchInput } from "../src/mistake-notebook/domain/parser";
 import { errorDistribution, reviewMetrics } from "../src/mistake-notebook/domain/review";
 import { dailySeries, previousSeries, rangeStats } from "../src/mistake-notebook/domain/analysis";
+import { buildReviewQueue, filterQueueRows, itemsForRows, priorityQueueItems, queueCounts, reviewItemForQuestion, tagQueueItems } from "../src/mistake-notebook/domain/review-queue";
 import {
   applyCorrect,
   applyWrong,
@@ -453,6 +454,64 @@ test("UTF-8 BOM 与 CRLF 换行兼容（JSON / Markdown / PIPE）", () => {
   const parsedPipe = parseBatchInput(pipeWithCr);
   assert.equal(parsedPipe.format, "PIPE");
   assert.equal(parsedPipe.items.length, 2);
+});
+
+test("首页队列口径：默认列表、状态筛选、标签/搜索交集与练习子集一致", () => {
+  const state = emptyState();
+  state.papers = [
+    { id: "p1", title: "卷一", path: "a.md", nb_path: "a-nb.md", created_at: today },
+    { id: "p2", title: "卷二", path: "b.md", nb_path: "b-nb.md", created_at: today },
+  ];
+  state.questions = [
+    { qid: "q1", question_no: 1, title: "t1", type: "single_choice", stem: "现在完成时 since 用法", stem_key: "k1", options: [], answer: "C", explain: "", tags: ["语法/时态"] },
+    { qid: "q2", question_no: 2, title: "t2", type: "single_choice", stem: "Bridge PASSIVE voice", stem_key: "k2", options: [], answer: "B", explain: "", tags: ["语法/被动"] },
+    { qid: "q3", question_no: 3, title: "t3", type: "fill_blank", stem: "过去完成时 by then", stem_key: "k3", options: [], answer: "had done", explain: "", tags: ["语法/时态"] },
+    { qid: "q4", question_no: 4, title: "t4", type: "fill_blank", stem: "已经掌握的题", stem_key: "k4", options: [], answer: "x", explain: "", tags: ["语法/时态"] },
+    { qid: "q5", question_no: 5, title: "t5", type: "fill_blank", stem: "没有关联卷子的题", stem_key: "k5", options: [], answer: "x", explain: "", tags: ["语法/时态"] },
+  ];
+  state.paper_links = [
+    { paper_id: "p1", qid: "q1", order: 1, local_block_id: "b1" },
+    { paper_id: "p2", qid: "q2", order: 1, local_block_id: "b2" },
+    { paper_id: "p1", qid: "q3", order: 2, local_block_id: "b3" },
+    { paper_id: "p1", qid: "q4", order: 3, local_block_id: "b4" },
+  ];
+  const makeCard = (qid: string, status: "due" | "scheduled" | "mastered", dueDate: string, lapses: number, inNotebook: boolean, isLeech = false) => ({
+    qid,
+    status,
+    in_notebook: inNotebook,
+    is_leech: isLeech,
+    last_student_answer: "",
+    schedule: { phase: status === "due" ? "wrong_review" as const : "right_consolidate" as const, due_date: dueDate, interval_days: 2, remaining_appearances: 1, total_planned_appearances: 2, streak: 0, lapses, last_attempt_at: null, last_result: null },
+    cleared_at: null,
+    mastered_at: null,
+    archived_at: null,
+  });
+  state.cards = [
+    makeCard("q1", "due", today, 3, true, true),
+    makeCard("q2", "scheduled", today, 0, false),
+    makeCard("q3", "due", addDays(today, 1), 0, true),
+    makeCard("q4", "mastered", addDays(today, 5), 0, false),
+    makeCard("q5", "due", today, 0, true),
+  ];
+
+  const queue = buildReviewQueue(state);
+  assert.deepEqual(queue.map((item) => item.qid), ["q1", "q2", "q3"], "队列排除已掌握与无关联卷子的卡片");
+  assert.deepEqual(queue.map((item) => item.paperId), ["p1", "p2", "p1"]);
+  assert.deepEqual(queueCounts(state), { review: 3, scheduled: 1, leech: 1, mastered: 1 });
+
+  const reviewRows = filterQueueRows(state, "review", "all", "");
+  assert.deepEqual(itemsForRows(state, reviewRows), queue, "首页默认列表与开始复习队列顺序必须一致");
+  assert.deepEqual(filterQueueRows(state, "scheduled", "all", "").map((row) => row.card.qid), ["q2"]);
+  assert.deepEqual(filterQueueRows(state, "leech", "all", "").map((row) => row.card.qid), ["q1"]);
+  assert.deepEqual(filterQueueRows(state, "mastered", "all", "").map((row) => row.card.qid), ["q4"]);
+  assert.deepEqual(filterQueueRows(state, "review", "语法/时态", "完成").map((row) => row.card.qid), ["q1", "q3"]);
+  assert.deepEqual(filterQueueRows(state, "review", "all", "passive").map((row) => row.card.qid), ["q2"], "题干搜索不区分大小写");
+
+  assert.deepEqual(tagQueueItems(state, "语法/时态").map((item) => item.qid), ["q1", "q3"]);
+  assert.deepEqual(priorityQueueItems(state, "leech", today).map((item) => item.qid), ["q1"]);
+  assert.deepEqual(priorityQueueItems(state, "returned", today).map((item) => item.qid), ["q2"]);
+  assert.deepEqual(reviewItemForQuestion(state, "q4"), { qid: "q4", paperId: "p1" }, "详情练这题不要求卡片仍在复习队列");
+  assert.equal(reviewItemForQuestion(state, "q5"), null, "无关联卷子不能进入会话");
 });
 
 console.log(`\nDomain acceptance passed: ${passed} tests`);
