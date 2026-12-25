@@ -1,0 +1,49 @@
+#!/bin/sh
+# mistake-notebook pre-push hook:
+# 1. Prevent accidental direct pushes to main (unless ALLOW_MAIN_PUSH=1).
+# 2. Enforce issue-closing discipline (no fixes/closes/resolves #N in commit messages).
+# 3. Run full one-shot verification gate (`npm run verify`).
+# Activated locally via: npm run hooks:install (git config core.hooksPath .githooks)
+
+set -e
+
+CLOSING_KEYWORD_RE='\b(fix(es|ed)?|close(s|d)?|resolve(s|d)?)\s*:?\s+#\d+'
+
+is_zero_sha() {
+  case "$1" in
+    ""|*[!0]*) return 1 ;;
+    *) return 0 ;;
+  esac
+}
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  if [ "$remote_ref" = "refs/heads/main" ] && [ "${ALLOW_MAIN_PUSH:-0}" != "1" ]; then
+    echo "❌ 推送拦截：禁止直接推送到 main 分支，请开独立分支提 PR（如确需直推，设 ALLOW_MAIN_PUSH=1）。"
+    exit 1
+  fi
+
+  [ -z "$local_sha" ] && continue
+  is_zero_sha "$local_sha" && continue
+
+  if is_zero_sha "$remote_sha"; then
+    COMMITS=$(git rev-list "$local_sha" --not --remotes)
+  else
+    COMMITS=$(git rev-list "${remote_sha}..${local_sha}")
+  fi
+
+  for sha in $COMMITS; do
+    MSG=$(git log -n 1 --format=%B "$sha")
+    if printf '%s' "$MSG" | node -e '
+      const fs = require("node:fs");
+      const msg = fs.readFileSync(0, "utf8");
+      const re = new RegExp(process.argv[1], "i");
+      process.exit(re.test(msg) ? 0 : 1);
+    ' "$CLOSING_KEYWORD_RE"; then
+      echo "❌ 推送拦截（看板关闭纪律）：提交 ${sha} 的提交信息包含会自动关闭 Issue 的关键字 + #编号。"
+      echo "请改写提交信息（仅写 #编号，如 (#1)，不要写 fixes/closes/resolves #N）后再推送。"
+      exit 1
+    fi
+  done
+done
+
+npm run verify
