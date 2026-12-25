@@ -1,0 +1,33 @@
+{
+  "name": "obsidian-j-dashboard-mistake-notebook",
+  "version": "1.0.0",
+  "description": "错题本 —— 面向 Obsidian 的英语错题导入、判分、周期复习与学习复盘插件",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "dev": "node esbuild.config.mjs",
+    "build": "npm run test:ui && npm run typecheck && node esbuild.config.mjs production",
+    "typecheck": "tsc --noEmit -p tsconfig.test.json",
+    "test:ui": "node --test tests/ui-hygiene.mjs",
+    "test:visual": "npm run build && node tests/obsidian-ui-smoke.mjs",
+    "test:domain": "esbuild tests/domain-acceptance.ts --bundle --platform=node --format=cjs --outfile=.test-build/domain-acceptance.cjs --log-level=error && node .test-build/domain-acceptance.cjs"
+  },
+  "keywords": [
+    "obsidian",
+    "obsidian-plugin",
+    "mistake-notebook",
+    "spaced-repetition",
+    "english-learning"
+  ],
+  "author": "J.Y.Li",
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "builtin-modules": "^3.3.0",
+    "esbuild": "^0.21.5",
+    "obsidian": "latest",
+    "tslib": "^2.6.2",
+    "typescript": "^5.4.5"
+  },
+  "dependencies": {}
+}

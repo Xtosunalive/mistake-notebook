@@ -1,0 +1,15 @@
+node_modules/
+.test-build/
+main.js
+*.log
+.DS_Store
+data.json
+.workbuddy/
+演示走查截图*/
+*.zip
+*.docx
+*.miora
+obsidian-sample-vault/.obsidian/workspace.json
+obsidian-sample-vault/.obsidian/plugins/mermaid-canvas/
+obsidian-sample-vault/.obsidian/plugins/templater-obsidian/
+obsidian-sample-vault/原卷导入准备工作.md

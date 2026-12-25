@@ -1,0 +1,151 @@
+export type QuestionType = "single_choice" | "fill_blank" | "spelling";
+export type CardStatus = "due" | "scheduled" | "mastered" | "archived";
+export type ReviewPhase = "wrong_review" | "right_consolidate";
+export type AttemptScene = "first_attempt" | "notebook_review";
+export type JudgeMode = "auto" | "manual_mark";
+export type MainTab = "home" | "import" | "notebook" | "review" | "vault";
+
+export interface MistakeNotebookSettings {
+  dataFolder: string;
+  paperFolder: string;
+  /** 原卷 / 随卷错题本 Markdown 模板目录；留空只用内置模板 */
+  templateFolder: string;
+  openOnStartup: boolean;
+}
+
+export interface Question {
+  qid: string;
+  /** 题目首次入库时生成的稳定题号，不随卷内顺序或列表筛选变化 */
+  question_no: number;
+  title: string;
+  type: QuestionType;
+  stem: string;
+  stem_key: string;
+  options: string[];
+  answer: string;
+  explain: string;
+  tags: string[];
+}
+
+export interface ParsedQuestion {
+  order: number;
+  type: QuestionType;
+  stem: string;
+  options: string[];
+  answer: string;
+  student_answer: string;
+  explain: string;
+  tags: string[];
+}
+
+export interface Paper {
+  id: string;
+  title: string;
+  path: string;
+  nb_path: string;
+  created_at: string;
+  /** 原卷是否由结构化模板生成，用于选择稳定 Block ID 或兼容标题链接 */
+  markdown_contract?: "structured" | "heading";
+  /** 标题 + 题目指纹，用于阻止同一批内容被重复导入 */
+  import_key?: string;
+}
+
+export interface PaperLink {
+  paper_id: string;
+  qid: string;
+  order: number;
+  local_block_id: string;
+}
+
+export interface Schedule {
+  phase: ReviewPhase;
+  due_date: string;
+  interval_days: number;
+  remaining_appearances: number;
+  total_planned_appearances: number;
+  streak: number;
+  lapses: number;
+  last_attempt_at: string | null;
+  last_result: boolean | null;
+}
+
+export interface Card {
+  qid: string;
+  status: CardStatus;
+  in_notebook: boolean;
+  is_leech: boolean;
+  last_student_answer: string;
+  schedule: Schedule;
+  cleared_at: string | null;
+  mastered_at: string | null;
+  archived_at: string | null;
+}
+
+export interface Attempt {
+  attempt_id: string;
+  qid: string;
+  timestamp: string;
+  scene: AttemptScene;
+  judge_mode: JudgeMode;
+  paper_id: string;
+  source_ref: string;
+  student_answer: string;
+  is_correct: boolean;
+  action_taken: string;
+  due_after: string | null;
+}
+
+export interface DailyRecord {
+  attempts: number;
+  correct: number;
+  wrong: number;
+}
+
+export interface ReviewConfig {
+  wrong_delay_days: number;
+  wrong_repeat_count: number;
+  right_delay_days: number;
+  right_repeat_count: number;
+  leech_threshold: number;
+}
+
+export interface RoundLog {
+  round_id: string;
+  timestamp: string;
+  answered: number;
+  correct: number;
+  wrong: number;
+}
+
+export interface NotebookState {
+  papers: Paper[];
+  questions: Question[];
+  paper_links: PaperLink[];
+  cards: Card[];
+  attempts: Attempt[];
+  daily_log: Record<string, DailyRecord>;
+  config: ReviewConfig;
+  rounds: RoundLog[];
+}
+
+export interface ParseResult {
+  items: ParsedQuestion[];
+  format: "empty" | "PIPE" | "JSON" | "MARKDOWN";
+  error: string | null;
+  warnings: string[];
+}
+
+export interface GradeResult {
+  ok: boolean;
+  skipped: boolean;
+}
+
+export interface ImportResult {
+  paper: Paper;
+  added: number;
+  reused: number;
+  wrong: number;
+  attempts: number;
+  /** 同一批输入中因 stem_key 重复而被跳过的行数 */
+  skipped: number;
+}

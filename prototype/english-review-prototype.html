@@ -1,0 +1,1313 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>J Dashboard · 英语错题原型</title>
+<style>
+/* ============================================================
+ * 设计令牌：对齐 jidashboard/styles.css 的 --jd-* 变量
+ * ============================================================ */
+:root{
+  --brand:#4a6b8a;
+  --brand-dark:#3d5a75;
+  --bg:#f5f5f3;
+  --card:#ffffff;
+  --text:#1f2328;
+  --muted:#6b7280;
+  --faint:#9aa1ab;
+  --border:rgba(0,0,0,0.10);
+  --border-soft:rgba(0,0,0,0.06);
+  --hover:rgba(0,0,0,0.045);
+  --radius:14px;
+  --radius-s:7px;
+  --shadow-card:0 1px 2px rgba(0,0,0,0.025),0 4px 14px rgba(0,0,0,0.03);
+  --shadow-modal:0 20px 60px rgba(15,20,30,0.28);
+  --green:#1f8a53; --green-bg:rgba(31,138,83,0.10);
+  --red:#d93b3b; --red-bg:rgba(217,59,59,0.09);
+  --amber:#b4690e; --amber-bg:rgba(217,119,6,0.12);
+  --ease:cubic-bezier(0.22,1,0.36,1);
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  background:var(--bg); color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Helvetica Neue",Arial,sans-serif;
+  font-size:14px; line-height:1.5; -webkit-font-smoothing:antialiased;
+}
+body.en-noscroll{overflow:hidden}
+button{font:inherit;color:inherit;cursor:pointer}
+input,select,textarea{font:inherit;color:inherit}
+
+/* ============================================================
+ * 顶栏 & 布局
+ * ============================================================ */
+.en-topbar{
+  max-width:1120px;margin:0 auto;padding:16px 18px 10px;
+  display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+}
+.en-topbar-title{font-size:16px;font-weight:650;letter-spacing:.01em}
+.en-topbar-title::before{
+  content:"";display:inline-block;width:9px;height:9px;border-radius:50%;
+  background:var(--brand);margin-right:8px;vertical-align:1px;
+}
+.en-pill{
+  font-size:11.5px;color:var(--brand);background:rgba(74,107,138,.10);
+  padding:2px 9px;border-radius:999px;font-weight:550;
+}
+.en-topbar-right{margin-left:auto;display:flex;align-items:center;gap:12px;font-size:12px;color:var(--faint)}
+.en-linkbtn{background:none;border:none;color:var(--brand);font-size:12px;padding:4px 6px;border-radius:6px}
+.en-linkbtn:hover{background:rgba(74,107,138,.10)}
+
+.en-grid{
+  max-width:1120px;margin:0 auto;padding:6px 18px 28px;
+  display:grid;grid-template-columns:repeat(12,1fr);gap:14px;align-items:start;
+}
+.en-span-8{grid-column:span 8}
+.en-span-4{grid-column:span 4}
+@media (max-width:860px){
+  .en-span-8,.en-span-4{grid-column:span 12}
+  .en-topbar{padding:14px 14px 8px}
+  .en-grid{padding:4px 14px 24px}
+}
+
+/* ============================================================
+ * 模块卡片（对齐 .jd-module）
+ * ============================================================ */
+.jd-module{
+  background:var(--card);border:1px solid rgba(0,0,0,0.08);
+  border-radius:var(--radius);box-shadow:var(--shadow-card);overflow:hidden;
+}
+.jd-module-header{
+  display:flex;align-items:center;gap:8px;min-height:46px;padding:0 14px;
+  border-bottom:1px solid var(--border-soft);
+}
+.jd-module-icon{display:inline-flex;width:16px;height:16px;color:var(--muted)}
+.jd-module-icon svg{width:15px;height:15px}
+.jd-module-title{font-weight:600;font-size:14px;letter-spacing:.01em}
+.jd-module-actions{margin-left:auto;display:flex;gap:2px}
+.jd-module-btn{
+  display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;
+  border:none;background:transparent;border-radius:var(--radius-s);color:var(--muted);
+}
+.jd-module-btn:hover{background:var(--hover);color:var(--text)}
+.jd-module-btn svg{width:15px;height:15px}
+.jd-module-body{padding:14px}
+
+/* 占位侧栏 */
+.en-ph{background:transparent;border:1px dashed rgba(0,0,0,0.14);border-radius:var(--radius);padding:14px}
+.en-ph-title{font-size:12px;color:var(--faint);font-weight:600;margin-bottom:10px}
+.en-ph-row{display:flex;align-items:center;gap:8px;padding:7px 0;color:var(--faint);font-size:12.5px}
+.en-ph-bar{height:8px;border-radius:99px;background:rgba(0,0,0,0.055)}
+.en-ph-note{font-size:11.5px;color:var(--faint);margin-top:10px;line-height:1.6}
+
+/* ============================================================
+ * 英语错题模块内部
+ * ============================================================ */
+.en-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+@media (max-width:620px){.en-stats{grid-template-columns:repeat(2,1fr)}}
+.en-stat{
+  border:1px solid var(--border-soft);border-radius:10px;padding:10px 12px 9px;
+  background:linear-gradient(180deg,rgba(255,255,255,0),rgba(0,0,0,0.012));
+}
+.en-stat-label{font-size:12px;color:var(--muted)}
+.en-stat-val{font-size:24px;font-weight:650;line-height:1.25;letter-spacing:-0.01em;margin-top:2px}
+.en-stat-val small{font-size:12px;font-weight:500;color:var(--muted);margin-left:4px}
+.en-stat-sub{font-size:11.5px;color:var(--faint);margin-top:1px}
+.en-stat.is-accent .en-stat-val{color:var(--brand)}
+.en-stat .warn{color:var(--red);font-weight:550}
+.en-stat .good{color:var(--green);font-weight:550}
+
+.en-cta{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.btn{
+  display:inline-flex;align-items:center;gap:6px;border-radius:8px;padding:8px 14px;
+  font-size:13px;font-weight:550;border:1px solid transparent;transition:background .15s,box-shadow .15s;
+  white-space:nowrap;
+}
+.btn svg{width:14px;height:14px}
+.btn-primary{background:var(--brand);color:#fff;box-shadow:0 1px 2px rgba(0,0,0,0.08)}
+.btn-primary:hover{background:var(--brand-dark)}
+.btn-primary:disabled{opacity:.45;cursor:default}
+.btn-ghost{background:transparent;border-color:var(--border);color:var(--text)}
+.btn-ghost:hover{background:var(--hover)}
+.btn-ghost:disabled{opacity:.45;cursor:default}
+.btn-sm{padding:4px 10px;font-size:12px;border-radius:7px}
+.btn-sm svg{width:12px;height:12px}
+
+.en-sec{display:flex;align-items:baseline;gap:8px;margin:18px 0 8px}
+.en-sec h3{margin:0;font-size:12.5px;font-weight:600;color:var(--muted);letter-spacing:.02em}
+.en-sec span{font-size:11.5px;color:var(--faint)}
+
+.en-bars{display:flex;flex-direction:column;gap:8px}
+.en-bar-row{display:grid;grid-template-columns:78px 1fr 26px;align-items:center;gap:8px;font-size:12.5px}
+.en-bar-name{color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.en-bar-track{height:8px;border-radius:99px;background:rgba(0,0,0,0.055);overflow:hidden}
+.en-bar-fill{height:100%;border-radius:99px;background:var(--brand);opacity:.78}
+.en-bar-num{text-align:right;color:var(--muted);font-variant-numeric:tabular-nums}
+
+.en-papers{display:flex;flex-direction:column;gap:8px}
+.en-paper{
+  display:flex;align-items:center;gap:10px;border:1px solid var(--border-soft);
+  border-radius:10px;padding:9px 12px;
+}
+.en-paper-info{min-width:0;flex:1}
+.en-paper-title{font-size:13.5px;font-weight:550;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.en-paper-meta{font-size:11.5px;color:var(--faint);margin-top:1px}
+.en-paper-actions{display:flex;gap:6px;flex-shrink:0}
+.en-empty{font-size:12.5px;color:var(--faint);padding:10px 2px}
+
+/* ============================================================
+ * 弹窗
+ * ============================================================ */
+.en-backdrop{
+  position:fixed;inset:0;background:rgba(18,22,28,0.42);backdrop-filter:blur(2px);
+  display:flex;align-items:center;justify-content:center;padding:20px;z-index:50;
+  animation:en-fade .14s ease;
+}
+@keyframes en-fade{from{opacity:0}to{opacity:1}}
+.en-modal{
+  background:#fff;border-radius:14px;box-shadow:var(--shadow-modal);
+  width:100%;max-width:560px;max-height:88vh;display:flex;flex-direction:column;overflow:hidden;
+  animation:en-pop .18s var(--ease);
+}
+@keyframes en-pop{from{opacity:0;transform:translateY(8px) scale(.99)}to{opacity:1;transform:none}}
+.en-modal--md{max-width:640px}
+.en-modal--lg{max-width:880px}
+.en-modal--xl{max-width:920px}
+.en-modal-head{
+  display:flex;align-items:center;gap:8px;padding:14px 16px;border-bottom:1px solid var(--border-soft);
+  flex-shrink:0;
+}
+.en-modal-title{font-size:15px;font-weight:650}
+.en-modal-sub{font-size:12px;color:var(--faint);margin-left:2px}
+.en-modal-head .en-icon-btn{margin-left:auto}
+.en-modal-body{padding:16px;overflow-y:auto;flex:1}
+.en-modal-foot{
+  display:flex;align-items:center;gap:8px;justify-content:flex-end;
+  padding:12px 16px;border-top:1px solid var(--border-soft);flex-shrink:0;
+}
+.en-foot-hint{font-size:11.5px;color:var(--faint);margin-right:auto;line-height:1.5}
+.en-icon-btn{
+  width:28px;height:28px;border:none;background:transparent;border-radius:7px;color:var(--muted);
+  display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;
+}
+.en-icon-btn:hover{background:var(--hover);color:var(--text)}
+.en-icon-btn svg{width:15px;height:15px}
+
+/* 表单 */
+.inp{
+  width:100%;border:1px solid rgba(0,0,0,0.15);border-radius:8px;padding:7px 10px;
+  font-size:13px;background:#fff;outline:none;transition:border-color .12s,box-shadow .12s;
+}
+.inp:focus{border-color:var(--brand);box-shadow:0 0 0 3px rgba(74,107,138,0.14)}
+.inp:disabled{background:#f5f5f3;color:var(--muted)}
+textarea.inp{resize:vertical;line-height:1.55;min-height:36px;display:block}
+select.inp{padding:6px 8px;cursor:pointer}
+.inp-sm{padding:4px 8px !important;font-size:12px !important;width:auto !important}
+.en-field label{display:block;font-size:12px;color:var(--muted);margin-bottom:4px}
+.en-row3{display:grid;grid-template-columns:1.4fr 1fr .8fr;gap:10px}
+@media (max-width:620px){.en-row3{grid-template-columns:1fr}}
+
+/* 录入弹窗：题目块 */
+.en-qlist{display:flex;flex-direction:column;gap:10px;margin-top:14px}
+.en-qblock{border:1px solid var(--border-soft);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;background:#fcfcfb}
+.en-qblock-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.en-qno{font-size:12.5px;font-weight:600;color:var(--muted)}
+.en-qblock-head .en-icon-btn{margin-left:auto}
+.en-verdict{font-size:11.5px;padding:2px 8px;border-radius:999px;background:rgba(0,0,0,0.05);color:var(--faint);white-space:nowrap}
+.en-verdict.ok{background:var(--green-bg);color:var(--green);font-weight:550}
+.en-verdict.bad{background:var(--red-bg);color:var(--red);font-weight:550}
+.en-verdict.warn{background:var(--amber-bg);color:var(--amber);font-weight:550}
+.en-qgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+@media (max-width:620px){.en-qgrid{grid-template-columns:1fr}}
+
+/* 标签 */
+.chip{
+  display:inline-flex;align-items:center;font-size:11.5px;font-weight:550;
+  padding:2px 8px;border-radius:999px;white-space:nowrap;line-height:1.5;
+}
+.chip-red{background:var(--red-bg);color:var(--red)}
+.chip-amber{background:var(--amber-bg);color:var(--amber)}
+.chip-green{background:var(--green-bg);color:var(--green)}
+.chip-brand{background:rgba(74,107,138,.10);color:var(--brand)}
+.chip-gray{background:rgba(0,0,0,.055);color:var(--muted)}
+
+/* 复习弹窗 */
+.en-progress{height:4px;background:rgba(0,0,0,0.07);border-radius:99px;overflow:hidden}
+.en-progress i{display:block;height:100%;background:var(--brand);border-radius:99px;transition:width .3s var(--ease)}
+.en-qhead{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.en-qhead .from{font-size:11.5px;color:var(--faint);margin-left:auto}
+.en-stem{font-size:15.5px;line-height:1.7;white-space:pre-wrap;word-break:break-word}
+.en-opts{display:flex;flex-direction:column;gap:8px;margin-top:14px}
+.en-opt{
+  display:flex;align-items:flex-start;gap:10px;text-align:left;
+  border:1px solid rgba(0,0,0,0.12);background:#fff;border-radius:10px;padding:9px 12px;
+  font-size:14px;line-height:1.55;transition:border-color .12s,background .12s;
+}
+.en-opt:hover{border-color:rgba(74,107,138,.6);background:rgba(74,107,138,.035)}
+.en-opt-key{
+  width:21px;height:21px;border-radius:50%;border:1px solid rgba(0,0,0,0.18);
+  display:inline-flex;align-items:center;justify-content:center;font-size:11.5px;font-weight:600;
+  flex-shrink:0;margin-top:1px;color:var(--muted);
+}
+.en-opt.is-selected{border-color:var(--brand);background:rgba(74,107,138,.06)}
+.en-opt.is-selected .en-opt-key{background:var(--brand);border-color:var(--brand);color:#fff}
+.en-opt.is-correct{border-color:var(--green);background:var(--green-bg)}
+.en-opt.is-correct .en-opt-key{background:var(--green);border-color:var(--green);color:#fff}
+.en-opt.is-wrong{border-color:var(--red);background:var(--red-bg)}
+.en-opt.is-wrong .en-opt-key{background:var(--red);border-color:var(--red);color:#fff}
+.en-opt[disabled]{cursor:default}
+.en-answer-input{margin-top:14px;font-size:15px;padding:10px 12px}
+
+.en-banner{margin-top:14px;border-radius:10px;padding:10px 12px;font-size:13.5px;line-height:1.6}
+.en-banner.ok{background:var(--green-bg);color:#17663d}
+.en-banner.bad{background:var(--red-bg);color:#a52a2a}
+.en-banner b{font-weight:650}
+.en-banner .ans{display:flex;gap:14px;flex-wrap:wrap;margin-top:4px;font-size:13px}
+.en-explain{
+  margin-top:10px;background:#f8f7f4;border:1px solid var(--border-soft);border-radius:10px;
+  padding:10px 12px;font-size:13px;line-height:1.65;color:#3a3f47;
+}
+.en-explain b{display:block;font-size:11.5px;color:var(--faint);font-weight:600;margin-bottom:3px;letter-spacing:.03em}
+
+/* 复习完成 */
+.en-done{text-align:center;padding:14px 4px 4px}
+.en-done-ico{
+  width:52px;height:52px;border-radius:50%;background:var(--green-bg);color:var(--green);
+  display:inline-flex;align-items:center;justify-content:center;margin-bottom:10px;
+}
+.en-done-ico svg{width:26px;height:26px}
+.en-done h2{margin:0;font-size:17px;font-weight:650}
+.en-done p{margin:4px 0 0;color:var(--muted);font-size:13px}
+.en-done-list{display:flex;flex-direction:column;gap:6px;margin:16px 0 4px;text-align:left}
+.en-done-row{display:flex;gap:8px;align-items:flex-start;font-size:12.5px;padding:7px 10px;border-radius:8px;background:#faf9f7}
+.en-done-row .mark{font-weight:700;flex-shrink:0;width:16px;text-align:center}
+.en-done-row.ok .mark{color:var(--green)}
+.en-done-row.bad .mark{color:var(--red)}
+.en-done-row .s{color:#3a3f47;overflow:hidden;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical}
+
+/* 错题本 */
+.en-tabs{display:flex;gap:2px;margin-left:10px}
+.en-tab{
+  border:none;background:transparent;padding:6px 10px;border-radius:7px;font-size:13px;
+  color:var(--muted);font-weight:550;
+}
+.en-tab:hover{background:var(--hover)}
+.en-tab.is-active{background:rgba(74,107,138,.10);color:var(--brand)}
+.en-tab .n{font-size:11px;opacity:.75;margin-left:2px}
+.en-filters{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.en-filter{
+  border:1px solid var(--border);background:#fff;border-radius:999px;padding:3px 11px;
+  font-size:12px;color:var(--muted);
+}
+.en-filter.is-active{background:var(--text);border-color:var(--text);color:#fff}
+
+.wb-list{display:flex;flex-direction:column;gap:8px}
+.wb-item{border:1px solid var(--border-soft);border-radius:10px;background:#fff;overflow:hidden}
+.wb-item summary{
+  list-style:none;cursor:pointer;padding:10px 12px;display:flex;gap:10px;align-items:flex-start;
+}
+.wb-item summary::-webkit-details-marker{display:none}
+.wb-item summary:hover{background:#fbfbfa}
+.wb-main{min-width:0;flex:1}
+.wb-line1{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.wb-meta{font-size:11.5px;color:var(--faint);margin-left:2px}
+.wb-stem{font-size:13.5px;margin-top:5px;line-height:1.55;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.wb-ans{display:flex;gap:12px;flex-wrap:wrap;margin-top:5px;font-size:12px}
+.wb-ans .bad{color:var(--red)}
+.wb-ans .ok{color:var(--green)}
+.wb-ans .from{color:var(--faint)}
+.wb-body{border-top:1px solid var(--border-soft);padding:10px 12px 12px;background:#fcfcfb;font-size:13px}
+.wb-body .lbl{font-size:11.5px;color:var(--faint);font-weight:600;margin:8px 0 3px;letter-spacing:.03em}
+.wb-body .lbl:first-child{margin-top:0}
+.wb-optline{line-height:1.6}
+.wb-optline.is-ans{color:var(--green);font-weight:550}
+.wb-hist{display:flex;flex-direction:column;gap:4px}
+.wb-hist-row{display:flex;gap:8px;font-size:12px;color:var(--muted)}
+.wb-hist-row .r-ok{color:var(--green);font-weight:600}
+.wb-hist-row .r-bad{color:var(--red);font-weight:600}
+
+.wb-paper{border:1px solid var(--border-soft);border-radius:10px;padding:10px 12px;display:flex;gap:10px;align-items:center}
+.wb-paper + .wb-paper{margin-top:8px}
+
+/* 卷子题目查看 */
+.pv-q{padding:10px 0;border-bottom:1px solid var(--border-soft)}
+.pv-q:last-child{border-bottom:none}
+.pv-q .stem{font-size:13.5px;line-height:1.6;white-space:pre-wrap}
+.pv-q .meta{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px;font-size:12px;color:var(--muted)}
+
+/* Toast */
+.en-toast{
+  position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(10px);
+  background:#1f2328;color:#fff;font-size:13px;padding:9px 16px;border-radius:10px;
+  box-shadow:0 8px 24px rgba(0,0,0,0.22);opacity:0;transition:opacity .2s,transform .2s var(--ease);
+  z-index:100;max-width:80vw;text-align:center;
+}
+.en-toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+</style>
+</head>
+<body>
+<header class="en-topbar">
+  <span class="en-topbar-title">仪表盘</span>
+  <span class="en-pill">原型 · 英语错题模块</span>
+  <div class="en-topbar-right">
+    <span>数据只存在本机浏览器</span>
+    <button class="en-linkbtn" data-act="reset">重置演示数据</button>
+  </div>
+</header>
+<main id="view" class="en-grid"></main>
+
+<script>
+/* ============================================================
+ * 0. 常量与工具
+ * ============================================================ */
+const STORE_KEY = 'jd_english_proto_v1';
+const DAY = 86400000;
+const LADDER = [1, 3, 7, 15, 30, 60];       // 连续答对 n 次后的间隔（天）
+const MASTER_STREAK = 3;                     // 连续答对 3 次记为「已掌握」
+const TAGS = ['时态语态','非谓语','固定搭配','词义辨析','从句','主谓一致','比较级','拼写','情景交际','粗心','其他'];
+const TYPES = { single:'单选', fill:'填空', word:'单词拼写' };
+const MODE_LABEL = { initial:'首做', review:'复习', retry:'重做' };
+const STATUS = {
+  new:      { label:'待巩固', cls:'chip-red' },
+  learning: { label:'复习中', cls:'chip-amber' },
+  mastered: { label:'已掌握', cls:'chip-green' },
+};
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid = (p) => p + Math.random().toString(36).slice(2, 8);
+const pad2 = (n) => String(n).padStart(2, '0');
+const fmtDate = (d) => `${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}`;
+const parseDate = (s) => { const [y,m,d] = s.split('-').map(Number); return new Date(y, m-1, d); };
+const today = () => fmtDate(new Date());
+const addDays = (s, n) => { const d = parseDate(s); d.setDate(d.getDate() + n); return fmtDate(d); };
+const diffDays = (a, b) => Math.round((parseDate(b) - parseDate(a)) / DAY);   // b - a 的天数
+const md = (s) => s.slice(5).replace('-', '/');                                // 12-25 → 12/25
+const nowLocal = () => { const d = new Date(); return `${fmtDate(d)}T${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`; };
+
+const ICONS = {
+  cap: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10 12 5 2 10l10 5 10-5Z"/><path d="M6 12v5c0 1.5 2.7 3 6 3s6-1.5 6-3v-5"/></svg>',
+  plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3 6h.01M3 12h.01M3 18h.01"/></svg>',
+  x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+  play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l12-7.5-12-7.5Z"/></svg>',
+  check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
+  rotate: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>',
+};
+
+/* ============================================================
+ * 1. 数据层（localStorage，读写失败降级为内存）
+ * ============================================================ */
+let memFallback = null;
+function loadDB() {
+  try {
+    const raw = localStorage.getItem(STORE_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch (e) { /* ignore */ }
+  return null;
+}
+function saveDB() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); }
+  catch (e) { memFallback = db; }
+}
+
+/* ============================================================
+ * 2. 演示种子数据
+ * ============================================================ */
+function makeSeed() {
+  const t = today();
+  const tMinus = (n) => addDays(t, -n);
+  const q = (id, type, stem, answer, tag, explanation, options) => ({ id, type, stem, answer, alt: [], errorTag: tag, explanation, options: options || null });
+
+  const p1 = {
+    id: 'p1', title: '英语期中卷', source: '学校期中', date: tMinus(34),
+    questions: [
+      q('p1q1', 'single', '— Do you know when the school sports meeting ______?\n— Next Friday.', 'B', '时态语态',
+        'sports meeting 与 hold 是被动关系，Next Friday 表将来，用一般将来时被动语态 will be held。',
+        ['A. will hold', 'B. will be held', 'C. held', 'D. was held']),
+      q('p1q2', 'single', 'My sister is good at ______ musical instruments.', 'C', '固定搭配',
+        'be good at doing sth.，介词 at 后接动名词 playing。',
+        ['A. play', 'B. plays', 'C. playing', 'D. played']),
+      q('p1q3', 'word', '他昨天缺席了会议。\nHe was ______ from the meeting yesterday.', 'absent', '拼写',
+        'absent 形容词“缺席的”，be absent from 表示“缺席”。注意拼写是 ab-sent，不是 abcent。'),
+      q('p1q4', 'single', '— How long have you ______ this bike?\n— For three years.', 'C', '时态语态',
+        'How long 提问一段时间，需用延续性动词；buy 的延续形式是 have（had）。',
+        ['A. bought', 'B. borrowed', 'C. had', 'D. kept']),
+      q('p1q5', 'single', 'The book ______ I bought yesterday is very interesting.', 'C', '从句',
+        '先行词 book 是物，关系词在从句中作 bought 的宾语，用 which / that。',
+        ['A. who', 'B. whom', 'C. which', 'D. what']),
+      q('p1q6', 'single', 'Neither Tom nor his parents ______ at home now.', 'B', '主谓一致',
+        'neither…nor… 遵循就近原则，谓语与 parents 保持一致；now 表现在时，用 are。',
+        ['A. is', 'B. are', 'C. was', 'D. has']),
+      q('p1q7', 'single', "It's important for us to learn how to ______ on well with others.", 'A', '固定搭配',
+        'get on well with sb. 意为“与某人相处融洽”。',
+        ['A. get', 'B. take', 'C. put', 'D. look']),
+      q('p1q8', 'single', '— Would you like to go to the cinema with me tonight?\n— ______, but I have to look after my little brother.', 'A', '情景交际',
+        '婉拒邀请常用 I\'d love to, but…。',
+        ['A. I\'d love to', 'B. Yes, I\'d like', 'C. No, I don\'t', 'D. That\'s all right']),
+    ],
+  };
+
+  const p2 = {
+    id: 'p2', title: '英语周测（第 12 周）', source: '周测作业', date: tMinus(6),
+    questions: [
+      q('p2q1', 'single', "I'm looking forward to ______ from you soon.", 'B', '非谓语',
+        'look forward to 中 to 是介词，后接动名词 hearing。',
+        ['A. hear', 'B. hearing', 'C. heard', 'D. hears']),
+      q('p2q2', 'single', 'She ______ in Shanghai since 2019.', 'C', '时态语态',
+        'since 2019 与现在完成时连用：has lived。',
+        ['A. lives', 'B. lived', 'C. has lived', 'D. is living']),
+      q('p2q3', 'single', 'The film was so ______ that all of us felt ______.', 'B', '词义辨析',
+        '修饰物用 -ing（boring），修饰人的感受用 -ed（bored）。',
+        ['A. bored; boring', 'B. boring; bored', 'C. boring; boring', 'D. bored; bored']),
+      q('p2q4', 'word', '他在比赛中获得了第一名。\nHe won the first ______ in the competition.', 'prize', '词义辨析',
+        'prize 奖品、奖项；price 是价格。两词形近义不同。'),
+      q('p2q5', 'single', '— Would you mind ______ the window?\n— Of course not.', 'C', '固定搭配',
+        'mind doing sth. 介意做某事，mind 后接动名词。',
+        ['A. open', 'B. to open', 'C. opening', 'D. opened']),
+      q('p2q6', 'fill', 'He is one of the best players in the team.\n同义句：He plays ______ than any other player in the team.', 'better', '比较级',
+        'well 的比较级是 better；than 提示用比较级。'),
+    ],
+  };
+
+  const items = {
+    p1q1: { streak: 0, interval: 1, due: addDays(t, -1), wrongCount: 2, firstWrongAt: p1.date, lastReviewedAt: addDays(t, -2), lastResult: 'wrong' },
+    p1q3: { streak: 1, interval: 1, due: t,             wrongCount: 1, firstWrongAt: p1.date, lastReviewedAt: addDays(t, -2), lastResult: 'correct' },
+    p1q4: { streak: 2, interval: 3, due: addDays(t, 2), wrongCount: 1, firstWrongAt: p1.date, lastReviewedAt: addDays(t, -1), lastResult: 'correct' },
+    p1q6: { streak: 1, interval: 1, due: t,             wrongCount: 1, firstWrongAt: p1.date, lastReviewedAt: addDays(t, -2), lastResult: 'correct' },
+    p1q7: { streak: 3, interval: 7, due: addDays(t, 5), wrongCount: 1, firstWrongAt: p1.date, lastReviewedAt: addDays(t, -2), lastResult: 'correct' },
+    p2q1: { streak: 0, interval: 1, due: t,             wrongCount: 1, firstWrongAt: p2.date, lastReviewedAt: p2.date, lastResult: 'wrong' },
+    p2q4: { streak: 1, interval: 1, due: addDays(t, 1), wrongCount: 1, firstWrongAt: p2.date, lastReviewedAt: addDays(t, -5), lastResult: 'correct' },
+    p2q6: { streak: 3, interval: 7, due: addDays(t, 6), wrongCount: 1, firstWrongAt: p2.date, lastReviewedAt: addDays(t, -5), lastResult: 'correct' },
+  };
+
+  const attempts = [
+    { id: 'a1', paperId: 'p1', at: p1.date + 'T19:20:00', mode: 'initial', results: [
+      { qid: 'p1q1', ans: 'D', correct: false },
+      { qid: 'p1q2', ans: 'C', correct: true },
+      { qid: 'p1q3', ans: 'abcent', correct: false },
+      { qid: 'p1q4', ans: 'A', correct: false },
+      { qid: 'p1q5', ans: 'C', correct: true },
+      { qid: 'p1q6', ans: 'A', correct: false },
+      { qid: 'p1q7', ans: 'B', correct: false },
+      { qid: 'p1q8', ans: 'A', correct: true },
+    ]},
+    { id: 'a2', paperId: null, at: addDays(t, -2) + 'T20:05:00', mode: 'review', results: [
+      { qid: 'p1q1', ans: 'C', correct: false },
+    ]},
+    { id: 'a3', paperId: 'p2', at: p2.date + 'T18:40:00', mode: 'initial', results: [
+      { qid: 'p2q1', ans: 'A', correct: false },
+      { qid: 'p2q2', ans: 'C', correct: true },
+      { qid: 'p2q3', ans: 'B', correct: true },
+      { qid: 'p2q4', ans: 'price', correct: false },
+      { qid: 'p2q5', ans: 'C', correct: true },
+      { qid: 'p2q6', ans: 'gooder', correct: false },
+    ]},
+  ];
+
+  return { papers: [p2, p1], items, attempts };
+}
+
+let db = loadDB() || makeSeed();
+
+/* ============================================================
+ * 3. 业务逻辑：判分 / 调度 / 查询
+ * ============================================================ */
+function normAns(s, type) {
+  let t = String(s ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+  t = t.replace(/[。．.，,；;！!？?、]+$/g, '').replace(/^["'“”‘’]+|["'“”‘’]+$/g, '');
+  if (type === 'single') {
+    const m = t.match(/^([a-d])\s*(?:[.、．)）:：].*)?$/);
+    if (m) t = m[1];
+  }
+  return t;
+}
+function isCorrect(q, ans) {
+  const a = normAns(ans, q.type);
+  if (!a) return false;
+  const accepted = [q.answer, ...(q.alt || [])]
+    .flatMap(x => String(x).split('/'))
+    .map(x => normAns(x, q.type))
+    .filter(Boolean);
+  return accepted.includes(a);
+}
+
+function allQuestions() {
+  return db.papers.flatMap(p => p.questions.map(q => ({ q, paper: p })));
+}
+function getQuestion(qid) {
+  for (const p of db.papers) for (const q of p.questions) if (q.id === qid) return { q, paper: p };
+  return null;
+}
+function statusOf(it) {
+  if (!it) return null;
+  if (it.streak >= MASTER_STREAK) return 'mastered';
+  if (it.streak >= 1) return 'learning';
+  return 'new';
+}
+function dueQueue() {
+  return Object.entries(db.items)
+    .filter(([, it]) => it.due <= today())
+    .map(([qid, it]) => ({ qid, it }))
+    .sort((a, b) => a.it.due.localeCompare(b.it.due));
+}
+function overdueCount() {
+  return Object.values(db.items).filter(it => it.due < today()).length;
+}
+function computeStats() {
+  const entries = Object.entries(db.items);
+  const cnt = (s) => entries.filter(([, it]) => statusOf(it) === s).length;
+  return {
+    due: dueQueue().length, overdue: overdueCount(), total: entries.length,
+    newCnt: cnt('new'), learning: cnt('learning'), mastered: cnt('mastered'),
+  };
+}
+function errorTags() {
+  const counts = {};
+  for (const qid of Object.keys(db.items)) {
+    const f = getQuestion(qid);
+    if (!f) continue;
+    const tag = f.q.errorTag || '其他';
+    counts[tag] = (counts[tag] || 0) + 1;
+  }
+  return Object.entries(counts).sort((a, b) => b[1] - a[1]);
+}
+function historyFor(qid) {
+  const rows = [];
+  for (const a of db.attempts) {
+    const r = a.results.find(x => x.qid === qid);
+    if (r) rows.push({ at: a.at, mode: a.mode, ans: r.ans, correct: r.correct });
+  }
+  return rows.sort((x, y) => y.at.localeCompare(x.at));
+}
+function dueText(it) {
+  const d = diffDays(today(), it.due);   // due - today
+  if (d < 0) return `逾期 ${-d} 天（${md(it.due)}）`;
+  if (d === 0) return '今天到期';
+  return `${md(it.due)} 到期（${d} 天后）`;
+}
+function applyAnswer(qid, ans) {
+  const t = today();
+  const it = db.items[qid] || (db.items[qid] = { streak: 0, interval: 1, wrongCount: 0, firstWrongAt: t });
+  let correct = false;
+  const f = getQuestion(qid);
+  if (f) correct = isCorrect(f.q, ans);
+  if (correct) {
+    it.streak = (it.streak || 0) + 1;
+    it.interval = LADDER[Math.min(it.streak - 1, LADDER.length - 1)];
+    it.due = addDays(t, it.interval);
+    it.lastResult = 'correct';
+  } else {
+    it.streak = 0;
+    it.interval = 1;
+    it.due = addDays(t, 1);
+    it.wrongCount = (it.wrongCount || 0) + 1;
+    it.lastResult = 'wrong';
+  }
+  it.lastReviewedAt = t;
+  saveDB();
+  return { correct, interval: it.interval, due: it.due, item: it };
+}
+
+/* ============================================================
+ * 4. Toast & Modal 基础
+ * ============================================================ */
+let toastTimer = null;
+function toast(msg) {
+  let el = document.getElementById('en-toast');
+  if (!el) { el = document.createElement('div'); el.id = 'en-toast'; el.className = 'en-toast'; document.body.appendChild(el); }
+  el.textContent = msg;
+  requestAnimationFrame(() => el.classList.add('show'));
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+}
+
+function showModal(html, sizeClass) {
+  closeModal();
+  const bd = document.createElement('div');
+  bd.className = 'en-backdrop';
+  bd.innerHTML = `<div class="en-modal ${sizeClass || ''}">${html}</div>`;
+  bd.addEventListener('mousedown', (e) => { if (e.target === bd) handleCloseModal(); });
+  document.body.appendChild(bd);
+  document.body.classList.add('en-noscroll');
+  return bd;
+}
+function closeModal() {
+  document.querySelectorAll('.en-backdrop').forEach(x => x.remove());
+  document.body.classList.remove('en-noscroll');
+}
+function handleCloseModal() {
+  if (session && session.results.length) finalizeSession();
+  session = null;
+  draft = null;
+  closeModal();
+  renderView();
+}
+
+/* ============================================================
+ * 5. 仪表盘视图
+ * ============================================================ */
+function renderView() {
+  const s = computeStats();
+  const tags = errorTags();
+  const maxTag = tags.length ? tags[0][1] : 1;
+
+  const tagsHTML = tags.length
+    ? tags.map(([name, n]) => `
+      <div class="en-bar-row">
+        <span class="en-bar-name">${esc(name)}</span>
+        <div class="en-bar-track"><div class="en-bar-fill" style="width:${Math.max(8, Math.round(n / maxTag * 100))}%"></div></div>
+        <span class="en-bar-num">${n}</span>
+      </div>`).join('')
+    : `<div class="en-empty">录入卷子并答错后，这里会显示错因分布。</div>`;
+
+  const papersHTML = db.papers.length
+    ? db.papers.map(p => {
+        const init = db.attempts.find(a => a.paperId === p.id && a.mode === 'initial');
+        const judged = init ? init.results.length : 0;
+        const right = init ? init.results.filter(r => r.correct).length : 0;
+        const left = p.questions.filter(q => db.items[q.id]).length;
+        const meta = [p.source, md(p.date), `${p.questions.length} 题`, init ? `首做 ${right}/${judged}` : '未作答'].filter(Boolean).join(' · ');
+        return `
+        <div class="en-paper">
+          <div class="en-paper-info">
+            <div class="en-paper-title">${esc(p.title)}</div>
+            <div class="en-paper-meta">${esc(meta)}</div>
+          </div>
+          <div class="en-paper-actions">
+            <button class="btn btn-ghost btn-sm" data-act="view-paper" data-id="${p.id}">查看</button>
+            <button class="btn btn-ghost btn-sm" data-act="redo-paper" data-id="${p.id}" ${left ? '' : 'disabled'}>重做错题${left ? ' ' + left : ''}</button>
+          </div>
+        </div>`;
+      }).join('')
+    : `<div class="en-empty">还没有卷子，点「录入卷子」开始。</div>`;
+
+  document.getElementById('view').innerHTML = `
+    <section class="jd-module en-span-8" data-module-id="english-review">
+      <div class="jd-module-header">
+        <span class="jd-module-icon">${ICONS.cap}</span>
+        <span class="jd-module-title">英语错题</span>
+        <div class="jd-module-actions">
+          <button class="jd-module-btn" title="录入卷子" data-act="open-entry">${ICONS.plus}</button>
+          <button class="jd-module-btn" title="错题本" data-act="open-wrongbook">${ICONS.list}</button>
+        </div>
+      </div>
+      <div class="jd-module-body">
+        <div class="en-stats">
+          <div class="en-stat is-accent">
+            <div class="en-stat-label">今日待复习</div>
+            <div class="en-stat-val">${s.due}</div>
+            <div class="en-stat-sub">${s.overdue ? `<span class="warn">含逾期 ${s.overdue} 题</span>` : '没有逾期'}</div>
+          </div>
+          <div class="en-stat">
+            <div class="en-stat-label">错题总数</div>
+            <div class="en-stat-val">${s.total}</div>
+            <div class="en-stat-sub">待巩固 ${s.newCnt} · 复习中 ${s.learning}</div>
+          </div>
+          <div class="en-stat">
+            <div class="en-stat-label">已掌握</div>
+            <div class="en-stat-val">${s.mastered}<small>/ ${s.total}</small></div>
+            <div class="en-stat-sub">${s.total ? `掌握率 ${Math.round(s.mastered / s.total * 100)}%` : '暂无错题'}</div>
+          </div>
+          <div class="en-stat">
+            <div class="en-stat-label">最近一次复习</div>
+            <div class="en-stat-val" style="font-size:15px;padding-top:5px">${lastReviewText()}</div>
+            <div class="en-stat-sub">${lastReviewSub()}</div>
+          </div>
+        </div>
+
+        <div class="en-cta">
+          <button class="btn btn-primary" data-act="start-review" ${s.due ? '' : 'disabled'}>${ICONS.play}<span>开始今日复习${s.due ? ' · ' + s.due + ' 题' : ''}</span></button>
+          <button class="btn btn-ghost" data-act="open-entry">${ICONS.plus}<span>录入卷子</span></button>
+          <button class="btn btn-ghost" data-act="open-wrongbook">${ICONS.list}<span>错题本</span></button>
+        </div>
+
+        <div class="en-sec"><h3>错因分布</h3><span>${s.total} 道错题</span></div>
+        <div class="en-bars">${tagsHTML}</div>
+
+        <div class="en-sec"><h3>卷子</h3><span>${db.papers.length} 份</span></div>
+        <div class="en-papers">${papersHTML}</div>
+      </div>
+    </section>
+
+    <aside class="en-span-4">
+      <div class="en-ph">
+        <div class="en-ph-title">仪表盘上的原有模块</div>
+        <div class="en-ph-row"><span style="width:72px">任务池</span><div class="en-ph-bar" style="flex:1"></div></div>
+        <div class="en-ph-row"><span style="width:72px">数据统计</span><div class="en-ph-bar" style="flex:1;max-width:70%"></div></div>
+        <div class="en-ph-row"><span style="width:72px">笔记趋势</span><div class="en-ph-bar" style="flex:1;max-width:45%"></div></div>
+        <div class="en-ph-row"><span style="width:72px">任务趋势</span><div class="en-ph-bar" style="flex:1;max-width:60%"></div></div>
+        <div class="en-ph-note">此原型只演示新增的「英语错题」卡片，其余模块位置不变。</div>
+      </div>
+    </aside>
+  `;
+}
+
+function lastReviewText() {
+  const last = [...db.attempts].filter(a => a.mode === 'review' || a.mode === 'retry').sort((a, b) => b.at.localeCompare(a.at))[0];
+  if (!last) return '暂无';
+  return `${md(last.at.slice(0, 10))}`;
+}
+function lastReviewSub() {
+  const last = [...db.attempts].filter(a => a.mode === 'review' || a.mode === 'retry').sort((a, b) => b.at.localeCompare(a.at))[0];
+  if (!last) return '还没有复习记录';
+  const right = last.results.filter(r => r.correct).length;
+  return `${MODE_LABEL[last.mode]} · 答对 ${right}/${last.results.length}`;
+}
+
+/* ============================================================
+ * 6. 录入卷子弹窗
+ * ============================================================ */
+let draft = null;
+
+function newDraftQuestion() {
+  return { key: uid('d'), type: 'single', stem: '', optionsText: '', answer: '', student: '', tag: TAGS[0], explanation: '' };
+}
+function openEntryModal() {
+  draft = { title: '', source: '', date: today(), questions: [newDraftQuestion()] };
+  showModal(`
+    <div class="en-modal-head">
+      <span class="en-modal-title">录入卷子</span>
+      <span class="en-modal-sub">填写学生答案后，保存时自动判分，错题进错题本</span>
+      <button class="en-icon-btn" data-act="close-modal">${ICONS.x}</button>
+    </div>
+    <div class="en-modal-body" id="entry-body"></div>
+    <div class="en-modal-foot">
+      <span class="en-foot-hint">判分忽略大小写与首尾空格；单选填字母即可。作文、翻译等主观题暂不纳入。</span>
+      <button class="btn btn-ghost" data-act="close-modal">取消</button>
+      <button class="btn btn-primary" data-act="save-entry">保存并判分</button>
+    </div>
+  `, 'en-modal--xl');
+  renderEntryBody();
+  const first = document.querySelector('[data-field="stem"]');
+  if (first) first.focus();
+}
+
+function renderEntryBody() {
+  const body = document.getElementById('entry-body');
+  if (!body) return;
+  body.innerHTML = `
+    <div class="en-row3">
+      <div class="en-field"><label>卷子名称</label><input class="inp" id="en-title" placeholder="如：英语期中卷" value="${esc(draft.title)}"></div>
+      <div class="en-field"><label>来源（可选）</label><input class="inp" id="en-source" placeholder="如：学校期中 / 周测作业" value="${esc(draft.source)}"></div>
+      <div class="en-field"><label>日期</label><input class="inp" id="en-date" type="date" value="${esc(draft.date)}"></div>
+    </div>
+    <div class="en-sec" style="margin-bottom:2px"><h3>题目</h3><span>共 ${draft.questions.length} 题</span></div>
+    <div class="en-qlist" id="en-qlist">
+      ${draft.questions.map((q, i) => qBlockHTML(q, i)).join('')}
+    </div>
+    <div style="margin-top:10px">
+      <button class="btn btn-ghost btn-sm" data-act="add-q">${ICONS.plus}<span>添加题目</span></button>
+    </div>
+  `;
+  draft.questions.forEach(q => updateVerdict(q));
+}
+
+function qBlockHTML(q, i) {
+  const typeOpts = Object.entries(TYPES).map(([v, l]) => `<option value="${v}" ${q.type === v ? 'selected' : ''}>${l}</option>`).join('');
+  const tagOpts = TAGS.map(t => `<option value="${t}" ${q.tag === t ? 'selected' : ''}>${t}</option>`).join('');
+  return `
+  <div class="en-qblock" data-qkey="${q.key}">
+    <div class="en-qblock-head">
+      <span class="en-qno">第 ${i + 1} 题</span>
+      <select class="inp inp-sm" data-field="type">${typeOpts}</select>
+      <select class="inp inp-sm" data-field="tag" title="错因">${tagOpts}</select>
+      <span class="en-verdict" id="verdict-${q.key}"></span>
+      <button class="en-icon-btn" title="删除此题" data-act="rm-q" data-qkey="${q.key}">${ICONS.x}</button>
+    </div>
+    <textarea class="inp" rows="2" data-field="stem" placeholder="题干（可换行）">${esc(q.stem)}</textarea>
+    ${q.type === 'single' ? `<textarea class="inp" rows="4" data-field="optionsText" placeholder="每行一个选项，如：\nA. will hold\nB. will be held">${esc(q.optionsText)}</textarea>` : ''}
+    <div class="en-qgrid">
+      <div class="en-field"><label>正确答案</label><input class="inp" data-field="answer" placeholder="${q.type === 'single' ? '字母，如 B' : '单词或短语'}" value="${esc(q.answer)}"></div>
+      <div class="en-field"><label>学生答案（可留空）</label><input class="inp" data-field="student" placeholder="学生这次填的答案" value="${esc(q.student)}"></div>
+    </div>
+    <textarea class="inp" rows="1" data-field="explanation" placeholder="解析（可选，复习时展示）">${esc(q.explanation)}</textarea>
+  </div>`;
+}
+
+function updateVerdict(q) {
+  const el = document.getElementById('verdict-' + q.key);
+  if (!el) return;
+  const stu = (q.student || '').trim();
+  const ans = (q.answer || '').trim();
+  if (!stu) { el.className = 'en-verdict'; el.textContent = '未填学生答案'; return; }
+  if (!ans) { el.className = 'en-verdict warn'; el.textContent = '缺正确答案'; return; }
+  const ok = isCorrect({ type: q.type, answer: ans, alt: [] }, stu);
+  el.className = 'en-verdict ' + (ok ? 'ok' : 'bad');
+  el.textContent = ok ? '✓ 判对' : '✗ 判错 · 收进错题本';
+}
+
+function syncEntryFromDom() {
+  const t = document.getElementById('en-title'); if (t) draft.title = t.value;
+  const s = document.getElementById('en-source'); if (s) draft.source = s.value;
+  const d = document.getElementById('en-date'); if (d) draft.date = d.value || today();
+  document.querySelectorAll('#en-qlist .en-qblock').forEach(bk => {
+    const q = draft.questions.find(x => x.key === bk.dataset.qkey);
+    if (!q) return;
+    bk.querySelectorAll('[data-field]').forEach(el => { q[el.dataset.field] = el.value; });
+  });
+}
+
+function parseOptionsText(text) {
+  return String(text || '').split('\n').map(s => s.trim()).filter(Boolean);
+}
+
+function saveEntry() {
+  syncEntryFromDom();
+  const title = draft.title.trim() || '未命名卷子';
+  const valid = draft.questions.filter(q => q.stem.trim() && q.answer.trim());
+  if (!valid.length) { toast('至少录入一道有题干和正确答案的题目'); return; }
+  const missing = draft.questions.some(q => q.student.trim() && !q.answer.trim());
+  if (missing) { toast('有题目填了学生答案但没填正确答案，请先补全'); return; }
+
+  const paper = {
+    id: uid('p'), title, source: draft.source.trim() || '未注明', date: draft.date || today(),
+    questions: valid.map(q => ({
+      id: uid('q'), type: q.type, stem: q.stem.trim(),
+      options: q.type === 'single' ? parseOptionsText(q.optionsText) : null,
+      answer: q.answer.trim(), alt: [], errorTag: q.tag, explanation: q.explanation.trim(),
+    })),
+  };
+  db.papers.unshift(paper);
+
+  const results = [];
+  let wrongCount = 0;
+  valid.forEach((dq, i) => {
+    const ans = dq.student.trim();
+    if (!ans) return;
+    const q = paper.questions[i];
+    const ok = isCorrect(q, ans);
+    results.push({ qid: q.id, ans, correct: ok });
+    if (!ok) {
+      wrongCount++;
+      db.items[q.id] = { streak: 0, interval: 1, due: addDays(today(), 1), wrongCount: 1, firstWrongAt: today(), lastReviewedAt: today(), lastResult: 'wrong' };
+    }
+  });
+  if (results.length) {
+    db.attempts.push({ id: uid('a'), paperId: paper.id, at: nowLocal(), mode: 'initial', results });
+  }
+  saveDB();
+  closeModal();
+  draft = null;
+  renderView();
+  if (!results.length) toast(`已保存《${title}》：${paper.questions.length} 题，未填学生答案`);
+  else if (!wrongCount) toast(`已保存《${title}》：${results.length} 题全部答对，无新增错题`);
+  else toast(`已保存《${title}》：判 ${results.length} 题，错 ${wrongCount} 题已收进错题本`);
+}
+
+/* ============================================================
+ * 7. 复习 / 重做会话
+ * ============================================================ */
+let session = null;   // { qids, idx, mode, results, answered, chosen, phase }
+
+function startSession(qids, mode) {
+  if (!qids.length) { toast('今天没有到期的题目'); return; }
+  session = { qids, idx: 0, mode, results: [], answered: false, chosen: '', phase: 'quiz' };
+  showModal(`<div id="sess-root"></div>`, 'en-modal--md');
+  renderSession();
+}
+
+function sessionQuestionHTML() {
+  const { q, paper } = getQuestion(session.qids[session.idx]);
+  const it = db.items[q.id] || {};
+  const st = statusOf(it);
+  const typeLabel = { single: '单选', fill: '填空', word: '单词拼写' }[q.type] || '题目';
+  const opts = q.options || [];
+  const parseOpt = (line) => { const m = line.match(/^\s*([A-Da-d])\s*[.、．)）:：]?\s*(.*)$/); return m ? { key: m[1].toUpperCase(), text: m[2] } : { key: '', text: line }; };
+
+  let answerArea = '';
+  if (q.type === 'single') {
+    const correctKey = normAns(q.answer, 'single');
+    answerArea = `<div class="en-opts">${opts.map(line => {
+      const o = parseOpt(line);
+      let cls = '';
+      if (session.answered) {
+        if (o.key === correctKey) cls = 'is-correct';
+        else if (o.key === normAns(session.chosen, 'single')) cls = 'is-wrong';
+      } else if (o.key === normAns(session.chosen, 'single') && session.chosen) cls = 'is-selected';
+      return `<button class="en-opt ${cls}" data-act="pick-opt" data-key="${esc(o.key)}" ${session.answered ? 'disabled' : ''}>
+        <span class="en-opt-key">${esc(o.key)}</span><span class="en-opt-text">${esc(o.text)}</span></button>`;
+    }).join('')}</div>`;
+  } else {
+    answerArea = `<input class="inp en-answer-input" id="sess-input" placeholder="输入你的答案，回车提交" autocomplete="off" spellcheck="false"
+      value="${esc(session.answered ? session.chosen : (session.chosen || ''))}" ${session.answered ? 'disabled' : ''}>`;
+  }
+
+  let feedback = '';
+  if (session.answered) {
+    const ok = session.results[session.results.length - 1].correct;
+    const it2 = db.items[q.id];
+    const nextTxt = it2.interval === 1 ? `明天（${md(it2.due)}）` : `${it2.interval} 天后（${md(it2.due)}）`;
+    feedback = `
+      <div class="en-banner ${ok ? 'ok' : 'bad'}">
+        <b>${ok ? '✓ 答对了' : '✗ 答错了'}</b> · 下次复习：${nextTxt}
+        <div class="ans">
+          <span>你的答案：<b>${esc(session.chosen || '—')}</b></span>
+          ${ok ? '' : `<span>正确答案：<b>${esc(q.answer)}</b></span>`}
+        </div>
+      </div>
+      ${q.explanation ? `<div class="en-explain"><b>解析</b>${esc(q.explanation)}</div>` : ''}`;
+  }
+
+  const isLast = session.idx === session.qids.length - 1;
+  const total = session.qids.length;
+  return `
+    <div class="en-modal-head">
+      <span class="en-modal-title">${session.mode === 'review' ? '今日复习' : '重做错题'}</span>
+      <span class="en-modal-sub">第 ${session.idx + 1} / ${total} 题</span>
+      <button class="en-icon-btn" data-act="close-modal">${ICONS.x}</button>
+    </div>
+    <div class="en-modal-body">
+      <div class="en-progress" style="margin:-6px 0 14px"><i style="width:${Math.round((session.idx + (session.answered ? 1 : 0)) / total * 100)}%"></i></div>
+      <div class="en-qhead">
+        <span class="chip chip-brand">${typeLabel}</span>
+        ${q.errorTag ? `<span class="chip chip-gray">${esc(q.errorTag)}</span>` : ''}
+        ${st === 'new' && it.wrongCount > 1 ? `<span class="chip chip-red">已错 ${it.wrongCount} 次</span>` : ''}
+        <span class="from">来自《${esc(paper.title)}》</span>
+      </div>
+      <div class="en-stem">${esc(q.stem)}</div>
+      ${answerArea}
+      ${feedback}
+    </div>
+    <div class="en-modal-foot">
+      ${session.answered
+        ? `<button class="btn btn-primary" data-act="next-q">${isLast ? '查看结果' : '下一题'}</button>`
+        : `<button class="btn btn-primary" data-act="submit-ans" id="btn-submit">提交</button>`}
+    </div>`;
+}
+
+function renderSession() {
+  const root = document.getElementById('sess-root');
+  if (!root) return;
+  if (session.phase === 'done') { root.innerHTML = sessionDoneHTML(); return; }
+  root.innerHTML = sessionQuestionHTML();
+  const inp = document.getElementById('sess-input');
+  if (inp && !session.answered) inp.focus();
+}
+
+function sessionDoneHTML() {
+  const total = session.results.length;
+  const right = session.results.filter(r => r.correct).length;
+  const wrong = total - right;
+  const rows = session.results.map(r => {
+    const f = getQuestion(r.qid);
+    const stem = f ? f.q.stem.replace(/\n/g, ' ') : r.qid;
+    return `<div class="en-done-row ${r.correct ? 'ok' : 'bad'}"><span class="mark">${r.correct ? '✓' : '✗'}</span><span class="s">${esc(stem)}</span></div>`;
+  }).join('');
+  return `
+    <div class="en-modal-head">
+      <span class="en-modal-title">${session.mode === 'review' ? '今日复习' : '重做错题'}</span>
+      <button class="en-icon-btn" data-act="finish-session">${ICONS.x}</button>
+    </div>
+    <div class="en-modal-body">
+      <div class="en-done">
+        <div class="en-done-ico">${ICONS.check}</div>
+        <h2>本轮复习完成</h2>
+        <p>答对 ${right} / ${total}${wrong ? ` · ${wrong} 题明天再练一次` : ' · 全部答对'}</p>
+        <div class="en-done-list">${rows}</div>
+      </div>
+    </div>
+    <div class="en-modal-foot">
+      <button class="btn btn-primary" data-act="finish-session">完成</button>
+    </div>`;
+}
+
+function doSubmit() {
+  if (!session || session.phase !== 'quiz' || session.answered) return;
+  let ans = session.chosen || '';
+  if (sessionQuestionNeedsInput()) {
+    const inp = document.getElementById('sess-input');
+    ans = inp ? inp.value : '';
+  }
+  if (!String(ans).trim()) { toast('先作答再提交'); return; }
+  session.chosen = String(ans).trim();
+  const qid = session.qids[session.idx];
+  const res = applyAnswer(qid, session.chosen);
+  session.results.push({ qid, ans: session.chosen, correct: res.correct });
+  session.answered = true;
+  renderSession();
+}
+function sessionQuestionNeedsInput() {
+  const f = getQuestion(session.qids[session.idx]);
+  return f && f.q.type !== 'single';
+}
+function finalizeSession() {
+  if (session && session.results.length && !session.saved) {
+    db.attempts.push({ id: uid('a'), paperId: session.paperId || null, at: nowLocal(), mode: session.mode, results: session.results });
+    session.saved = true;
+    saveDB();
+  }
+}
+function nextQuestion() {
+  if (session.idx < session.qids.length - 1) {
+    session.idx++;
+    session.answered = false;
+    session.chosen = '';
+    renderSession();
+  } else {
+    finalizeSession();
+    session.phase = 'done';
+    renderSession();
+  }
+}
+function finishSession() {
+  finalizeSession();
+  session = null;
+  closeModal();
+  renderView();
+}
+
+/* ============================================================
+ * 8. 错题本弹窗
+ * ============================================================ */
+let wbTab = 'items';
+let wbFilter = 'all';
+
+function openWrongbook(tab) {
+  wbTab = tab || 'items';
+  wbFilter = 'all';
+  showModal(`
+    <div class="en-modal-head">
+      <span class="en-modal-title">错题本</span>
+      <div class="en-tabs" id="wb-tabs"></div>
+      <button class="en-icon-btn" data-act="close-modal">${ICONS.x}</button>
+    </div>
+    <div class="en-modal-body" id="wb-body"></div>
+    <div class="en-modal-foot">
+      <span class="en-foot-hint">点条目可展开解析与作答记录</span>
+      <button class="btn btn-ghost" data-act="close-modal">关闭</button>
+    </div>
+  `, 'en-modal--lg');
+  renderWrongbook();
+}
+
+function renderWrongbook() {
+  const tabsEl = document.getElementById('wb-tabs');
+  const bodyEl = document.getElementById('wb-body');
+  if (!tabsEl || !bodyEl) return;
+  const total = Object.keys(db.items).length;
+  tabsEl.innerHTML = `
+    <button class="en-tab ${wbTab === 'items' ? 'is-active' : ''}" data-act="wb-tab" data-tab="items">错题<span class="n">${total}</span></button>
+    <button class="en-tab ${wbTab === 'papers' ? 'is-active' : ''}" data-act="wb-tab" data-tab="papers">卷子<span class="n">${db.papers.length}</span></button>`;
+  bodyEl.innerHTML = wbTab === 'items' ? wbItemsHTML() : wbPapersHTML();
+}
+
+function wbItemsHTML() {
+  const all = Object.entries(db.items).map(([qid, it]) => ({ qid, it, f: getQuestion(qid) })).filter(x => x.f);
+  const counts = {
+    all: all.length,
+    new: all.filter(x => statusOf(x.it) === 'new').length,
+    learning: all.filter(x => statusOf(x.it) === 'learning').length,
+    mastered: all.filter(x => statusOf(x.it) === 'mastered').length,
+  };
+  const filters = [['all', '全部'], ['new', '待巩固'], ['learning', '复习中'], ['mastered', '已掌握']]
+    .map(([k, l]) => `<button class="en-filter ${wbFilter === k ? 'is-active' : ''}" data-act="wb-filter" data-filter="${k}">${l} ${counts[k]}</button>`).join('');
+
+  const rows = all.filter(x => wbFilter === 'all' || statusOf(x.it) === wbFilter)
+    .sort((a, b) => a.it.due.localeCompare(b.it.due));
+
+  const listHTML = rows.length ? rows.map(({ qid, it, f }) => {
+    const { q, paper } = f;
+    const st = statusOf(it);
+    const hist = historyFor(qid);
+    const lastWrong = hist.find(h => !h.correct);
+    const opts = (q.options || []).map(l => {
+      const m = l.match(/^\s*([A-Da-d])\s*[.、．)）:：]?\s*(.*)$/);
+      const isAns = m && q.type === 'single' && m[1].toUpperCase() === normAns(q.answer, 'single');
+      return `<div class="wb-optline ${isAns ? 'is-ans' : ''}">${esc(l)}${isAns ? ' ✓' : ''}</div>`;
+    }).join('');
+    const histHTML = hist.length ? hist.map(h => `
+      <div class="wb-hist-row">
+        <span>${md(h.at.slice(0, 10))}</span>
+        <span>${MODE_LABEL[h.mode] || h.mode}</span>
+        <span>答 ${esc(h.ans || '—')}</span>
+        <span class="${h.correct ? 'r-ok' : 'r-bad'}">${h.correct ? '✓ 对' : '✗ 错'}</span>
+      </div>`).join('') : '<div class="wb-hist-row">暂无作答记录</div>';
+
+    return `
+    <details class="wb-item">
+      <summary>
+        <div class="wb-main">
+          <div class="wb-line1">
+            <span class="chip ${STATUS[st].cls}">${STATUS[st].label}</span>
+            ${q.errorTag ? `<span class="chip chip-gray">${esc(q.errorTag)}</span>` : ''}
+            <span class="wb-meta">错 ${it.wrongCount} 次 · ${dueText(it)}</span>
+          </div>
+          <div class="wb-stem">${esc(q.stem)}</div>
+          <div class="wb-ans">
+            ${lastWrong ? `<span class="bad">你的答案 ${esc(lastWrong.ans)} ✗</span>` : ''}
+            <span class="ok">正确答案 ${esc(q.answer)} ✓</span>
+            <span class="from">《${esc(paper.title)}》</span>
+          </div>
+        </div>
+        <button class="btn btn-ghost btn-sm" data-act="redo-one" data-qid="${qid}">重做</button>
+      </summary>
+      <div class="wb-body">
+        ${opts ? `<div class="lbl">选项</div>${opts}` : ''}
+        ${q.explanation ? `<div class="lbl">解析</div><div>${esc(q.explanation)}</div>` : ''}
+        <div class="lbl">作答记录</div>
+        <div class="wb-hist">${histHTML}</div>
+      </div>
+    </details>`;
+  }).join('') : `<div class="en-empty">这个分类下暂无错题。</div>`;
+
+  return `<div class="en-filters">${filters}</div><div class="wb-list">${listHTML}</div>`;
+}
+
+function wbPapersHTML() {
+  if (!db.papers.length) return `<div class="en-empty">还没有卷子。</div>`;
+  return db.papers.map(p => {
+    const init = db.attempts.find(a => a.paperId === p.id && a.mode === 'initial');
+    const judged = init ? init.results.length : 0;
+    const right = init ? init.results.filter(r => r.correct).length : 0;
+    const left = p.questions.filter(q => db.items[q.id]).length;
+    const meta = [p.source, md(p.date), `${p.questions.length} 题`, init ? `首做 ${right}/${judged}` : '未作答'].filter(Boolean).join(' · ');
+    return `
+      <div class="wb-paper">
+        <div class="en-paper-info">
+          <div class="en-paper-title">${esc(p.title)}</div>
+          <div class="en-paper-meta">${esc(meta)}</div>
+        </div>
+        <div class="en-paper-actions">
+          <button class="btn btn-ghost btn-sm" data-act="view-paper" data-id="${p.id}">查看题目</button>
+          <button class="btn btn-primary btn-sm" data-act="redo-paper" data-id="${p.id}" ${left ? '' : 'disabled'}>重做错题${left ? ' ' + left : ''}</button>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+/* 卷子题目查看 */
+function openPaperModal(paperId) {
+  const p = db.papers.find(x => x.id === paperId);
+  if (!p) return;
+  const init = db.attempts.find(a => a.paperId === p.id && a.mode === 'initial');
+  const rows = p.questions.map((q, i) => {
+    const r = init ? init.results.find(x => x.qid === q.id) : null;
+    const inBook = !!db.items[q.id];
+    return `
+      <div class="pv-q">
+        <div class="stem">${esc(q.stem)}</div>
+        <div class="meta">
+          <span class="chip chip-gray">${TYPES[q.type] || '题目'}</span>
+          ${q.errorTag ? `<span class="chip chip-gray">${esc(q.errorTag)}</span>` : ''}
+          ${r ? (r.correct ? `<span style="color:var(--green)">✓ 首做答对（${esc(r.ans)}）</span>` : `<span style="color:var(--red)">✗ 首做答错：${esc(r.ans)}（正确答案 ${esc(q.answer)}）</span>`) : ''}
+          ${inBook ? `<span class="chip ${STATUS[statusOf(db.items[q.id])].cls}">${STATUS[statusOf(db.items[q.id])].label}</span>` : ''}
+        </div>
+        ${q.explanation ? `<div class="en-explain"><b>解析</b>${esc(q.explanation)}</div>` : ''}
+      </div>`;
+  }).join('');
+  const left = p.questions.filter(q => db.items[q.id]).length;
+  showModal(`
+    <div class="en-modal-head">
+      <span class="en-modal-title">${esc(p.title)}</span>
+      <span class="en-modal-sub">${esc(p.source)} · ${md(p.date)} · ${p.questions.length} 题</span>
+      <button class="en-icon-btn" data-act="close-modal">${ICONS.x}</button>
+    </div>
+    <div class="en-modal-body">${rows}</div>
+    <div class="en-modal-foot">
+      <button class="btn btn-ghost" data-act="open-wrongbook" data-tab="papers">返回错题本</button>
+      <button class="btn btn-primary" data-act="redo-paper" data-id="${p.id}" ${left ? '' : 'disabled'}>重做错题${left ? ' ' + left : ''}</button>
+    </div>
+  `, 'en-modal--lg');
+}
+
+/* ============================================================
+ * 9. 事件委托
+ * ============================================================ */
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-act]');
+  if (!el) return;
+  const act = el.dataset.act;
+
+  if (act === 'reset') {
+    db = makeSeed(); saveDB(); closeModal(); renderView(); toast('已重置为演示数据'); return;
+  }
+  if (act === 'close-modal') { handleCloseModal(); return; }
+  if (act === 'open-entry') { openEntryModal(); return; }
+  if (act === 'open-wrongbook') { openWrongbook(el.dataset.tab || 'items'); return; }
+  if (act === 'wb-tab') { wbTab = el.dataset.tab; renderWrongbook(); return; }
+  if (act === 'wb-filter') { wbFilter = el.dataset.filter; renderWrongbook(); return; }
+
+  if (act === 'add-q') {
+    syncEntryFromDom();
+    draft.questions.push(newDraftQuestion());
+    renderEntryBody();
+    const stems = document.querySelectorAll('#en-qlist textarea[data-field="stem"]');
+    if (stems.length) stems[stems.length - 1].scrollIntoView({ block: 'center', behavior: 'smooth' });
+    return;
+  }
+  if (act === 'rm-q') {
+    syncEntryFromDom();
+    if (draft.questions.length <= 1) { toast('至少保留一道题'); return; }
+    draft.questions = draft.questions.filter(q => q.key !== el.dataset.qkey);
+    renderEntryBody();
+    return;
+  }
+  if (act === 'save-entry') { saveEntry(); return; }
+
+  if (act === 'start-review') { startSession(dueQueue().map(x => x.qid), 'review'); return; }
+  if (act === 'redo-paper') {
+    const p = db.papers.find(x => x.id === el.dataset.id);
+    if (!p) return;
+    const qids = p.questions.filter(q => db.items[q.id]).map(q => q.id);
+    if (!qids.length) { toast('这份卷子没有错题了'); return; }
+    startSession(qids, 'retry');
+    session.paperId = p.id;
+    return;
+  }
+  if (act === 'redo-one') {
+    e.preventDefault();
+    const qid = el.dataset.qid;
+    if (!db.items[qid]) return;
+    startSession([qid], 'retry');
+    return;
+  }
+  if (act === 'view-paper') { openPaperModal(el.dataset.id); return; }
+
+  if (act === 'pick-opt') {
+    if (!session || session.answered) return;
+    session.chosen = el.dataset.key;
+    document.querySelectorAll('.en-opt').forEach(o => o.classList.toggle('is-selected', o.dataset.key === session.chosen));
+    return;
+  }
+  if (act === 'submit-ans') { doSubmit(); return; }
+  if (act === 'next-q') { nextQuestion(); return; }
+  if (act === 'finish-session') { finishSession(); return; }
+});
+
+document.addEventListener('input', (e) => {
+  const t = e.target;
+  if (!t.dataset || !t.dataset.field) return;
+  const bk = t.closest('.en-qblock');
+  if (!bk || !draft) return;
+  const q = draft.questions.find(x => x.key === bk.dataset.qkey);
+  if (!q) return;
+  q[t.dataset.field] = t.value;
+  updateVerdict(q);
+});
+
+document.addEventListener('change', (e) => {
+  const t = e.target;
+  if (!t.dataset || t.dataset.field !== 'type' || !draft) return;
+  const bk = t.closest('.en-qblock');
+  if (!bk) return;
+  syncEntryFromDom();
+  renderEntryBody();
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { handleCloseModal(); return; }
+  if (e.key === 'Enter' && session && session.phase === 'quiz') {
+    if (session.answered) { e.preventDefault(); nextQuestion(); return; }
+    const inp = document.getElementById('sess-input');
+    if (inp && document.activeElement === inp) { e.preventDefault(); doSubmit(); }
+  }
+});
+
+/* ============================================================
+ * 10. 启动
+ * ============================================================ */
+renderView();
+</script>
+</body>
+</html>

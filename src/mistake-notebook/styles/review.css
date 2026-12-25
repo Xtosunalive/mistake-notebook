@@ -1,0 +1,96 @@
+/* 错题队列：统一卡片标头挂筛选/开始复习，正文为无分割线行列表。 */
+.mn-bank-list {
+  min-width: 0;
+}
+
+.mn-check-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--mn-muted);
+  font-size: var(--mn-font-sm);
+}
+
+.mn-check-label input {
+  accent-color: var(--mn-accent);
+  font-size: var(--mn-font-sm);
+}
+
+.mn-round-numbers {
+  display: flex;
+  gap: 16px;
+  color: var(--mn-muted);
+  font-size: var(--mn-font-sm);
+}
+
+.mn-round-numbers strong {
+  color: var(--mn-text);
+  font-family: var(--mn-font-mono);
+  font-size: var(--mn-font-lg);
+  font-weight: 600;
+}
+
+.mn-attempt-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.mn-attempt {
+  gap: 6px;
+}
+
+.mn-vault-card {
+  overflow: hidden;
+}
+
+.mn-vault-toolbar {
+  align-items: flex-start;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+
+.mn-vault-modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 2px;
+  border-radius: var(--mn-control-radius);
+  background: var(--mn-canvas);
+}
+
+.mn-root .mn-vault-modes .mn-button {
+  min-height: var(--mn-control-height-sm);
+  padding: 0 8px;
+  font-size: var(--mn-font-xs);
+}
+
+.mn-code-path {
+  padding: 10px 12px;
+  border: var(--mn-line);
+  border-bottom: 0;
+  border-radius: var(--mn-code-radius) var(--mn-code-radius) 0 0;
+  color: var(--mn-muted);
+  background: var(--mn-canvas);
+  font-size: var(--mn-font-xs);
+}
+
+.mn-code-path code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mn-code {
+  max-height: 560px;
+  margin: 0;
+  padding: 16px;
+  overflow: auto;
+  border: var(--mn-line);
+  border-radius: 0 0 var(--mn-code-radius) var(--mn-code-radius);
+  color: var(--mn-text);
+  background: var(--mn-canvas);
+  font-size: var(--mn-font-xs);
+  line-height: 1.7;
+  white-space: pre;
+}

@@ -1,0 +1,132 @@
+[
+  {
+    "qid": "q12-01",
+    "title": "现在完成时",
+    "type": "single_choice",
+    "stem": "He ___ in Beijing since 2020.",
+    "stem_key": "fp_edccc11e9a85b829",
+    "options": [
+      "A. lives",
+      "B. lived",
+      "C. has lived",
+      "D. is living"
+    ],
+    "answer": "C",
+    "explain": "since + 过去时间点通常与现在完成时连用。",
+    "tags": [
+      "英语/语法/现在完成时",
+      "错因/时态混淆"
+    ],
+    "question_no": 1
+  },
+  {
+    "qid": "q12-02",
+    "title": "固定搭配介词",
+    "type": "fill_blank",
+    "stem": "She is interested ___ learning Japanese.",
+    "stem_key": "fp_cedf334762734f08",
+    "options": [],
+    "answer": "in",
+    "explain": "be interested in doing sth.",
+    "tags": [
+      "英语/词汇/介词搭配"
+    ],
+    "question_no": 2
+  },
+  {
+    "qid": "q12-03",
+    "title": "拼写 environment",
+    "type": "spelling",
+    "stem": "环境 (n.)",
+    "stem_key": "fp_1f7ca4acc79c7fbc",
+    "options": [],
+    "answer": "environment",
+    "explain": "en-vi-ron-ment：注意中间是 ron 而不是 ro。",
+    "tags": [
+      "英语/词汇/拼写",
+      "错因/漏字母"
+    ],
+    "question_no": 3
+  },
+  {
+    "qid": "q12-04",
+    "title": "被动语态",
+    "type": "single_choice",
+    "stem": "The bridge ___ in 1998.",
+    "stem_key": "fp_7268954b15e9fe26",
+    "options": [
+      "A. built",
+      "B. was built",
+      "C. is built",
+      "D. has built"
+    ],
+    "answer": "B",
+    "explain": "过去时间 + 被动语态，用 was built。",
+    "tags": [
+      "英语/语法/被动语态"
+    ],
+    "question_no": 4
+  },
+  {
+    "qid": "q-0c027e3604",
+    "title": "a new word cue (n.)",
+    "type": "spelling",
+    "stem": "a new word cue (n.)",
+    "stem_key": "fp_0c027e360455ed1a",
+    "options": [],
+    "answer": "novelty",
+    "explain": "test",
+    "tags": [
+      "英语/词汇"
+    ],
+    "question_no": 5
+  },
+  {
+    "qid": "q-435eaabcad",
+    "title": "The book ___ I bought yester…",
+    "type": "single_choice",
+    "stem": "The book ___ I bought yesterday is interesting.",
+    "stem_key": "fp_435eaabcad30eb42",
+    "options": [
+      "A. who",
+      "B. which",
+      "C. where",
+      "D. what"
+    ],
+    "answer": "B",
+    "explain": "先行词指物作宾语 → which",
+    "tags": [
+      "英语/语法/定语从句",
+      "错因/关系词"
+    ],
+    "question_no": 6
+  },
+  {
+    "qid": "q-bcb15f46c5",
+    "title": "She is looking forward ___ y…",
+    "type": "fill_blank",
+    "stem": "She is looking forward ___ you.",
+    "stem_key": "fp_bcb15f46c5f94ffd",
+    "options": [],
+    "answer": "to",
+    "explain": "look forward to doing sth.",
+    "tags": [
+      "英语/词汇/介词搭配"
+    ],
+    "question_no": 7
+  },
+  {
+    "qid": "q-fcf317a4ed",
+    "title": "必要的 (adj.)",
+    "type": "spelling",
+    "stem": "必要的 (adj.)",
+    "stem_key": "fp_fcf317a4edac8cac",
+    "options": [],
+    "answer": "necessary",
+    "explain": "ne-ces-sa-ry",
+    "tags": [
+      "英语/词汇/拼写"
+    ],
+    "question_no": 8
+  }
+]

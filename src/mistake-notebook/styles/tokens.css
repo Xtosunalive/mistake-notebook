@@ -1,0 +1,149 @@
+/*
+ * J Dashboard 错题本主题令牌
+ *
+ * 原则：完全跟随 Obsidian 宿主主题（浅色/暗色、强调色、边框、字体都由宿主提供），
+ * 不自带背景图案、不写死颜色；只统一尺度（字号 12/14/16/18、圆角 10/6、间距节奏）。
+ * --sh-* 是语义层（shadcn 命名习惯），--mn-* 是业务别名，业务样式只读 --mn-*。
+ */
+.mistake-notebook-container {
+  height: 100%;
+  overflow: hidden;
+}
+
+/* Obsidian 的 .modal 外壳是 .mn-modal 的父节点，半径令牌必须同时挂到父壳上。 */
+.modal:has(.mn-modal) {
+  --mn-modal-radius: 10px;
+}
+
+.mn-root,
+.mn-modal {
+  /* ---- 语义令牌：全部映射宿主变量 ---- */
+  --sh-background: var(--background-primary);
+  --sh-foreground: var(--text-normal);
+  --sh-card: var(--background-primary);
+  --sh-card-foreground: var(--text-normal);
+  --sh-muted: var(--background-secondary);
+  --sh-muted-foreground: var(--text-muted);
+  --sh-border: var(--background-modifier-border);
+  --sh-border-strong: var(--background-modifier-border-hover);
+  --sh-primary: var(--interactive-accent);
+  --sh-primary-hover: var(--interactive-accent-hover, var(--interactive-accent));
+  --sh-primary-foreground: var(--text-on-accent);
+  --sh-ring: var(--interactive-accent);
+  --sh-destructive: var(--text-error, var(--color-red));
+  --sh-success: var(--color-green);
+  --sh-warning: var(--color-orange);
+  --sh-hover: var(--background-modifier-hover);
+  --sh-shadow: none;
+  /* 白底卡片用 J Dashboard 同款的极轻双层阴影，靠柔光而不是重边框拉层次。 */
+  --sh-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.025), 0 4px 14px rgba(0, 0, 0, 0.03);
+  --sh-card-shadow-hover: 0 2px 4px rgba(0, 0, 0, 0.04), 0 6px 18px rgba(0, 0, 0, 0.06);
+  /* 复习封面：图片始终压深色蒙层，文字与控件固定用白字。 */
+  --sh-cover-text: #ffffff;
+  --sh-cover-muted: rgba(255, 255, 255, 0.8);
+  --sh-cover-scrim: linear-gradient(180deg, rgba(10, 14, 24, 0.16) 0%, rgba(10, 14, 24, 0.58) 100%);
+  --sh-cover-chip: rgba(255, 255, 255, 0.16);
+  --sh-cover-chip-hover: rgba(255, 255, 255, 0.28);
+  --sh-cover-track: rgba(8, 12, 22, 0.34);
+  --sh-cover-progress: rgba(255, 255, 255, 0.94);
+
+  /* ---- 业务别名：所有 --mn-* 只映射语义令牌 ---- */
+  --mn-accent: var(--sh-primary);
+  --mn-accent-hover: var(--sh-primary-hover);
+  --mn-accent-soft: color-mix(in srgb, var(--mn-accent) 12%, transparent);
+  --mn-accent-soft-strong: color-mix(in srgb, var(--mn-accent) 28%, transparent);
+  --mn-warning-soft: color-mix(in srgb, var(--sh-warning) 14%, transparent);
+  --mn-danger-soft: color-mix(in srgb, var(--sh-destructive) 9%, transparent);
+  --mn-success-soft: color-mix(in srgb, var(--sh-success) 9%, transparent);
+  --mn-success-dot: color-mix(in srgb, var(--sh-success) 62%, transparent);
+  --mn-danger-dot: color-mix(in srgb, var(--sh-destructive) 55%, transparent);
+  --mn-success: var(--sh-success);
+  --mn-warning: var(--sh-warning);
+  --mn-danger: var(--sh-destructive);
+  --mn-on-accent: var(--sh-primary-foreground);
+  --mn-surface: var(--sh-card);
+  --mn-surface-alt: var(--sh-muted);
+  --mn-canvas: var(--sh-muted);
+  --mn-hover: var(--sh-hover);
+  --mn-border: var(--sh-border);
+  --mn-border-strong: var(--sh-border-strong);
+  --mn-text: var(--sh-foreground);
+  --mn-muted: var(--sh-muted-foreground);
+
+  --mn-font: var(--font-interface, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
+  --mn-font-mono: var(--font-monospace, ui-monospace, SFMono-Regular, Menlo, monospace);
+  --mn-font-xs: 12px;
+  --mn-font-sm: 14px;
+  --mn-font-md: 16px;
+  --mn-font-lg: 18px;
+  /* 状态卡主数值对齐 J Dashboard 的 24px，仅此一处使用。 */
+  --mn-font-stat: 24px;
+  /* 统一模块卡片标头（含内嵌页签）对齐 J Dashboard 的 14px。 */
+  --mn-font-card-title: 14px;
+  /* 任务列表正文对齐 J Dashboard 待办的 12.5px。 */
+  --mn-font-task: 12.5px;
+  /* 间距节奏：统一按 2px 网格；1px 仅用于发丝线或基线微调，任务行 5px 专用于锁定 54px 行高。 */
+
+  --mn-radius: 10px;
+  --mn-radius-sm: 6px;
+  /* J Dashboard 任务胶囊 / 分段胶囊使用完整药丸圆角。 */
+  --mn-radius-pill: 999px;
+  --mn-control-radius: 6px;
+  --mn-button-radius: 6px;
+  --mn-code-radius: 6px;
+  --mn-modal-radius: 10px;
+
+  --mn-line: 1px solid var(--mn-border);
+  --mn-tab-underline: color-mix(in srgb, var(--mn-text) 72%, transparent);
+  --mn-line-strong: 1px solid var(--mn-border-strong);
+  --mn-line-transparent: 1px solid transparent;
+  --mn-focus-ring: 2px solid var(--mn-accent);
+  --mn-focus-ring-soft: 2px solid var(--mn-accent-soft);
+  --mn-focus-ring-offset: 2px;
+  --mn-shadow: var(--sh-shadow);
+  --mn-card-shadow: var(--sh-card-shadow);
+  --mn-card-shadow-hover: var(--sh-card-shadow-hover);
+  --mn-inset-shadow: none;
+  --mn-cover-text: var(--sh-cover-text);
+  --mn-cover-muted: var(--sh-cover-muted);
+  --mn-cover-scrim: var(--sh-cover-scrim);
+  --mn-cover-chip: var(--sh-cover-chip);
+  --mn-cover-chip-hover: var(--sh-cover-chip-hover);
+  --mn-cover-track: var(--sh-cover-track);
+  --mn-cover-progress: var(--sh-cover-progress);
+
+  --mn-input-height: 36px;
+  --mn-control-height-sm: 32px;
+  --mn-button-height: 32px;
+  --mn-button-height-sm: 32px;
+  --mn-icon-button-size: 32px;
+  --mn-icon-button-size-sm: 32px;
+  --mn-table-cell-x: 16px;
+  --mn-table-cell-y: 11px;
+  --mn-duration-fast: 160ms;
+  --mn-duration: 200ms;
+  --mn-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --mn-content-width: 896px;
+  --mn-reading-width: 672px;
+  --mn-table-min: 680px;
+}
+
+.mn-root {
+  container: mn / inline-size;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  color: var(--mn-text);
+  background: var(--mn-surface);
+  font-family: var(--mn-font);
+  font-size: var(--mn-font-sm);
+  line-height: 1.65;
+}
+
+.mn-modal {
+  color: var(--mn-text);
+  font-family: var(--mn-font);
+  font-size: var(--mn-font-sm);
+  line-height: 1.65;
+}

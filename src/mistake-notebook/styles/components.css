@@ -1,0 +1,1544 @@
+/* 通用组件：统一令牌、轻状态与紧凑信息层级。 */
+/* 宿主给 small 的默认字阶不在四档内，这里统一收口，避免表格与图表里漏出 10px。 */
+.mn-root small,
+.mn-modal small {
+  font-size: var(--mn-font-xs);
+}
+
+.mn-card {
+  min-width: 0;
+  padding: 20px;
+  border: var(--mn-line);
+  border-radius: var(--mn-radius);
+  background: var(--mn-surface);
+  box-shadow: var(--mn-card-shadow);
+}
+
+/* 统一模块卡片：对齐 J Dashboard ModuleCard（标题标头 + 操作区 + WAAPI 折叠）。 */
+.mn-card.mn-collapse-card {
+  padding: 0;
+  overflow: hidden;
+}
+
+.mn-card.mn-card--nested {
+  margin-top: 14px;
+  border: 0;
+  border-top: var(--mn-line);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: var(--mn-shadow);
+}
+
+.mn-card--nested .mn-card-head {
+  padding-right: 0;
+  padding-left: 0;
+}
+
+.mn-card--nested .mn-card-body {
+  padding: 0 0 2px;
+}
+
+.mn-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 0 14px;
+  border-bottom: var(--mn-line);
+  user-select: none;
+}
+
+.mn-collapse-card.is-collapsible .mn-card-head {
+  cursor: pointer;
+}
+
+.mn-card-head:focus,
+.mn-card-head:focus-visible,
+.mn-card-head:focus-within {
+  outline: none;
+  background: transparent;
+}
+
+.mn-card-head:focus-visible {
+  outline: var(--mn-focus-ring);
+  outline-offset: var(--mn-focus-ring-offset);
+}
+
+.mn-card-head-title {
+  color: var(--mn-text);
+  font-size: var(--mn-font-card-title);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  flex-shrink: 0;
+}
+
+.mn-card-head-sub {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mn-card-head-extra {
+  display: flex;
+  align-items: stretch;
+  align-self: stretch;
+  height: auto;
+  min-width: 0;
+  margin-left: 12px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.mn-card-head-extra::-webkit-scrollbar {
+  display: none;
+}
+
+.mn-header-tabs {
+  display: flex;
+  align-items: stretch;
+  flex: 0 0 auto;
+  gap: 20px;
+  height: 100%;
+}
+
+.mn-root button.mn-header-tab,
+.mn-modal button.mn-header-tab {
+  appearance: none;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 4px;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  color: var(--mn-muted);
+  background: transparent;
+  box-shadow: var(--mn-shadow);
+  font-family: var(--mn-font);
+  font-size: var(--mn-font-sm);
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.mn-root button.mn-header-tab:hover,
+.mn-root button.mn-header-tab:active {
+  color: var(--mn-text);
+  background: transparent;
+  box-shadow: var(--mn-shadow);
+}
+
+.mn-root button.mn-header-tab.is-active {
+  color: var(--mn-text);
+  font-weight: 600;
+}
+
+.mn-root button.mn-header-tab.is-active::after {
+  position: absolute;
+  right: 0;
+  bottom: 4px;
+  left: 0;
+  height: 1px;
+  border-radius: var(--mn-radius-pill);
+  background: var(--mn-tab-underline);
+  content: "";
+}
+
+.mn-header-tab-count {
+  margin-left: 2px;
+  color: var(--mn-muted);
+  font-family: var(--mn-font);
+  font-size: var(--mn-font-xs);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.mn-root button.mn-header-tab.is-active .mn-header-tab-count {
+  color: var(--mn-muted);
+}
+
+.mn-card-head-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.mn-root .mn-card-head-actions .mn-button,
+.mn-modal .mn-card-head-actions .mn-button {
+  min-height: var(--mn-button-height);
+  height: var(--mn-button-height);
+  padding: 0 12px;
+  font-size: var(--mn-font-sm);
+}
+
+.mn-root .mn-card-head-actions .mn-dropdown-trigger {
+  height: var(--mn-button-height);
+  min-height: var(--mn-button-height);
+  padding: 0 10px 0 12px;
+  font-size: var(--mn-font-sm);
+}
+
+.mn-collapse-card.is-collapsed .mn-card-head {
+  border-bottom: 0;
+}
+
+.mn-card-body {
+  --mn-body-pad-y: 12px;
+  padding: var(--mn-body-pad-y) 14px;
+  overflow: hidden;
+}
+
+.mn-card-body[hidden] {
+  display: none;
+}
+
+.mn-collapse-card.is-collapsed .mn-card-body {
+  padding-top: 0;
+  padding-bottom: 0;
+  opacity: 0;
+}
+
+/* J Dashboard 待办任务行：无卡片边框的紧凑列表行，圆形勾选位 + 文本 + 到期胶囊 + 来源行。 */
+.mn-task-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.mn-task-row {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+  min-height: 54px;
+  padding: 5px 8px;
+  border-radius: var(--mn-radius-sm);
+  transition: background-color var(--mn-duration-fast) var(--mn-ease);
+}
+
+.mn-task-row:hover {
+  background: var(--mn-hover);
+}
+
+.mn-root button.mn-task-row,
+.mn-modal button.mn-task-row {
+  box-sizing: border-box;
+  width: 100%;
+  height: auto;
+  min-height: 54px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: var(--mn-radius-sm);
+  color: var(--mn-text);
+  background: transparent;
+  box-shadow: var(--mn-shadow);
+  font-size: var(--mn-font-task);
+  text-align: left;
+  cursor: pointer;
+}
+
+.mn-task-title-line {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  width: 100%;
+}
+
+.mn-root .mn-task-title-line .mn-question-link {
+  flex: 0 1 auto;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--mn-text);
+  font-size: var(--mn-font-task);
+  font-weight: 500;
+  line-height: 1.55;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mn-root .mn-task-title-line strong {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: var(--mn-font-task);
+  font-weight: 500;
+  line-height: 1.55;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mn-task-actions {
+  position: absolute;
+  top: 4px;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* 行内图标按钮保持 32px 统一外框，但绝对定位不把任务行撑高。 */
+.mn-task-row:has(.mn-task-actions),
+.mn-root button.mn-task-row:has(.mn-task-actions) {
+  padding-right: 78px;
+}
+
+.mn-root .mn-task-actions button.mn-link-button.mn-icon-link {
+  width: var(--mn-icon-button-size);
+  height: var(--mn-icon-button-size);
+  min-height: 0;
+  border-radius: var(--mn-control-radius);
+}
+
+.mn-root .mn-task-actions button.mn-link-button.mn-icon-link svg {
+  width: 14px;
+  height: 14px;
+}
+
+.mn-root .mn-task-index,
+.mn-modal .mn-task-index {
+  flex: 0 0 auto;
+  min-width: 20px;
+  margin-top: 1px;
+  color: var(--mn-muted);
+  font-family: var(--mn-font);
+  font-size: var(--mn-font-xs);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.55;
+  white-space: nowrap;
+}
+
+.mn-task-text {
+  flex: 1;
+  min-width: 0;
+  color: var(--mn-text);
+  font-size: var(--mn-font-task);
+  line-height: 1.55;
+  word-break: break-word;
+}
+
+.mn-task-due {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 4px;
+  padding: 0 6px;
+  border-radius: var(--mn-radius-pill);
+  color: var(--mn-muted);
+  background: var(--mn-surface-alt);
+  font-size: var(--mn-font-xs);
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.mn-task-due.is-overdue {
+  color: var(--mn-danger);
+  background: var(--mn-danger-soft);
+}
+
+.mn-task-src {
+  order: 3;
+  flex: 1 1 100%;
+  min-width: 0;
+  margin-left: 24px;
+  overflow: hidden;
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+  line-height: 1.4;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.mn-home {
+  display: grid;
+  gap: 20px;
+}
+
+.mn-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 16px;
+  min-width: 0;
+}
+
+.mn-import-layout,
+.mn-bank-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.mn-notebook-toolbar,
+.mn-policy-bar {
+  padding: 20px;
+}
+
+.mn-import-markdown-source {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.mn-import-source-actions {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 8px;
+  align-items: center;
+  justify-content: start;
+}
+
+.mn-card-toolbar {
+  flex-wrap: wrap;
+}
+
+.mn-title-field {
+  display: grid;
+  gap: 6px;
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+  font-weight: 500;
+}
+
+/* 共享搜索框：外层承担边框和柔光焦点，内部 input 不继承宿主的粗紫框。 */
+.mn-search-box {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  height: var(--mn-button-height);
+  padding: 0 10px;
+  border: var(--mn-line-transparent);
+  border-radius: var(--mn-control-radius);
+  background: var(--mn-surface-alt);
+  color: var(--mn-muted);
+  transition: border-color var(--mn-duration-fast) var(--mn-ease), background var(--mn-duration-fast) var(--mn-ease), box-shadow var(--mn-duration-fast) var(--mn-ease);
+}
+
+.mn-search-box:focus-within {
+  border-color: var(--mn-accent);
+  background: var(--mn-surface);
+  outline: var(--mn-focus-ring-soft);
+  outline-offset: var(--mn-focus-ring-offset);
+}
+
+.mn-search-box-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  color: var(--mn-muted);
+}
+
+.mn-root .mn-search-box-icon svg,
+.mn-modal .mn-search-box-icon svg {
+  width: 14px;
+  height: 14px;
+}
+
+.mn-root .mn-search-box input[type="search"],
+.mn-modal .mn-search-box input[type="search"] {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  appearance: none;
+  background: transparent;
+  box-shadow: var(--mn-shadow);
+  color: var(--mn-text);
+  font-family: var(--mn-font);
+  font-size: var(--mn-font-xs);
+  line-height: 1.4;
+}
+
+.mn-root .mn-search-box input::placeholder,
+.mn-modal .mn-search-box input::placeholder {
+  color: var(--mn-muted);
+}
+
+.mn-root .mn-input,
+.mn-modal .mn-input {
+  box-sizing: border-box;
+  min-height: var(--mn-button-height);
+  padding: 0 10px;
+  border: var(--mn-line);
+  border-radius: var(--mn-control-radius);
+  color: var(--mn-text);
+  background: var(--mn-surface);
+  box-shadow: var(--mn-inset-shadow);
+  font-size: var(--mn-font-sm);
+  transition: border-color var(--mn-duration-fast) var(--mn-ease);
+}
+
+.mn-root .mn-input:focus,
+.mn-modal .mn-input:focus {
+  border-color: var(--mn-accent);
+  outline: none;
+}
+
+.mn-title-field input,
+.mn-root .mn-text-answer,
+.mn-filter-bar select,
+.mn-paper-switch select,
+.mn-vault-toolbar select {
+  min-height: var(--mn-input-height);
+  border: var(--mn-line);
+  border-radius: var(--mn-control-radius);
+  color: var(--mn-text);
+  background: var(--mn-surface);
+  box-shadow: var(--mn-inset-shadow);
+  font-size: var(--mn-font-sm);
+  transition: border-color var(--mn-duration-fast) var(--mn-ease);
+}
+
+.mn-title-field input {
+  width: min(300px, 40vw);
+  padding: 4px 10px;
+  font-weight: 500;
+}
+
+.mn-import-editor-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  margin-top: 16px;
+}
+
+.mn-import-editor-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  min-width: 0;
+}
+
+.mn-root .mn-format-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  box-sizing: border-box;
+  height: var(--mn-button-height);
+  padding: 2px;
+  border: var(--mn-line);
+  border-radius: var(--mn-control-radius);
+  background: var(--mn-surface-alt);
+}
+
+.mn-root .mn-format-option {
+  height: 26px;
+  min-height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--mn-radius-sm);
+  color: var(--mn-muted);
+  background: transparent;
+  box-shadow: var(--mn-shadow);
+  font-size: var(--mn-font-xs);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.mn-root .mn-format-option:hover {
+  color: var(--mn-text);
+}
+
+.mn-root .mn-format-option:focus-visible {
+  outline: var(--mn-focus-ring-soft);
+  outline-offset: var(--mn-focus-ring-offset);
+}
+
+.mn-root .mn-format-option.is-active {
+  color: var(--mn-text);
+  background: var(--mn-surface);
+  box-shadow: var(--mn-shadow);
+}
+
+.mn-import-format-hint {
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.mn-import-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 230px;
+  margin-top: 8px;
+  padding: 14px;
+  resize: vertical;
+  border: var(--mn-line);
+  border-radius: var(--mn-code-radius);
+  color: var(--mn-text);
+  background: var(--mn-canvas);
+  font-family: var(--mn-font-mono);
+  font-size: var(--mn-font-xs);
+  line-height: 1.7;
+  tab-size: 2;
+}
+
+.mn-import-input:focus,
+.mn-title-field input:focus,
+.mn-root .mn-text-answer:focus,
+.mn-filter-bar select:focus,
+.mn-paper-switch select:focus {
+  border-color: var(--mn-accent);
+  outline: var(--mn-focus-ring-soft);
+}
+
+.mn-import-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: var(--mn-line);
+}
+
+.mn-root .mn-import-stepper {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 20px;
+  padding-bottom: 14px;
+  border-bottom: var(--mn-line);
+}
+
+.mn-root .mn-import-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: var(--mn-button-height);
+  padding: 0;
+  border: 0;
+  color: var(--mn-muted);
+  background: transparent;
+  box-shadow: var(--mn-shadow);
+  font-size: var(--mn-font-xs);
+  white-space: nowrap;
+}
+
+.mn-root .mn-import-step span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: var(--mn-line);
+  border-radius: 50%;
+  color: var(--mn-muted);
+  background: var(--mn-surface);
+  font-family: var(--mn-font-mono);
+  font-size: var(--mn-font-xs);
+}
+
+.mn-root .mn-import-step.is-current,
+.mn-root .mn-import-step.is-complete {
+  color: var(--mn-text);
+}
+
+.mn-root .mn-import-step.is-current span,
+.mn-root .mn-import-step.is-complete span {
+  border-color: var(--mn-accent);
+  color: var(--mn-on-accent);
+  background: var(--mn-accent);
+}
+
+.mn-root .mn-import-step:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.mn-root .mn-import-step-divider {
+  flex: 0 1 44px;
+  height: 1px;
+  background: var(--mn-border);
+}
+
+.mn-root .mn-import-step-content {
+  min-width: 0;
+}
+
+.mn-root .mn-import-live-status,
+.mn-root .mn-import-notice {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: var(--mn-line);
+  border-radius: var(--mn-radius-sm);
+  color: var(--mn-muted);
+  background: var(--mn-surface-alt);
+  font-size: var(--mn-font-xs);
+}
+
+.mn-root .mn-import-live-status strong {
+  color: var(--mn-text);
+  font-weight: 500;
+}
+
+.mn-root .mn-import-live-status em {
+  flex: 1 1 100%;
+  color: var(--mn-warning);
+  font-style: normal;
+}
+
+.mn-root .mn-import-step-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+
+.mn-root .mn-import-step-heading h2 {
+  margin: 2px 0 4px;
+  color: var(--mn-text);
+  font-size: var(--mn-font-md);
+  font-weight: 600;
+}
+
+.mn-root .mn-import-step-heading p {
+  margin: 0;
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+}
+
+.mn-root .mn-import-notice-warning {
+  color: var(--mn-danger);
+  border-color: var(--mn-border-strong);
+}
+
+.mn-root .mn-import-confirm-card {
+  padding: 16px;
+  border: var(--mn-line);
+  border-radius: var(--mn-radius-sm);
+  background: var(--mn-surface-alt);
+}
+
+.mn-root .mn-import-confirm-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: var(--mn-line);
+}
+
+.mn-root .mn-import-confirm-title strong {
+  overflow: hidden;
+  color: var(--mn-text);
+  font-size: var(--mn-font-md);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mn-root .mn-import-confirm-title span {
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+  white-space: nowrap;
+}
+
+.mn-root .mn-import-confirm-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.mn-root .mn-import-confirm-grid div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.mn-root .mn-import-confirm-grid span {
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+}
+
+.mn-root .mn-import-confirm-grid strong {
+  color: var(--mn-text);
+  font-family: var(--mn-font-mono);
+  font-size: var(--mn-font-md);
+  font-weight: 600;
+}
+
+.mn-root .mn-danger-text {
+  color: var(--mn-danger) !important;
+}
+
+.mn-muted,
+.mn-help,
+.mn-card-title span,
+.mn-side-card p {
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+}
+
+.mn-root button.mn-button,
+.mn-modal button.mn-button {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: var(--mn-button-height);
+  min-height: var(--mn-button-height);
+  padding: 0 12px;
+  border: var(--mn-line-transparent);
+  border-radius: var(--mn-button-radius);
+  background: transparent;
+  box-shadow: var(--mn-shadow);
+  font-size: var(--mn-font-sm);
+  font-weight: 500;
+  white-space: nowrap;
+  transition: color var(--mn-duration-fast) var(--mn-ease), background-color var(--mn-duration-fast) var(--mn-ease), border-color var(--mn-duration-fast) var(--mn-ease);
+}
+
+.mn-root button.mn-button.mn-button-sm,
+.mn-modal button.mn-button.mn-button-sm {
+  height: var(--mn-button-height-sm);
+  min-height: var(--mn-button-height-sm);
+  padding: 0 12px;
+  font-size: var(--mn-font-sm);
+}
+
+.mn-root button.mn-button.mn-primary,
+.mn-modal button.mn-button.mn-primary {
+  color: var(--mn-on-accent);
+  background: var(--mn-accent);
+  box-shadow: var(--mn-shadow);
+}
+
+.mn-root button.mn-button.mn-primary:hover,
+.mn-modal button.mn-button.mn-primary:hover {
+  background: var(--mn-accent-hover);
+}
+
+.mn-root button.mn-button.mn-subtle,
+.mn-modal button.mn-button.mn-subtle {
+  border-color: transparent;
+  color: var(--mn-text);
+  background: var(--mn-surface-alt);
+}
+
+.mn-root button.mn-button.mn-danger-button,
+.mn-modal button.mn-button.mn-danger-button {
+  color: var(--mn-on-accent);
+  background: var(--mn-danger);
+}
+
+.mn-root .mn-button:disabled,
+.mn-modal .mn-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.mn-root button.mn-link-button,
+.mn-root button.mn-question-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: auto;
+  min-height: 0;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--mn-button-radius);
+  color: var(--mn-muted);
+  background: transparent;
+  box-shadow: var(--mn-shadow);
+  font-size: var(--mn-font-xs);
+  font-weight: 400;
+  line-height: 1.5;
+  text-align: left;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color var(--mn-duration-fast) var(--mn-ease), background var(--mn-duration-fast) var(--mn-ease);
+}
+
+.mn-root button.mn-link-button {
+  height: var(--mn-button-height);
+  padding: 0 8px;
+}
+
+.mn-root button.mn-link-button:hover,
+.mn-root button.mn-question-link:hover {
+  color: var(--mn-text);
+  background: var(--mn-hover);
+  text-decoration: none;
+}
+
+/* 列表行主标题用正文色与半粗，不用成弱化灰。 */
+.mn-root button.mn-question-link {
+  padding: 0;
+  border-radius: 0;
+  color: var(--mn-text);
+  font-size: var(--mn-font-sm);
+  font-weight: 500;
+}
+
+.mn-root button.mn-question-link:hover {
+  color: var(--mn-accent);
+  background: transparent;
+}
+
+.mn-root button.mn-question-link {
+  font-size: var(--mn-font-sm);
+}
+
+/* lucide 图标统一尺寸：正文按钮内 14px，独立图标位 16px。 */
+.mn-root [data-icon],
+.mn-modal [data-icon] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
+.mn-root [data-icon] svg,
+.mn-modal [data-icon] svg {
+  width: 16px;
+  height: 16px;
+}
+
+.mn-root button [data-icon] svg,
+.mn-modal button [data-icon] svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* ghost 图标按钮（如“数据文件”）：只留 lucide 图标 + 无障碍名称。 */
+.mn-root button.mn-link-button.mn-icon-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: var(--mn-icon-button-size);
+  height: var(--mn-icon-button-size);
+  min-height: 0;
+  padding: 0;
+  border-radius: var(--mn-control-radius);
+  color: var(--mn-muted);
+}
+
+.mn-root button.mn-link-button.mn-icon-link.mn-icon-button-sm,
+.mn-modal button.mn-link-button.mn-icon-link.mn-icon-button-sm {
+  width: var(--mn-icon-button-size-sm);
+  height: var(--mn-icon-button-size-sm);
+}
+
+.mn-root button.mn-link-button.mn-icon-link:hover {
+  color: var(--mn-text);
+  background: var(--mn-hover);
+  text-decoration: none;
+}
+
+/* 带前置 lucide 图标的 Select（筛选）。 */
+.mn-select-with-icon {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.mn-select-with-icon > [data-icon] {
+  position: absolute;
+  left: 9px;
+  color: var(--mn-muted);
+  pointer-events: none;
+}
+
+.mn-root .mn-select-with-icon > select,
+.mn-modal .mn-select-with-icon > select {
+  padding-left: 30px;
+}
+
+/* 统一封装的下拉列表：触发器与 h-9 控件对齐，浮层宽度随内容自适应。 */
+.mn-dropdown {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.mn-root button.mn-dropdown-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  box-sizing: border-box;
+  max-width: 100%;
+  height: var(--mn-button-height);
+  min-height: var(--mn-button-height);
+  padding: 0 10px 0 12px;
+  border: var(--mn-line);
+  border-radius: var(--mn-control-radius);
+  color: var(--mn-text);
+  background: var(--mn-surface);
+  box-shadow: var(--mn-shadow);
+  font-family: var(--mn-font);
+  font-size: var(--mn-font-sm);
+  font-weight: 400;
+  cursor: pointer;
+  transition: border-color var(--mn-duration-fast) var(--mn-ease), background var(--mn-duration-fast) var(--mn-ease);
+}
+
+.mn-root button.mn-dropdown-trigger:hover {
+  border-color: var(--mn-border-strong);
+}
+
+.mn-root button.mn-dropdown-trigger:focus {
+  outline: none;
+}
+
+.mn-root button.mn-dropdown-trigger:focus-visible {
+  outline: var(--mn-focus-ring-soft);
+  outline-offset: var(--mn-focus-ring-offset);
+}
+
+.mn-root .mn-dropdown.is-open button.mn-dropdown-trigger {
+  border-color: var(--mn-accent);
+  outline: none;
+  box-shadow: var(--mn-shadow);
+}
+
+.mn-dropdown-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mn-dropdown-chevron {
+  display: inline-flex;
+  flex: 0 0 auto;
+  color: var(--mn-muted);
+  transition: transform var(--mn-duration-fast) var(--mn-ease);
+}
+
+.mn-dropdown.is-open .mn-dropdown-chevron {
+  transform: rotate(180deg);
+}
+
+.mn-card.is-dropdown-open,
+.mn-card.is-dropdown-open .mn-card-body {
+  overflow: visible;
+}
+
+.mn-dropdown-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  min-width: 100%;
+  width: max-content;
+  max-width: min(420px, calc(100vw - 48px));
+  max-height: 280px;
+  overflow: hidden;
+  border: var(--mn-line);
+  border-radius: var(--mn-radius);
+  background: var(--mn-surface);
+  box-shadow: var(--mn-card-shadow);
+}
+
+.mn-dropdown-panel.has-search {
+  width: 228px;
+  max-width: min(260px, calc(100vw - 48px));
+}
+
+.mn-dropdown.is-right .mn-dropdown-panel {
+  right: 0;
+  left: auto;
+}
+
+.mn-dropdown-panel[hidden],
+.mn-root button.mn-dropdown-option[hidden],
+.mn-dropdown-empty[hidden] {
+  display: none;
+}
+
+.mn-dropdown-header {
+  flex: 0 0 auto;
+  padding: 8px;
+  border-bottom: var(--mn-line);
+}
+
+.mn-dropdown-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--mn-border) transparent;
+}
+
+.mn-dropdown-list::-webkit-scrollbar {
+  width: 4px;
+}
+
+.mn-dropdown-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.mn-dropdown-list::-webkit-scrollbar-thumb {
+  border-radius: var(--mn-radius-sm);
+  background: var(--mn-border);
+}
+
+.mn-root button.mn-dropdown-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  height: auto;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: var(--mn-radius-sm);
+  color: var(--mn-text);
+  background: transparent;
+  box-shadow: var(--mn-shadow);
+  font-family: var(--mn-font);
+  font-size: var(--mn-font-xs);
+  font-weight: 400;
+  line-height: 1.4;
+  text-align: left;
+  white-space: normal;
+  cursor: pointer;
+  transition: background var(--mn-duration-fast) var(--mn-ease), color var(--mn-duration-fast) var(--mn-ease);
+}
+
+.mn-root button.mn-dropdown-option:hover,
+.mn-root button.mn-dropdown-option:focus-visible {
+  background: var(--mn-hover);
+  outline: none;
+}
+
+.mn-root button.mn-dropdown-option.is-active {
+  color: var(--mn-accent);
+  background: var(--mn-accent-soft);
+  font-weight: 500;
+}
+
+.mn-root button.mn-dropdown-option.is-active:hover {
+  background: var(--mn-accent-soft);
+}
+
+.mn-dropdown-option-label {
+  min-width: 0;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.mn-dropdown-empty {
+  padding: 10px;
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+  text-align: center;
+}
+
+.mn-dropdown-check {
+  display: inline-flex;
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  color: var(--mn-accent);
+  opacity: 0;
+}
+
+.mn-dropdown-option.is-active .mn-dropdown-check {
+  opacity: 1;
+}
+
+.mn-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  color: var(--mn-muted);
+  background: transparent;
+  font-size: var(--mn-font-xs);
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+/* 柔灰标签：知识点、错因、上次作答、题型统一用它，不用斜杠拼接。 */
+.mn-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--mn-radius-sm);
+  color: var(--mn-muted);
+  background: var(--mn-surface-alt);
+  font-size: var(--mn-font-xs);
+  font-weight: 400;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+/* shadcn Badge：小号圆角描边标签，状态色只落在圆点上。 */
+.mn-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border: var(--mn-line);
+  border-radius: var(--mn-radius-sm);
+  color: var(--mn-muted);
+  background: var(--mn-canvas);
+  font-size: var(--mn-font-xs);
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+.mn-status i {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--mn-muted);
+}
+
+.mn-correct i,
+.mn-status-mastered i {
+  background: var(--mn-success);
+}
+
+.mn-wrong,
+.mn-overdue {
+  color: var(--mn-text);
+}
+
+.mn-wrong i,
+.mn-overdue i {
+  background: var(--mn-danger);
+}
+
+.mn-status-scheduled i {
+  background: var(--mn-warning);
+}
+
+.mn-new,
+.mn-reuse {
+  color: var(--mn-muted);
+  background: transparent;
+}
+
+.mn-mono,
+.mn-code,
+.mn-qid {
+  font-family: var(--mn-font-mono);
+}
+
+.mn-accent-text {
+  color: var(--mn-accent);
+}
+
+.mn-inline-error {
+  color: var(--mn-danger);
+  font-size: var(--mn-font-xs);
+  margin-top: 8px;
+}
+
+.mn-table-wrap {
+  overflow: auto;
+  border: var(--mn-line);
+  border-radius: var(--mn-radius-sm);
+  background: var(--mn-surface);
+}
+
+.mn-table-wrap table {
+  width: 100%;
+  min-width: var(--mn-table-min);
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: var(--mn-font-xs);
+}
+
+.mn-table-wrap th,
+.mn-table-wrap td {
+  padding: var(--mn-table-cell-y) var(--mn-table-cell-x);
+  border-bottom: var(--mn-line);
+  text-align: left;
+  vertical-align: middle;
+}
+
+/* 数字列统一右对齐并用等宽数字，与文本列区分。 */
+.mn-table-wrap .mn-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.mn-table-wrap .mn-nowrap {
+  white-space: nowrap;
+}
+
+/* 单行单元格：超长内容以省略号收尾，不把整行撑高。 */
+.mn-table-wrap .mn-cell-clip {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 同一单元格内的补充说明，行内跟随，不另起一行。 */
+.mn-table-wrap .mn-table-note {
+  margin-left: 6px;
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+}
+
+/* 表格内一律用表格字阶，不继承按钮自身的 14px。 */
+.mn-root .mn-table-wrap button,
+.mn-modal .mn-table-wrap button {
+  font-size: var(--mn-font-xs);
+}
+
+.mn-table-title {
+  font-weight: 500;
+}
+
+.mn-table-wrap .mn-attempt-chips {
+  display: inline-flex;
+  vertical-align: middle;
+  flex-wrap: nowrap;
+}
+
+.mn-table-wrap th {
+  color: var(--mn-muted);
+  background: var(--mn-canvas);
+  font-size: var(--mn-font-xs);
+  font-weight: 500;
+}
+
+.mn-table-wrap tbody tr:hover {
+  background: var(--mn-hover);
+}
+
+.mn-table-wrap tr:last-child td {
+  border-bottom: 0;
+}
+
+.mn-stem-cell {
+  max-width: 330px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.mn-table-empty,
+.mn-side-empty {
+  color: var(--mn-muted);
+  text-align: center;
+}
+
+.mn-padded {
+  padding: 28px 14px;
+}
+
+.mn-card-title {
+  margin-bottom: 14px;
+  font-size: var(--mn-font-sm);
+}
+
+.mn-card-title > strong {
+  font-weight: 600;
+}
+
+.mn-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+/* 状态卡对齐 J Dashboard 的排版：无图标，24px 粗体数值 + 12px 标签，文字统一正文色，选中只换主题色细框。 */
+.mn-root button.mn-stat-btn {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  padding: 10px 12px;
+  border: var(--mn-line);
+  border-radius: var(--mn-radius);
+  color: var(--mn-text);
+  background: var(--mn-surface);
+  box-shadow: var(--mn-card-shadow);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--mn-duration-fast) var(--mn-ease), box-shadow var(--mn-duration-fast) var(--mn-ease), background var(--mn-duration-fast) var(--mn-ease), transform var(--mn-duration-fast) var(--mn-ease);
+}
+
+.mn-root button.mn-stat-btn:hover {
+  border-color: var(--mn-border-strong);
+  background: var(--mn-surface);
+  box-shadow: var(--mn-card-shadow-hover);
+  transform: translateY(-2px);
+}
+
+.mn-root button.mn-stat-btn.is-active {
+  border-color: var(--mn-accent);
+  background: var(--mn-surface);
+}
+
+.mn-stat-content {
+  display: grid;
+  min-width: 0;
+}
+
+.mn-root button.mn-stat-btn strong {
+  display: block;
+  color: var(--mn-text);
+  font-family: var(--mn-font);
+  font-size: var(--mn-font-stat);
+  font-weight: 600;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.mn-stat-label {
+  display: block;
+  margin-top: 1px;
+  color: var(--mn-text);
+  font-size: var(--mn-font-xs);
+  font-weight: 400;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.mn-root .mn-import-live-status.is-empty {
+  display: none;
+}
+
+.mn-warning-number {
+  color: var(--mn-warning);
+}
+
+.mn-error-number {
+  color: var(--mn-danger);
+}
+
+.mn-count-label {
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.mn-success-number {
+  color: var(--mn-success);
+}
+
+.mn-paper-list {
+  display: grid;
+  gap: 4px;
+}
+
+.mn-root button.mn-paper-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  padding: 8px;
+  border: 0;
+  border-radius: var(--mn-radius-sm);
+  color: var(--mn-text);
+  background: transparent;
+  box-shadow: var(--mn-shadow);
+  font-size: var(--mn-font-sm);
+  font-weight: 400;
+  line-height: 1.5;
+  text-align: left;
+  white-space: normal;
+  transition: background var(--mn-duration-fast) var(--mn-ease);
+}
+
+.mn-root button.mn-paper-item > span:first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.mn-root button.mn-paper-item:hover {
+  background: var(--mn-hover);
+  color: var(--mn-text);
+}
+
+.mn-root .mn-paper-item strong,
+.mn-root .mn-paper-item small {
+  display: block;
+}
+
+.mn-root .mn-paper-item strong {
+  overflow: hidden;
+  font-size: var(--mn-font-sm);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mn-root .mn-paper-item small,
+.mn-paper-due {
+  margin-top: 4px;
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+}
+
+.mn-paper-due {
+  flex: 0 0 auto;
+  margin-top: 0;
+}
+
+.mn-root :is(button, input, select, textarea, summary, a):focus-visible,
+.mn-modal :is(button, input, select, textarea, summary, a):focus-visible {
+  outline: var(--mn-focus-ring);
+  outline-offset: var(--mn-focus-ring-offset);
+}
+
+.mn-root .mn-button:not(.mn-primary):not(.mn-danger-button):not(:disabled):hover,
+.mn-modal .mn-button:not(.mn-primary):not(.mn-danger-button):not(:disabled):hover {
+  border-color: var(--mn-border-strong);
+  color: var(--mn-text);
+  background: var(--mn-hover);
+}

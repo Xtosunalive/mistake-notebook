@@ -1,0 +1,194 @@
+import type { DailyRecord, NotebookState } from "./types";
+import { DEFAULT_REVIEW_CONFIG } from "./settings";
+
+export function normalizeText(value: unknown): string {
+  return String(value ?? "")
+    .replace(/[\uFF01-\uFF5E]/g, (char) => String.fromCharCode(char.charCodeAt(0) - 0xfee0))
+    .replace(/\u3000/g, " ")
+    .trim()
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+}
+
+export function normalizeChoice(value: unknown): string {
+  const normalized = normalizeText(value).replace(/[().[\]{}。、，,:;：；]/g, "").trim();
+  const match = normalized.match(/^([a-z])/i);
+  return match ? match[1].toUpperCase() : normalized.toUpperCase();
+}
+
+export function stripNumberPrefix(stem: string): string {
+  return String(stem || "").replace(/^\s*(q?\d+[\s.、:：)\]-]+)+/i, "").trim();
+}
+
+function hash16(value: string): string {
+  let h1 = 0xdeadbeef ^ value.length;
+  let h2 = 0x41c6ce57 ^ value.length;
+  for (let index = 0; index < value.length; index += 1) {
+    const char = value.charCodeAt(index);
+    h1 = Math.imul(h1 ^ char, 2654435761);
+    h2 = Math.imul(h2 ^ char, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (h2 >>> 0).toString(16).padStart(8, "0") + (h1 >>> 0).toString(16).padStart(8, "0");
+}
+
+export function stemKey(stem: string): string {
+  const clean = normalizeText(stripNumberPrefix(stem))
+    .replace(/[.,!?;:'"()[\]{}，。！？；：、“”‘’（）—_-]/g, "")
+    .replace(/\s+/g, "")
+    .trim();
+  return `fp_${hash16(`stem:${clean}`)}`;
+}
+
+export function questionTitle(stem: string): string {
+  const title = stripNumberPrefix(stem).trim();
+  return title.length > 28 ? `${title.slice(0, 28)}…` : title || "未命名题目";
+}
+
+/** 列表展示用完整题干标题：不做固定字数截断，交给容器宽度自适应并在超长时省略。 */
+export function questionDisplayTitle(stem: string): string {
+  const title = stripNumberPrefix(stem).replace(/\s+/g, " ").trim();
+  return title || "未命名题目";
+}
+
+export function escapeHtml(value: unknown): string {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+export function yamlString(value: string): string {
+  return JSON.stringify(String(value ?? ""));
+}
+
+export function safeFileName(value: string): string {
+  return String(value || "未命名卷子")
+    .replace(/[\\/:*?"<>|#^[\]]/g, "-")
+    .replace(/\s+/g, " ")
+    .replace(/\.+$/g, "")
+    .trim()
+    .slice(0, 100) || "未命名卷子";
+}
+
+export function cleanFolder(value: string): string {
+  return String(value || "")
+    .replace(/\\/g, "/")
+    .split("/")
+    .map((part) => part.trim())
+    .filter((part) => part && part !== "." && part !== "..")
+    .join("/");
+}
+
+export function joinPath(...parts: string[]): string {
+  return parts
+    .flatMap((part) => String(part || "").split("/"))
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join("/");
+}
+
+export function withoutMd(path: string): string {
+  return path.replace(/\.md$/i, "");
+}
+
+export function todayString(date = new Date()): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+export function addDays(dateString: string, days: number): string {
+  const [year, month, day] = dateString.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
+}
+
+export function diffDays(later: string, earlier: string): number {
+  const [y1, m1, d1] = later.split("-").map(Number);
+  const [y2, m2, d2] = earlier.split("-").map(Number);
+  return Math.round((Date.UTC(y1, m1 - 1, d1) - Date.UTC(y2, m2 - 1, d2)) / 86400000);
+}
+
+export function nowIso(): string {
+  return new Date().toISOString();
+}
+
+export function makeId(prefix: string): string {
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export function clampInt(value: unknown, min: number, max: number, fallback: number): number {
+  const parsed = Number.parseInt(String(value), 10);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(max, Math.max(min, parsed));
+}
+
+export function emptyDailyRecord(): DailyRecord {
+  return { attempts: 0, correct: 0, wrong: 0 };
+}
+
+export function normalizeDailyRecord(value: unknown): DailyRecord {
+  const record = (value || {}) as Record<string, unknown>;
+  return {
+    attempts: Number(record.attempts ?? record.done ?? 0) || 0,
+    correct: Number(record.correct ?? record.ok ?? 0) || 0,
+    wrong: Number(record.wrong ?? record.err ?? 0) || 0,
+  };
+}
+
+export interface PaperReconcileResult {
+  removedPaperIds: string[];
+  removedQids: string[];
+}
+
+/** 原卷 Markdown 是试卷的来源；源文件缺失时同步清理卷子、关联及不再被其他卷引用的题目/卡片。 */
+export function reconcileMissingPapers(state: NotebookState, sourceExists: (paperId: string, path: string) => boolean): PaperReconcileResult {
+  const removedPaperIds = state.papers.filter((paper) => !sourceExists(paper.id, paper.path)).map((paper) => paper.id);
+  if (!removedPaperIds.length) return { removedPaperIds: [], removedQids: [] };
+  const removedPaperSet = new Set(removedPaperIds);
+  state.papers = state.papers.filter((paper) => !removedPaperSet.has(paper.id));
+  const remainingPaperIds = new Set(state.papers.map((paper) => paper.id));
+  const affectedQids = new Set(
+    state.paper_links.filter((link) => removedPaperSet.has(link.paper_id)).map((link) => link.qid),
+  );
+  state.paper_links = state.paper_links.filter((link) => remainingPaperIds.has(link.paper_id));
+  const stillLinkedQids = new Set(state.paper_links.map((link) => link.qid));
+  const removedQids = [...affectedQids].filter((qid) => !stillLinkedQids.has(qid));
+  const removedQidSet = new Set(removedQids);
+  if (removedQidSet.size) {
+    state.questions = state.questions.filter((question) => !removedQidSet.has(question.qid));
+    state.cards = state.cards.filter((card) => !removedQidSet.has(card.qid));
+  }
+  return { removedPaperIds, removedQids };
+}
+
+export function emptyState(): NotebookState {
+  return {
+    papers: [],
+    questions: [],
+    paper_links: [],
+    cards: [],
+    attempts: [],
+    daily_log: {},
+    config: { ...DEFAULT_REVIEW_CONFIG },
+    rounds: [],
+  };
+}
+
+export function formatTime(timestamp: string): string {
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return timestamp;
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")} ${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+}
+
+export function typeLabel(type: string): string {
+  return { single_choice: "单选", fill_blank: "填空", spelling: "拼写" }[type] || type;
+}
+
+export function statusLabel(status: string): string {
+  return { due: "待作答", scheduled: "待重现", mastered: "已掌握", archived: "已归档" }[status] || status;
+}

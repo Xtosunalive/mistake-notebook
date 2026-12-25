@@ -1,0 +1,555 @@
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+import test from "node:test";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const sourceRoot = join(root, "src/mistake-notebook");
+const stylesRoot = join(sourceRoot, "styles");
+const cssFiles = readdirSync(stylesRoot).filter((file) => file.endsWith(".css"));
+const css = new Map(cssFiles.map((file) => [file, readFileSync(join(stylesRoot, file), "utf8")]));
+const businessCss = [...css.entries()].filter(([file]) => file !== "tokens.css").map(([, body]) => body).join("\n");
+const allCss = [...css.values()].join("\n");
+const view = readFileSync(join(sourceRoot, "view.ts"), "utf8");
+const components = readFileSync(join(sourceRoot, "ui/components.ts"), "utf8");
+const modals = readFileSync(join(sourceRoot, "ui/modals.ts"), "utf8");
+const markdown = readFileSync(join(sourceRoot, "adapters/markdown.ts"), "utf8");
+const settings = readFileSync(join(sourceRoot, "settings.ts"), "utf8");
+const settingsTab = readFileSync(join(sourceRoot, "settings-tab.ts"), "utf8");
+// 界面文案来源包含设置页与示例正文：示例会被原样贴进导入框并出现在预览表格里。
+const uiSource = [view, components, modals].join("\n");
+const uiTextSource = [uiSource, settings, settingsTab].join("\n");
+
+function declarations(body, property) {
+  return [...body.matchAll(new RegExp(`(?:^|[;{])\\s*${property}\\s*:\\s*([^;]+)`, "g"))].map((match) => match[1].trim());
+}
+
+// 逐条取 CSS 规则的选择器与声明体，供"按类名/按属性"的结构化断言使用。
+function rules(body) {
+  return [...body.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .map(([, selector, block]) => ({ selector: selector.replace(/\/\*[\s\S]*?\*\//g, "").trim(), block }))
+    .filter((rule) => rule.selector && !rule.selector.startsWith("@"));
+}
+
+function listTsSources(dir) {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) return listTsSources(full);
+    return entry.name.endsWith(".ts") ? [full] : [];
+  });
+}
+
+// 全部 TS 源码（含 adapters/domain），内联样式与文案都受界面规范约束。
+const tsSources = listTsSources(sourceRoot).map((file) => [relative(sourceRoot, file).split("\\").join("/"), readFileSync(file, "utf8")]);
+
+test("字阶只能引用 12/14/16/18 四档令牌", () => {
+  const allowed = new Set(["var(--mn-font-xs)", "var(--mn-font-sm)", "var(--mn-font-md)", "var(--mn-font-lg)", "var(--mn-font-stat)", "var(--mn-font-card-title)", "var(--mn-font-task)", "inherit"]);
+  for (const [file, body] of css) {
+    for (const value of declarations(body, "font-size")) {
+      assert.ok(allowed.has(value), `${file} 存在非法字阶：${value}`);
+    }
+  }
+  const tokens = css.get("tokens.css");
+  assert.match(tokens, /--mn-font-xs:\s*12px/);
+  assert.match(tokens, /--mn-font-sm:\s*14px/);
+  assert.match(tokens, /--mn-font-md:\s*16px/);
+  assert.match(tokens, /--mn-font-lg:\s*18px/);
+  assert.match(tokens, /--mn-font-stat:\s*24px/);
+
+  // font 简写会把字号夹带进来，只能用于继承。
+  for (const [file, body] of css) {
+    for (const value of declarations(body, "font")) {
+      assert.equal(value, "inherit", `${file} 的 font 简写只能写 inherit，否则绕过字阶令牌：${value}`);
+    }
+  }
+
+  // 模板里的内联样式同样不能自带字号、字体与颜色。
+  for (const [file, body] of tsSources) {
+    for (const match of body.matchAll(/style="([^"]*)"/g)) {
+      assert.doesNotMatch(match[1], /\bfont-size\b|\bfont-family\b|\b(?:background|color)\s*:|\bborder-radius\b/, `${file} 的内联样式绕过令牌：${match[1]}`);
+    }
+  }
+});
+
+test("卡片、控件与弹窗圆角使用 cheeses 尺度", () => {
+  const tokens = css.get("tokens.css");
+  assert.match(tokens, /--mn-radius:\s*10px/);
+  assert.match(tokens, /--mn-radius-sm:\s*6px/);
+  assert.match(tokens, /--mn-control-radius:\s*6px/);
+  assert.match(tokens, /--mn-modal-radius:\s*10px/);
+
+  // 白名单而非黑名单：圆角只认令牌，加上纯圆点与无圆角。
+  const allowed = new Set([
+    "var(--mn-radius)",
+    "var(--mn-radius-sm)",
+    "var(--mn-control-radius)",
+    "var(--mn-button-radius)",
+    "var(--mn-code-radius)",
+    "var(--mn-modal-radius)",
+    "var(--mn-radius-pill)",
+    "0",
+    "50%",
+    "inherit",
+  ]);
+  const properties = ["border-radius", "border-top-left-radius", "border-top-right-radius", "border-bottom-left-radius", "border-bottom-right-radius"];
+  for (const [file, body] of css) {
+    for (const property of properties) {
+      for (const value of declarations(body, property)) {
+        for (const atom of value.split(/[\s/]+/).filter(Boolean)) {
+          assert.ok(allowed.has(atom), `${file} 的 ${property} 出现未收口尺度：${atom}（${value}）`);
+        }
+      }
+    }
+  }
+});
+
+test("边框、焦点环与阴影只能引用单源令牌", () => {
+  const allowedBorders = new Set(["var(--mn-line)", "var(--mn-line-strong)", "var(--mn-line-transparent)", "0"]);
+  for (const property of ["border", "border-top", "border-right", "border-bottom", "border-left"]) {
+    for (const value of declarations(businessCss, property)) {
+      assert.ok(allowedBorders.has(value), `${property} 未走令牌：${value}`);
+    }
+  }
+
+  // border-color 同样只能取令牌色，不能就地写颜色。
+  const allowedBorderColors = new Set(["var(--mn-border)", "var(--mn-border-strong)", "var(--mn-accent)", "transparent"]);
+  for (const value of declarations(businessCss, "border-color")) {
+    assert.ok(allowedBorderColors.has(value), `border-color 未走令牌：${value}`);
+  }
+  for (const value of declarations(businessCss, "border-width")) {
+    assert.equal(value, "0", `border-width 未走令牌：${value}`);
+  }
+
+  // 焦点环此前是裸的 2px solid accent，现在必须走令牌。
+  const allowedOutlines = new Set(["var(--mn-focus-ring)", "var(--mn-focus-ring-soft)", "none", "0"]);
+  for (const value of declarations(businessCss, "outline")) {
+    assert.ok(allowedOutlines.has(value), `outline 未走令牌：${value}`);
+  }
+  for (const value of declarations(businessCss, "outline-offset")) {
+    assert.equal(value, "var(--mn-focus-ring-offset)", `outline-offset 未走令牌：${value}`);
+  }
+
+  for (const value of declarations(businessCss, "box-shadow")) {
+    assert.ok(["var(--mn-shadow)", "var(--mn-inset-shadow)", "var(--mn-card-shadow)", "var(--mn-card-shadow-hover)"].includes(value), `阴影未走令牌：${value}`);
+  }
+
+  const tokens = css.get("tokens.css");
+  assert.match(tokens, /--mn-focus-ring:\s*2px solid var\(--mn-accent\)/, "tokens.css 缺少焦点环令牌");
+  assert.match(tokens, /--mn-focus-ring-soft:\s*2px solid var\(--mn-accent-soft\)/, "tokens.css 缺少柔和焦点环令牌");
+  assert.match(tokens, /--mn-focus-ring-offset:\s*2px/, "tokens.css 缺少焦点环偏移令牌");
+});
+
+test("状态零彩底且无左侧装饰竖条", () => {
+  assert.doesNotMatch(allCss, /background:\s*color-mix\(in srgb, var\(--mn-(?:success|danger|warning)/);
+  assert.doesNotMatch(allCss, /color-mix\([^)]*var\(--mn-(?:success|danger|warning)/);
+  assert.doesNotMatch(allCss, /\.mn-(?:question-card|stat)::before/);
+  assert.doesNotMatch(allCss, /border-left:[^;]*(?:accent|danger)/);
+  // 状态色只能落在圆点上，不得作为卡片、胶囊、列表项等容器的底色。
+  const containers = /\.mn-(?:pill|card|stat|bank-row|question-card|paper-item|paper-list|cleared-row|round-list|empty|badge|tab)\b/;
+  for (const [file, body] of css) {
+    for (const [, selector, declarations] of body.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      if (!containers.test(selector)) continue;
+      const fill = declarations.match(/background(?:-color)?\s*:\s*([^;]+)/);
+      if (fill) assert.doesNotMatch(fill[1], /var\(--mn-(?:success|danger|warning)/, `${file} 的 ${selector.trim()} 用状态色做底：${fill[1].trim()}`);
+    }
+  }
+  assert.match(components, /mn-status/);
+  assert.match(components, /<i aria-hidden="true"><\/i>/);
+});
+
+test("可读文字不使用最弱文字色", () => {
+  assert.doesNotMatch(allCss, /--mn-faint/);
+  // 分隔线、悬停底色这类低对比令牌不得当作正文颜色。
+  const weak = new Set(["var(--mn-border)", "var(--mn-border-strong)", "var(--mn-line)", "var(--mn-line-strong)", "var(--mn-hover)"]);
+  for (const [file, body] of css) {
+    for (const value of declarations(body, "color")) {
+      assert.ok(!weak.has(value), `${file} 用低对比令牌当文字色：${value}`);
+    }
+  }
+});
+
+test("界面与随卷 Markdown 禁止中点和装饰符号", () => {
+  assert.doesNotMatch(uiTextSource, /[·↔✓✗→]/);
+  assert.doesNotMatch(markdown, /·/);
+  assert.doesNotMatch(allCss, /[·↔✓✗→]/);
+});
+
+test("主导航承担唯一页名，答题区不使用重复页头和说明条", () => {
+  assert.doesNotMatch(uiSource, /pageHeading|mn-eyebrow|mn-judge-hint/);
+  assert.doesNotMatch(view, /<article class="mn-card mn-question-card/);
+});
+
+test("读取与后台扫描失败都有就近重试", () => {
+  assert.match(view, /mn-retry-load/);
+  assert.match(view, /renderScanError/);
+  assert.match(view, /this\.scanError = error instanceof Error/);
+});
+
+test("导入草稿覆盖、清空和离开都有守卫", () => {
+  assert.match(view, /importDirty/);
+  assert.match(view, /replaceImportDraft/);
+  assert.match(view, /clearImportDraft/);
+  assert.match(view, /保留草稿并离开/);
+  assert.match(modals, /class ConfirmActionModal/);
+});
+
+test("按钮样式选择器必须压过 Obsidian 宿主默认 button 规则", () => {
+  // 按钮类名从模板里现取，新增按钮类不需要同步维护名单。
+  const buttonClasses = new Set();
+  for (const [, body] of tsSources) {
+    for (const match of body.matchAll(/<button[^>]*class="([^"]+)"/g)) {
+      for (const name of match[1].split(/\s+/)) {
+        if (/^[a-z][\w-]*$/i.test(name)) buttonClasses.add(name);
+      }
+    }
+  }
+  assert.ok(buttonClasses.has("mn-button") && buttonClasses.has("mn-tab"), "未能从模板中识别按钮类名");
+
+  for (const [file, body] of css) {
+    for (const rule of rules(body)) {
+      for (const part of rule.selector.split(",")) {
+        const selector = part.trim();
+        if (!selector) continue;
+        const usesButtonClass = [...buttonClasses].some((name) => new RegExp(`\\.${name}(?![\\w-])`).test(selector));
+        const usesButtonElement = /(^|[\s>+~])button(?![\w-])/.test(selector);
+        if (!usesButtonClass && !usesButtonElement) continue;
+        assert.match(selector, /^\.mn-(?:root|modal)\b/, `${file} 存在未限定 .mn-root/.mn-modal 的按钮规则：${selector}`);
+      }
+    }
+  }
+
+  assert.match(css.get("shell.css"), /\.mn-root button\.mn-tab\s*\{/);
+  assert.match(css.get("shell.css"), /\.mn-root button\.mn-tab \{[^}]*font-weight: 600/, "主导航页签默认需要加粗");
+  assert.match(css.get("notebook.css"), /\.mn-root button\.mn-paper-trigger \{[^}]*height: var\(--mn-control-height-sm\)[^}]*font-size: var\(--mn-font-sm\)/, "卷子名标头应与全局 32px 控件和 14px 字号对齐");
+  assert.match(css.get("notebook.css"), /\.mn-stem-text \{[^}]*font-size: var\(--mn-font-md\)/, "随卷题干应使用全局 16px 正文字阶，不得放大到 18px");
+  assert.match(css.get("components.css"), /\.mn-root button\.mn-button,\s*\.mn-modal button\.mn-button\s*\{/);
+  assert.match(css.get("components.css"), /\.mn-root button\.mn-paper-item\s*\{/);
+  assert.match(css.get("components.css"), /\.mn-root button\.mn-link-button,\s*\.mn-root button\.mn-question-link\s*\{/);
+  assert.match(css.get("components.css"), /\.mn-root \.mn-task-index,/);
+});
+
+test("页面与随卷 Markdown 不暴露块 ID、内联字段等底层标记", () => {
+  assert.doesNotMatch(uiSource, /#\^/);
+  assert.doesNotMatch(uiSource, /local_block_id/);
+  // 结构化模板把 qid、paper_id 与 Block ID 写进隐藏契约，阅读视图不展示这些字段。
+  assert.match(markdown, /j-dashboard-question|j-dashboard-review/);
+  assert.match(markdown, /\^nb-\$\{link\.local_block_id\}/);
+  assert.match(markdown, /questionHeading/);
+  assert.match(markdown, /<%\s*\.\.\.\s*%>|Templater/);
+  const store = readFileSync(join(sourceRoot, "adapters/store.ts"), "utf8");
+  assert.match(store, /hasTemplaterTag/);
+  assert.match(store, /renderWithTemplater/);
+});
+
+test("纯图标按钮具备统一说明，复习队列直接显示题号", () => {
+  // 导入页清空按钮已改为带文字的「清空内容」，不应再使用纯图标按钮。
+  const iconButtons = [...view.matchAll(/<button[^>]*class="[^"]*mn-icon-button[^"]*"[^>]*>/g)].map((match) => match[0]);
+  assert.equal(iconButtons.length, 0, `不应再出现纯图标 mn-icon-button：${iconButtons.join(" | ")}`);
+
+  // 复习队列左侧直接显示题号，不再渲染无用的防误勾问号按钮。
+  assert.match(view, /class="mn-task-index">\$\{question\.question_no\}/);
+  assert.doesNotMatch(view, /data-guard|mn-guard-check|mn-guard-modal|ReviewGuardModal/, "复习队列不应再渲染防误勾问号按钮");
+  assert.doesNotMatch(allCss, /\.mn-guard-|\.mn-has-tooltip/);
+});
+
+test("按钮统一走共享组件，标签完整展示并支持搜索与分页", () => {
+  const components = readFileSync(join(sourceRoot, "ui/components.ts"), "utf8");
+  assert.match(components, /export function actionButton\(/, "缺少共享动作按钮组件 actionButton");
+  assert.match(components, /export function iconButton\(/, "缺少共享图标按钮组件 iconButton");
+  assert.match(css.get("components.css"), /\.mn-root button\.mn-button,\s*\.mn-modal button\.mn-button \{[^}]*height: var\(--mn-button-height\)/, "动作按钮高度必须走统一令牌");
+  assert.match(css.get("components.css"), /\.mn-root button\.mn-button\.mn-button-sm,[\s\S]*?height: var\(--mn-button-height-sm\)/, "补充按钮需走统一的紧凑高度档位");
+  assert.match(css.get("components.css"), /\.mn-card\.is-dropdown-open[\s\S]*?overflow: visible/, "卡片内下拉浮层不能被卡片 overflow 裁切");
+  assert.match(view, /searchable: true/, "标签筛选下拉缺少搜索");
+  assert.match(view, /data-analysis-tag-search/, "薄弱知识点缺少搜索框");
+  assert.match(view, /data-analysis-tag-page/, "薄弱知识点缺少分页按钮");
+  assert.match(view, /mn-analysis-tag-pager/, "薄弱知识点缺少分页信息");
+  assert.doesNotMatch(css.get("analysis.css"), /\.mn-analysis-tag-name \{[^}]*text-overflow: ellipsis/, "知识点标签名称不能再省略截断");
+});
+
+test("错题卡片按做题顺序单列排版，不用表格式字段行", () => {
+  const start = view.indexOf("private notebookCardHtml");
+  const end = view.indexOf("private renderNotebook");
+  assert.ok(start > 0 && end > start, "找不到 notebookCardHtml 模板");
+  const card = view.slice(start, end);
+
+  assert.match(card, /class="mn-question-card/);
+  assert.match(card, /class="mn-question-head"/, "题目卡缺少题号信息行");
+  assert.match(card, /class="mn-stem-text"/, "题目卡缺少题干");
+  assert.match(card, /class="mn-option/, "题目卡缺少选项条");
+  assert.match(card, /class="mn-answer-panel"/, "题目卡缺少标答面板");
+  assert.match(card, /data-answer-toggle=/, "标答没有做成可切换面板");
+  assert.match(card, /class="mn-tag-row"/, "标签与上次作答应收进灰色胶囊行");
+  assert.doesNotMatch(card, /mn-field-row|mn-field-label|mn-answer-details/, "题目卡退回表格式字段行或原生 details");
+
+  // 题目卡是页面底色上的单层卡片，内部靠留白分组，不再用横线切行。
+  assert.match(allCss, /\.mn-question-card \{[^}]*border-radius: var\(--mn-radius\)/, "错题卡片缺少圆角");
+  assert.doesNotMatch(allCss, /\.mn-field-row \{/, "字段行样式应已移除");
+});
+
+test("颜色字面量与派生色只能出现在令牌源", () => {
+  const literal = /#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(/;
+  for (const [file, body] of css) {
+    if (file === "tokens.css") continue;
+    assert.doesNotMatch(body, literal, `${file} 混入颜色字面量，应改为引用令牌`);
+    assert.doesNotMatch(body, /color-mix\(/, `${file} 就地派生颜色，应改为引用令牌`);
+  }
+  assert.doesNotMatch(uiTextSource, literal, "界面源码混入颜色字面量，应改为引用令牌类名");
+});
+
+test("三张表的列名来自同一常量且不手写表头", () => {
+  assert.match(components, /export const TABLE_LABELS/);
+
+  // 表头、空态与单元格只能由 dataTable 生成，模板里不得再手写 table。
+  for (const [file, body] of [["view.ts", view], ["ui/modals.ts", modals]]) {
+    assert.doesNotMatch(body, /<table[\s>]/, `${file} 手写了 table，应改用 dataTable`);
+    assert.doesNotMatch(body, /<th[\s>]/, `${file} 手写了表头，应改用 TABLE_LABELS`);
+    assert.doesNotMatch(body, /class="mn-table-empty"/, `${file} 手写了空态，应交给 dataTable`);
+  }
+  assert.equal((view.match(/dataTable\(/g) || []).length, 1, "view.ts 只应保留导入预览 1 处 dataTable 调用");
+  assert.equal((modals.match(/dataTable\(/g) || []).length, 1, "modals.ts 应有 1 处 dataTable 调用");
+
+  const labelsStart = components.indexOf("export const TABLE_LABELS");
+  const tableLabels = components.slice(labelsStart, components.indexOf("} as const;", labelsStart));
+  const label = (key) => {
+    const match = tableLabels.match(new RegExp(`\\b${key}:\\s*"([^"]+)"`));
+    assert.ok(match, `TABLE_LABELS 缺少 ${key}`);
+    return match[1];
+  };
+  assert.equal(label("result"), "判分", "判对错列必须统一叫「判分」");
+  assert.equal(label("due"), "下次", "排程列必须统一叫「下次」");
+  assert.equal(label("responded"), "作答", "学生作答列必须统一叫「作答」");
+  assert.doesNotMatch(view + modals, /"结果"/, "旧列名「结果」不得回流");
+
+  // 表格尺寸单源：宽度走令牌，弹窗不得另写 min-width。
+  assert.match(css.get("components.css"), /min-width: var\(--mn-table-min\)/, "表格宽度应引用 --mn-table-min");
+  assert.match(css.get("tokens.css"), /--mn-table-min:\s*680px/, "tokens.css 缺少 --mn-table-min");
+  assert.doesNotMatch(css.get("modals.css"), /min-width/, "弹窗不得单独覆盖表格宽度");
+  assert.match(css.get("components.css"), /table-layout: fixed/, "表格应使用固定列宽布局");
+});
+
+test("学习分析只保留成效、诊断与行动，复盘错题库只放错题队列", () => {
+  const analysisStart = view.indexOf("private overviewCard");
+  const analysisEnd = view.indexOf("private async vaultContent");
+  assert.ok(analysisStart > 0 && analysisEnd > analysisStart, "找不到学习分析模板");
+  const analysis = view.slice(analysisStart, analysisEnd);
+  assert.match(analysis, /mn-bars-svg/, "学习分析缺少按天趋势");
+  assert.match(analysis, /mn-analysis-tag-card/, "学习分析缺少知识点诊断");
+  assert.match(analysis, /collapsibleCard\(\{\s*id: "analysis-overview",\s*title: "作答统计",[\s\S]*?actions: headActions/, "作答统计应使用统一可折叠卡片标头");
+  assert.match(analysis, /const headActions = `[\s\S]*?mn-analysis-head-actions[\s\S]*?mn-seg[\s\S]*?data-analysis-range="\$\{days\}"/, "时间筛选器应放在作答统计标头右侧");
+  assert.match(analysis, /mn-chart-head[\s\S]*?mn-area-legend[\s\S]*?mn-bars-svg/, "图表图例应放在图表左上方");
+  assert.match(analysis, /aria-pressed="\$\{this\.analysisRange === days\}"/, "分段胶囊需要暴露选中状态");
+  assert.match(analysis, /作答总数[\s\S]*正确率[\s\S]*学习活跃[\s\S]*待优先处理/, "作答统计应为 4 列 KPI 卡片");
+  assert.match(analysis, /data-analysis-jump="priority"/, "待优先处理 KPI 应可点击跳到下方卡片");
+  assert.match(analysis, /mn-bar-grid[\s\S]*mn-bar-mean[\s\S]*均值/, "趋势图应补齐网格刻度与均值参照线");
+  assert.match(analysis, /mn-chart-empty[\s\S]*还没有作答记录[\s\S]*data-analysis-start-review/, "无数据时应显示引导浮层与开始复习入口");
+  assert.match(analysis, /去导入第一份卷子[\s\S]*?data-analysis-import/, "题库为空时应引导导入第一份卷子");
+
+  assert.doesNotMatch(css.get("analysis.css"), /\.mn-analysis-toolbar/, "时间筛选器不再作为页面级顶部工具栏");
+  assert.match(analysis, /mn-analysis-action-card/, "学习分析缺少复习行动");
+  assert.doesNotMatch(analysis, /mn-pulse|mn-day-detail|mn-lane|buildLane|laneInsights/, "学习分析仍残留重复热力图或逐题泳道逻辑");
+
+  // 分析页整体不得再出现「第 N 次」式表格；复盘错题库也不得回潮概览与轮次。
+  const analysisBody = view.slice(analysisEnd - 5000, view.indexOf("private async vaultContent"));
+  assert.doesNotMatch(analysisBody, /dataTable\(/, "学习分析不应再放表格");
+  assert.match(view, /mn-analysis-tag-card/, "学习分析缺少薄弱知识点诊断");
+  assert.match(view, /mn-analysis-action-card/, "学习分析缺少下一步复习动作");
+  assert.doesNotMatch(analysis, /forgettingCurve|mn-curve-card|mn-analysis-policy|mn-complete-round/, "低价值理论图表、策略编辑和轮次操作不应留在学习分析");
+  const tabsBlock = view.slice(view.indexOf("const TABS"), view.indexOf("export class MistakeNotebookView"));
+  assert.doesNotMatch(tabsBlock, /id: "import"|id: "bank"|id: "review"/, "主导航应为「今日复习 / 卷子」两页签，导入、错题队列与分析不得再占页签");
+  assert.match(view, /actionButton\(\{ label: "导入卷子", variant: "primary", icon: "plus", className: "mn-nav-import", attrs: 'data-tab="import"' \}\)/, "导入卷子主按钮应放在主导航右侧");
+  assert.match(view, /iconButton\(\{ icon: "chart-line", label: "学习分析", attrs: 'data-tab="review"' \}\)/, "学习分析应以图标入口放在主导航右侧");
+  assert.doesNotMatch(view, /private renderBank\(/, "错题队列已合并进今日复习，不再保留独立页面");
+  const homeStart = view.indexOf("private renderHome");
+  const home = view.slice(homeStart, view.indexOf("private setImportStep"));
+  assert.doesNotMatch(home, /本轮概览|最近轮次|轮次完成记录/, "今日复习回潮了轮次/概览，应放到学习分析");
+  assert.doesNotMatch(home, /mn-policy-fields/, "复习策略属于学习分析，不应留在今日复习");
+  assert.match(home, /mn-stat-grid/, "今日复习应合并原错题队列的 4 张状态筛选卡");
+  assert.match(home, /collapsibleCard\(\{\s*id: "home-bank",\s*title: "待复习列表"/, "今日复习待复习列表应使用统一可折叠卡片标头");
+
+  // 脉冲与行动卡片的样式必须在样式目录里落地，不允许只写结构。
+  assert.match(allCss, /\.mn-analysis-action-card/, "下一步复习卡片缺少样式");
+  assert.match(view, /taskRow\(\{\s*tag: "button"[\s\S]*?className: "mn-analysis-action-row"/, "优先处理应复用共享 taskRow 组件");
+  assert.match(readFileSync(join(sourceRoot, "ui/components.ts"), "utf8"), /export function taskRow\(/, "缺少共享待办任务行组件 taskRow");
+  // 学习分析只放重点（顽固错题 + 巩固到期），全量入口归今日复习，不再重复当前待复习列与开始复习按钮。
+  assert.match(analysis, /data-analysis-leech/, "学习分析缺少顽固错题入口");
+  assert.doesNotMatch(analysis, /mn-analysis-start-review|当前待复习/, "学习分析又重复了今日复习的全量列或开始复习按钮");
+  assert.doesNotMatch(analysis, /错题队列|mn-analysis-go-bank/, "优先处理卡片不再显示「错题队列」入口");
+  assert.doesNotMatch(analysis, /实时待办，不受时间范围影响/, "优先处理标头不再保留副标题文案");
+  assert.match(analysis, /data-priority-tab="\$\{bucket\.id\}"[\s\S]*?mn-header-tab-count/, "优先处理应使用带计数的轻量页签");
+  assert.match(view, /variant: "tabs"[\s\S]*?headerExtra: `<div class="mn-header-tabs"/, "优先处理页签应并进共享卡片标头");
+  assert.match(analysis, /role="tabpanel"[\s\S]*?data-priority-panel/, "优先处理应按页签切换题干列表");
+  assert.match(allCss, /\.mn-root button\.mn-header-tab\.is-active::after \{[^}]*background: var\(--mn-tab-underline\)/, "标头页签需要 J Dashboard 同款中性选中底线");
+
+  // 错题队列：筛选与开始复习放进统一卡片标头 actions，正文只包住行本身。
+  assert.match(home, /id: "home-bank"[\s\S]*?actions: `\$\{this\.dropdownHtml[\s\S]*?data-home-primary/, "待复习列表筛选和开始复习应放进统一卡片标头");
+  assert.match(home, /mn-bank-toolbar|mn-card-head-actions|actions:/, "待复习列表缺少标头工具栏");
+  assert.match(allCss, /\.mn-stat-grid \{[^}]*grid-template-columns: repeat\(4, minmax\(0, 1fr\)\)/, "4 张状态卡需要等宽四等分");
+});
+
+test("巩固间隔按艾宾浩斯阶梯逐次拉长", () => {
+  const scheduler = readFileSync(join(sourceRoot, "domain/scheduler.ts"), "utf8");
+  assert.match(scheduler, /export function consolidationIntervalDays/, "缺少间隔扩张函数");
+  assert.match(scheduler, /2 \*\* step/, "间隔没有按次数翻倍");
+  assert.match(scheduler, /Math\.min\([^)]*60\)/, "间隔缺少上限保护");
+  assert.equal((scheduler.match(/consolidationIntervalDays\(config, card\.schedule\.streak\)/g) || []).length, 2, "两处巩固排期都应走扩张间隔");
+});
+
+test("学习分析骨架对齐成效、诊断与行动", () => {
+  // 从分析页渲染开始到结束，覆盖成效、诊断和行动的全部模板。
+  const analysisStart = view.indexOf("private overviewCard");
+  const analysis = view.slice(analysisStart, view.indexOf("private vaultContent"));
+  for (const marker of ["data-analysis-range", "mn-kpi-grid", "mn-kpi-value", "mn-bars-svg", "mn-analysis-tag-card", "mn-analysis-action-card"]) {
+    assert.match(analysis, new RegExp(marker), `学习分析缺少 ${marker}`);
+  }
+  assert.match(analysis, /\[7, 30, 90\]/, "区间控件必须固定为 7/30/90 三档");
+  assert.doesNotMatch(analysis, /dataTable\(/, "学习分析不得用表格承载图表");
+
+  assert.doesNotMatch(analysis, /mn-lane|buildLane|laneInsights/, "学习分析又加回逐题泳道");
+
+  // 概览统计口径在 domain 里算，模板只负责画。
+  const domainAnalysis = readFileSync(join(sourceRoot, "domain/analysis.ts"), "utf8");
+  for (const fn of ["export function rangeStats", "export function dailySeries", "export function previousSeries"]) {
+    assert.match(domainAnalysis, new RegExp(fn), `domain/analysis.ts 缺少 ${fn}`);
+  }
+
+  // 堆叠柱的样式必须落地。
+  assert.match(allCss, /\.mn-bar-correct \{[^}]*fill: var\(--mn-accent\)/, "堆叠柱缺少答对段");
+  assert.match(allCss, /\.mn-bar-wrong \{[^}]*fill: var\(--mn-danger\)/, "堆叠柱缺少答错段");
+  assert.doesNotMatch(analysis, /mn-pulse|mn-day-detail|mn-curve|forgettingCurve|mn-policy-fields|mn-round-list/, "学习分析不应回到热力图、当天明细、理论曲线、策略编辑或轮次日志");
+  assert.doesNotMatch(analysis, /统计至/, "量值实时现算且跨天自动重算，分析页不应再显示统计截止日期文案");
+});
+
+test("数据实时刷新：监听数据目录文件变化并处理跨天", () => {
+  assert.match(view, /this\.app\.vault\.on\("modify"/, "缺少数据目录文件变动监听");
+  assert.match(view, /this\.app\.vault\.on\("rename"/, "缺少数据目录文件重命名监听");
+  assert.match(view, /pollDataChanges/, "缺少点目录文件的 stat 轮询兜底");
+  assert.match(view, /scheduleDayRollover/, "缺少跨天自动重算");
+  assert.match(view, /lastRenderedDay !== todayString\(\)/, "后台扫描未检测跨天");
+});
+
+test("数字与入口文案自解释：不许出现裸分数，同一动作只用一个词", () => {
+  // 曾经在错题队列里写 `2/2`、标题右侧写 `3 / 6`，用户看不懂分子分母，问「这是啥」。
+  assert.doesNotMatch(view + modals, /还需答对/, "无用文案「还需答对 N 次」不得回潮");
+  assert.doesNotMatch(view, /remaining_appearances}\$\{[^}]*\}/, "队列行内不得再出现裸分数或剩余次数");
+  assert.doesNotMatch(view, /筛出 \$\{rows\.length\} 题/, "待复习列表标头不再重复展示筛选计数");
+  // 状态卡本身就是筛选控件，点卡片切换筛选，不再在下拉选项里重复计数。
+  assert.match(view, /data-bank-card="active"/, "待作答状态卡应是可点筛选控件");
+  assert.match(view, /data-bank-card="leech"/, "顽固错题状态卡应是可点筛选控件");
+  assert.doesNotMatch(view, /待作答 \$\{active\}/, "状态下拉选项里又重复计数");
+  assert.doesNotMatch(view, /累计答错 \$\{card\.schedule\.lapses\} 次/, "题目状态行又堆解释性次数");
+
+  // 作答记录、查看原卷、原卷、错题本笔记统一为图标按钮，靠 aria-label/title 提供一致名称。
+  const historyButtons = view.match(/iconButton\(\{ icon: "history", label: "作答记录"/g) || [];
+  assert.ok(historyButtons.length >= 4, "作答记录图标入口少于 4 处，模板可能被改坏");
+  assert.doesNotMatch(view, />作答记录<|>查看原卷<|>错题本笔记<|>原卷</, "文档与记录按钮仍残留文字，应只保留图标");
+  assert.doesNotMatch(view, /<select\b/, "原生 select 必须替换为统一封装的 mn-dropdown");
+  assert.match(view, /class="mn-dropdown mn-paper-dropdown"|className: "mn-paper-dropdown"/, "卷子选择器应使用自定义下拉列表");
+  assert.match(view, /className: "mn-tag-dropdown"/, "标签筛选应使用自定义下拉列表");
+});
+
+test("今日复习合并错题队列，只保留主入口和文件契约", () => {
+  const homeStart = view.indexOf("private renderHome");
+  const homeEnd = view.indexOf("private setImportStep");
+  assert.ok(homeStart > 0 && homeEnd > homeStart, "找不到今日复习模板");
+  const home = view.slice(homeStart, homeEnd);
+  assert.doesNotMatch(home, /mn-home-hero|mn-home-kicker|今天先完成待复习题/, "首页大卡片应删除，只保留开始复习按钮");
+  assert.match(home, /mn-stat-grid/, "首页缺少 4 张状态筛选卡");
+  assert.match(home, /id: "home-bank"[\s\S]*?mn-tag-dropdown/, "首页缺少待复习列表标头筛选");
+  assert.match(home, /data-home-primary/, "首页缺少唯一主入口");
+  assert.match(home, /id: "home-bank"[\s\S]*?actions: `[\s\S]*?data-home-primary/, "开始复习按钮应位于列表标头右侧");
+  assert.equal((home.match(/actionButton\(\{[^}]*variant: "primary"/g) || []).length, 1, "今日复习每屏只允许一个实心主按钮");
+  assert.doesNotMatch(home, /mn-home-stats|mn-home-grid|mn-home-papers|mn-home-next|最近卷子|data-home-paper|data-home-next|mn-home-queue/, "首页仍堆叠旧队列块或重复统计");
+  assert.match(allCss, /\.mn-task-row \{[^}]*flex-wrap: wrap[^}]*padding: 5px 8px/, "待办任务行应统一走 J Dashboard 紧凑行距");
+  assert.match(view, /taskRow\(\{\s*className: "mn-bank-row"/, "待复习列表应复用共享 taskRow 组件");
+  assert.match(allCss, /\.mn-root \.mn-task-index,[\s\S]*?\.mn-modal \.mn-task-index \{[^}]*min-width: 20px[^}]*white-space: nowrap/, "待办任务行左侧应只显示题号数字");
+  assert.match(allCss, /\.mn-task-src \{[^}]*order: 3[^}]*margin-left: 24px/, "待办任务行来源需要缩进到正文下方");
+  assert.match(allCss, /\.mn-task-due \{[^}]*border-radius: var\(--mn-radius-pill\)/, "待办任务胶囊需要药丸圆角");
+  assert.match(allCss, /\.mn-root button\.mn-button\.mn-nav-import \{[^}]*height: var\(--mn-control-height-sm\)/, "主导航导入主按钮需要与工具图标同高");
+  assert.match(allCss, /\.mn-root button\.mn-button\.mn-nav-import\.is-active \{[^}]*background: var\(--mn-surface-alt\)/, "导入页激活时导入按钮应降为次级态");
+  assert.match(view, /mn-nav-import"\)\) \{[\s\S]*?mn-primary[\s\S]*?mn-subtle/, "导入页激活时需要切换导入按钮的主次态");
+
+  const importStart = view.indexOf("private renderImport");
+  const importEnd = view.indexOf("private notebookCardHtml");
+  const importView = view.slice(importStart, importEnd);
+  assert.doesNotMatch(importView, /mn-import-contract|文件路径与模板|data-import-path=/, "导入页不应再显示文件路径与模板区块");
+  assert.match(importView, /mn-import-current/, "导入页缺少读取选中的文件入口");
+  assert.match(importView, /mn-import-editor-bar/, "导入页缺少文本框头部工具栏");
+  assert.match(importView, /data-import-format="text"[\s\S]*?data-import-format="json"/, "导入页缺少纯文本 / JSON 格式切换");
+  assert.match(importView, /actionButton\(\{ label: "填入示例"[^}]*id="mn-sample-fill"/, "导入页缺少按格式填入示例按钮");
+  assert.match(importView, /actionButton\(\{ label: "清空内容"[^}]*id="mn-import-clear"/, "导入页清空按钮需要带文字");
+  assert.doesNotMatch(importView, /mn-sample-pipe|mn-sample-json|文本示例|JSON 示例/, "示例按钮应合并为按格式填入示例");
+  assert.match(importView, /collapsibleCard\(\{\s*id: "import-card",\s*title: "导入卷子",[\s\S]*?body: `<div class="mn-import-stepper"[\s\S]*?\$\{importControls\}[\s\S]*?mn-import-step-content/, "导入步骤条应位于统一卡片标头之下最顶部");
+  assert.match(importView, /const importControls = this\.importStep === 1 \? `[\s\S]*?mn-card-toolbar[\s\S]*?mn-import-markdown-source[\s\S]*?` : ""/, "第 2 步起需要隐藏导入控件");
+  assert.doesNotMatch(importView, /mn-import-md-path|mn-import-path|读取路径|填写 Vault 内的 Markdown 路径/, "导入页不应再显示 Markdown 路径输入");
+  assert.doesNotMatch(view, /mn-cover-dots|mn-cover-dot|data-cover-id/, "复习封面不应再渲染预设小圆点");
+  assert.match(readFileSync(join(sourceRoot, "adapters/store.ts"), "utf8"), /reconcileMissingPapers/, "载入时应按原卷文件存在性同步清理题库索引");
+  assert.match(view, /isTrackedPaperFile|allowTrackedPaper/, "原卷文件删除或移走时应触发重新核对");
+  assert.match(view, /needsPaper && this\.state\.papers\.length \? this\.dropdownHtml/, "数据文件页没有卷子时不应渲染空白卷子下拉框");
+  assert.match(view.slice(view.indexOf("private async renderVaultContent"), view.indexOf("function trendLabel")), /this\.hydrateIcons\(\);/, "数据文件页异步渲染后需要补水合图标");
+  assert.match(readFileSync(join(sourceRoot, "domain/parser.ts"), "utf8"), /format: "MARKDOWN"/, "解析器缺少 Markdown 输入格式");
+  assert.match(readFileSync(join(sourceRoot, "adapters/store.ts"), "utf8"), /const rawSourcePath = sourcePath\.trim\(\);\s*const normalizedSourcePath = rawSourcePath \? normalizePath\(rawSourcePath\) : ""/, "空导入来源不应被 normalizePath 成根路径");
+});
+
+
+test("题目详情复用共享弹窗并补齐选项与标签信息", () => {
+  const modalTs = readFileSync(join(sourceRoot, "ui/modals.ts"), "utf8");
+  const modalCss = css.get("modals.css");
+  assert.match(modalTs, /function renderOptions\(question: Question\)/, "题目详情缺少选项渲染");
+  assert.match(modalTs, /mn-detail-options/, "单选题未展示选项内容");
+  assert.match(modalTs, /renderDetailTags\(question\.tags\)/, "题目详情标签未拆为独立胶囊");
+  assert.match(modalTs, /<h2 class="mn-app-modal-title">详情<\/h2>/, "题目详情标头只保留「详情」");
+  assert.doesNotMatch(modalTs, /mn-detail-kicker|mn-detail-heading/, "详情标头不应重复标题、题号和状态");
+  assert.match(modalCss, /\.mn-detail-tag-cause \([^)]*\)?[\s\S]*?|mn-detail-tag-cause/, "错因标签缺少独立底色");
+  assert.doesNotMatch(modalTs, /<details class="mn-detail-answer"/, "答案与解析不再用嵌套 details 卡片");
+  assert.match(modalCss, /\.mn-modal button\.mn-detail-paper \{[^}]*height: auto/, "关联卷子行必须自适应高度，禁止固定死高度");
+});
+
+test("字体与间距遵循统一尺度", () => {
+  for (const [file, body] of css) {
+    assert.doesNotMatch(body, /font-size\s*:\s+(?!var\()/, `${file} 出现未走令牌的字号`);
+  }
+  const weights = new Set([...allCss.matchAll(/font-weight:\s*(\d+)/g)].map((match) => match[1]));
+  for (const weight of weights) {
+    assert.ok(["400", "500", "600"].includes(weight), `字体字重出现规范外的 ${weight}`);
+  }
+  for (const [, selector, declarations] of allCss.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const props = declarations.match(/(?:^|;)\s*(?:padding(?:-(?:top|right|bottom|left))?|margin(?:-(?:top|right|bottom|left))?|gap|row-gap|column-gap)\s*:\s*([^;]+)/g) || [];
+    for (const decl of props) {
+      for (const token of decl.match(/\d+px/g) || []) {
+        const px = Number(token.replace("px", ""));
+        if (px % 2 === 1) {
+          assert.ok(px === 1 || (px === 5 && selector.includes("mn-task-row")), `间距偏离 2px 节奏：${selector.trim()} -> ${decl.trim()}`);
+        }
+      }
+    }
+  }
+});
+
+test("全局模块卡片统一为 J Dashboard 标头加可点击收起", () => {
+  for (const id of ["home-bank", "import-card", "import-papers", "analysis-overview", "analysis-tags", "analysis-priority", "notebook-cleared", "vault-card"]) {
+    assert.match(view, new RegExp(`collapsibleCard\\(\\{[\\s\\S]*?id: "${id}"`), `页面卡片 ${id} 未走统一可折叠卡片`);
+  }
+  assert.match(view, /bindCollapsibleCards\(this\.bodyEl/, "主视图缺少统一卡片折叠事件绑定");
+  const modalTs = readFileSync(join(sourceRoot, "ui/modals.ts"), "utf8");
+  assert.match(modalTs, /class AppModal extends Modal/, "弹窗缺少共享 AppModal 外壳");
+  assert.match(modalTs, /class QuestionDetailModal extends AppModal/, "题目详情未复用共享弹窗壳");
+  assert.match(modalTs, /mn-app-modal-head[\s\S]*?mn-app-modal-body[\s\S]*?mn-app-modal-foot/, "AppModal 缺少固定顶栏 / 滚动正文 / 可选底栏三段插槽");
+  assert.doesNotMatch(modalTs, /collapsibleCard\(|bindCollapsibleCards\(/, "弹窗内不应再嵌套可折叠卡片");
+  assert.match(css.get("components.css"), /\.mn-card-head \{[^}]*cursor: pointer/, "卡片标头需要可点击指针");
+  assert.match(css.get("components.css"), /\.mn-card-head-title \{[^}]*font-size: var\(--mn-font-card-title\)[^}]*font-weight: 600/, "卡片标头字号字重应对齐 J Dashboard");
+  assert.match(css.get("tokens.css"), /--mn-font-card-title:\s*14px/, "卡片标头应使用对齐 J Dashboard 的 14px 令牌");
+  assert.match(css.get("components.css"), /\.mn-card-head \{[^}]*display: flex[^}]*align-items: center[^}]*gap: 8px[^}]*min-height: 46px[^}]*padding: 0 14px/, "卡片标头需完整对齐 J Dashboard 的统一行高与布局");
+  assert.doesNotMatch(css.get("components.css"), /\.mn-card-head-icon/, "模块卡片标头不再渲染前置小图标");
+  assert.doesNotMatch(readFileSync(join(sourceRoot, "ui/components.ts"), "utf8"), /mn-card-head-icon/, "模块卡片标头不得回流前置小图标");
+  assert.match(css.get("components.css"), /\.mn-card-head-actions \{[^}]*gap: 2px/, "标头操作区需对齐 J Dashboard 的 2px 间距");
+  assert.match(css.get("components.css"), /\.mn-card-body \{[^}]*--mn-body-pad-y: 12px[^}]*padding: var\(--mn-body-pad-y\) 14px[^}]*overflow: hidden/, "卡片正文需对齐 J Dashboard 的 12px/14px 内边距");
+  const cardHelperTs = readFileSync(join(sourceRoot, "ui/components.ts"), "utf8");
+  assert.match(cardHelperTs, /role="heading" aria-level="2"[\s\S]*?mn-card-head-title/, "卡片标头需具备 heading 语义与标题");
+  assert.doesNotMatch(cardHelperTs, /data-icon="\$\{escapeHtml\(icon\)\}"/, "卡片标头不再输出前置图标");
+  assert.doesNotMatch(cardHelperTs, /data-card-toggle|mn-card-collapse/, "卡片标头不再渲染独立的折叠箭头按钮，点击标头即可收起");
+  const cardHelper = readFileSync(join(sourceRoot, "ui/components.ts"), "utf8");
+  assert.match(cardHelper, /CARD_EASE = "cubic-bezier\(0\.42, 0, 0\.58, 1\)"/, "卡片折叠缓动需要对齐 J Dashboard");
+  assert.match(cardHelper, /body\.animate\([\s\S]*?fill: "forwards"/, "卡片收起/展开需使用 J Dashboard 同款 WAAPI 高度透明度动画");
+  assert.doesNotMatch(css.get("components.css"), /\.mn-card-collapse/, "折叠箭头按钮的样式应一并删除");
+});

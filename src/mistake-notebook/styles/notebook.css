@@ -1,0 +1,631 @@
+/* 随卷答题：无卡页头 + 单列流式题目卡，题干是视觉主角。 */
+.mn-notebook-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  min-width: 0;
+}
+
+.mn-notebook-title-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  min-width: 0;
+}
+
+.mn-root button.mn-back-button {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  width: var(--mn-control-height-sm);
+  height: var(--mn-control-height-sm);
+  padding: 0;
+  border: var(--mn-line);
+  border-radius: var(--mn-control-radius);
+  font-size: var(--mn-font-sm);
+  line-height: 1;
+  color: var(--mn-muted);
+  background: var(--mn-surface);
+  box-shadow: var(--mn-shadow);
+  cursor: pointer;
+  transition: color var(--mn-duration-fast) var(--mn-ease), border-color var(--mn-duration-fast) var(--mn-ease), background var(--mn-duration-fast) var(--mn-ease);
+}
+
+.mn-root button.mn-back-button:hover {
+  border-color: var(--mn-border-strong);
+  color: var(--mn-text);
+  background: var(--mn-hover);
+}
+
+.mn-root button.mn-back-button:focus-visible {
+  outline: var(--mn-focus-ring);
+  outline-offset: var(--mn-focus-ring-offset);
+}
+
+.mn-paper-dropdown {
+  flex: 0 1 auto;
+}
+
+.mn-root button.mn-paper-trigger {
+  height: var(--mn-control-height-sm);
+  min-height: var(--mn-control-height-sm);
+  padding: 0 8px 0 6px;
+  border: 0;
+  background: transparent;
+  font-size: var(--mn-font-sm);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.mn-root button.mn-paper-trigger:hover {
+  background: var(--mn-hover);
+}
+
+.mn-paper-dropdown .mn-dropdown-chevron {
+  margin-left: 2px;
+}
+
+.mn-page-meta {
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.mn-notebook-actions {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 2px;
+}
+
+.mn-notebook-list {
+  display: grid;
+  gap: 16px;
+}
+
+.mn-question-card {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  padding: 20px;
+  border: var(--mn-line);
+  border-radius: var(--mn-radius);
+  background: var(--mn-surface);
+  box-shadow: var(--mn-card-shadow);
+}
+
+.mn-question-card.mn-pulse {
+  background: var(--mn-accent-soft);
+}
+
+/* 卡头：题号、题型与进度一句说完，右侧是原卷与作答记录。 */
+.mn-question-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.mn-question-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mn-qid {
+  color: var(--mn-text);
+  background: transparent;
+  font-size: var(--mn-font-sm);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.mn-question-type {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--mn-radius-sm);
+  color: var(--mn-muted);
+  background: var(--mn-surface-alt);
+  font-size: var(--mn-font-xs);
+  font-weight: 400;
+  line-height: 1.6;
+}
+
+.mn-question-body {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.mn-stem-text {
+  margin: 0;
+  color: var(--mn-text);
+  font-size: var(--mn-font-md);
+  font-weight: 500;
+  line-height: 1.6;
+}
+
+.mn-tag-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mn-answer-field {
+  min-width: 0;
+}
+
+.mn-options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.mn-option {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  box-sizing: border-box;
+  padding: 10px 14px;
+  border: var(--mn-line-transparent);
+  border-radius: var(--mn-radius-sm);
+  color: var(--mn-text);
+  background: var(--mn-surface-alt);
+  cursor: pointer;
+  font-size: var(--mn-font-sm);
+  line-height: 1.5;
+  transition: border-color var(--mn-duration-fast) var(--mn-ease), background var(--mn-duration-fast) var(--mn-ease);
+}
+
+.mn-option:hover {
+  border-color: var(--mn-border-strong);
+  background: var(--mn-hover);
+}
+
+.mn-option.is-selected {
+  border-color: var(--mn-accent);
+  background: var(--mn-accent-soft);
+}
+
+.mn-option input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+  /* 隐藏的单选框也要走字阶令牌，避免宿主默认 13.3px 混进界面。 */
+  font-size: var(--mn-font-sm);
+}
+
+.mn-option:has(input:focus-visible) {
+  outline: var(--mn-focus-ring);
+  outline-offset: var(--mn-focus-ring-offset);
+}
+
+.mn-option-letter {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  border: var(--mn-line-transparent);
+  border-radius: 50%;
+  color: var(--mn-muted);
+  background: var(--mn-surface);
+  font-family: var(--mn-font-mono);
+  font-size: var(--mn-font-xs);
+  font-weight: 600;
+}
+
+.mn-option.is-selected .mn-option-letter {
+  color: var(--mn-on-accent);
+  background: var(--mn-accent);
+}
+
+.mn-option-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.mn-root .mn-text-answer {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: var(--mn-line);
+  border-radius: var(--mn-control-radius);
+  color: var(--mn-text);
+  background: var(--mn-surface);
+  font-size: var(--mn-font-sm);
+}
+
+/* 标答面板：默认收起，点「查看标答」以浅灰块展开，不用原生 details 小三角。 */
+.mn-answer-panel {
+  display: none;
+  gap: 8px;
+  padding: 14px 16px;
+  border-radius: var(--mn-radius-sm);
+  background: var(--mn-surface-alt);
+}
+
+.mn-question-card.is-answer-open .mn-answer-panel {
+  display: grid;
+}
+
+.mn-answer-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mn-answer-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--mn-radius-sm);
+  color: var(--mn-success);
+  background: var(--mn-surface);
+  font-size: var(--mn-font-xs);
+  font-weight: 500;
+  line-height: 1.6;
+}
+
+.mn-answer-value {
+  color: var(--mn-text);
+  font-family: var(--mn-font-mono);
+  font-size: var(--mn-font-sm);
+  font-weight: 500;
+}
+
+.mn-answer-panel p {
+  margin: 0;
+  color: var(--mn-muted);
+  font-size: var(--mn-font-sm);
+  line-height: 1.7;
+}
+
+.mn-judge-row {
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+}
+
+.mn-judge-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mn-root .mn-correct-button {
+  color: var(--mn-success);
+}
+
+.mn-root .mn-wrong-button {
+  color: var(--mn-danger);
+}
+
+.mn-root .mn-correct-button,
+.mn-root .mn-wrong-button {
+  min-height: var(--mn-control-height-sm);
+}
+
+/* 已消除 / 巩固中：复用统一可折叠卡片。 */
+.mn-cleared .mn-card-body {
+  display: grid;
+  gap: 4px;
+  padding: 8px 12px;
+}
+
+.mn-cleared .mn-card-head-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mn-cleared-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 8px;
+  border-radius: var(--mn-radius-sm);
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+}
+
+.mn-cleared-row:hover {
+  background: var(--mn-hover);
+}
+
+.mn-cleared-info {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.mn-cleared-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mn-cleared-name {
+  color: var(--mn-text);
+  font-size: var(--mn-font-sm);
+  font-weight: 500;
+}
+
+.mn-cleared-meta {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+/* 复习会话：封面头图承载进度与结束入口，题目卡居中 max-w-2xl。 */
+.mn-review-session {
+  display: grid;
+  gap: 16px;
+  width: 100%;
+  max-width: var(--mn-reading-width);
+  margin: 0 auto;
+}
+
+.mn-review-cover {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 24px;
+  box-sizing: border-box;
+  min-height: 184px;
+  padding: 16px 20px 24px;
+  overflow: hidden;
+  border-radius: var(--mn-radius);
+  background-color: var(--mn-accent);
+  background-position: center;
+  background-size: cover;
+  color: var(--mn-cover-text);
+  box-shadow: var(--mn-card-shadow);
+}
+
+.mn-review-cover::before {
+  position: absolute;
+  inset: 0;
+  background: var(--mn-cover-scrim);
+  content: "";
+  pointer-events: none;
+}
+
+.mn-review-cover > * {
+  position: relative;
+  z-index: 1;
+}
+
+.mn-cover-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.mn-cover-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--mn-cover-muted);
+  font-size: var(--mn-font-xs);
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.mn-cover-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--mn-radius-sm);
+  color: var(--mn-cover-text);
+  background: var(--mn-cover-chip);
+  font-size: var(--mn-font-xs);
+  font-weight: 400;
+  line-height: 1.6;
+}
+
+.mn-cover-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mn-root .mn-cover-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  box-sizing: border-box;
+  height: var(--mn-control-height-sm);
+  min-height: 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--mn-control-radius);
+  color: var(--mn-cover-text);
+  background: var(--mn-cover-chip);
+  box-shadow: var(--mn-shadow);
+  font-family: var(--mn-font);
+  font-size: var(--mn-font-xs);
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  transition: background var(--mn-duration-fast) var(--mn-ease);
+}
+
+.mn-root .mn-cover-btn:hover {
+  background: var(--mn-cover-chip-hover);
+}
+
+.mn-root .mn-cover-btn:focus-visible {
+  outline: var(--mn-focus-ring);
+  outline-offset: var(--mn-focus-ring-offset);
+}
+
+.mn-root .mn-cover-icon-btn {
+  width: var(--mn-control-height-sm);
+  padding: 0;
+}
+
+.mn-root .mn-cover-icon-btn svg {
+  width: 15px;
+  height: 15px;
+}
+
+.mn-root .mn-cover-upload input {
+  display: none;
+}
+
+.mn-cover-bottom {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.mn-cover-title {
+  margin: 0;
+  color: var(--mn-cover-text);
+  font-size: var(--mn-font-lg);
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.mn-cover-progress {
+  position: absolute;
+  right: 20px;
+  bottom: 10px;
+  left: 20px;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--mn-cover-track);
+}
+
+.mn-cover-progress i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--mn-cover-progress);
+  transition: width var(--mn-duration) var(--mn-ease);
+}
+
+.mn-review-session .mn-review-session-card {
+  gap: 16px;
+  padding: 24px;
+}
+
+.mn-session-feedback {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  border-radius: var(--mn-radius);
+  background: var(--mn-surface-alt);
+}
+
+.mn-session-feedback.is-wrong {
+  background: var(--mn-danger-soft);
+}
+
+.mn-session-feedback.is-correct {
+  background: var(--mn-success-soft);
+}
+
+.mn-feedback-compare {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.mn-feedback-block {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: var(--mn-radius-sm);
+  background: var(--mn-surface);
+}
+
+.mn-feedback-label {
+  display: block;
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+  font-weight: 400;
+  line-height: 1.4;
+}
+
+.mn-feedback-block strong {
+  color: var(--mn-text);
+  font-size: var(--mn-font-md);
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.mn-feedback-explanation {
+  display: grid;
+  gap: 4px;
+  padding: 2px 4px 4px;
+}
+
+.mn-feedback-explanation p {
+  margin: 0;
+  color: var(--mn-text);
+  font-size: var(--mn-font-sm);
+  line-height: 1.85;
+}
+
+.mn-session-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* 旧版工具栏仍可能被其它视图引用，保留最小边界。 */
+.mn-notebook-toolbar,
+.mn-policy-bar {
+  flex-wrap: wrap;
+}
+
+.mn-paper-switch {
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+}
+
+.mn-toolbar-label {
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+  white-space: nowrap;
+}
+
+.mn-paper-switch select,
+.mn-filter-bar select,
+.mn-vault-toolbar select {
+  max-width: 340px;
+  padding: 4px 8px;
+}

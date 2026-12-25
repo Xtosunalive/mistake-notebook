@@ -1,0 +1,68 @@
+[
+  {
+    "paper_id": "paper-w12",
+    "qid": "q12-01",
+    "order": 1,
+    "local_block_id": "q01-1201"
+  },
+  {
+    "paper_id": "paper-w12",
+    "qid": "q12-02",
+    "order": 2,
+    "local_block_id": "q02-1202"
+  },
+  {
+    "paper_id": "paper-w12",
+    "qid": "q12-03",
+    "order": 3,
+    "local_block_id": "q03-1203"
+  },
+  {
+    "paper_id": "paper-g13",
+    "qid": "q12-04",
+    "order": 1,
+    "local_block_id": "q01-1204"
+  },
+  {
+    "paper_id": "paper-g13",
+    "qid": "q12-01",
+    "order": 2,
+    "local_block_id": "q02-1201"
+  },
+  {
+    "paper_id": "paper_my0obpkn_q4icg3",
+    "qid": "q12-01",
+    "order": 1,
+    "local_block_id": "q01-q12-01"
+  },
+  {
+    "paper_id": "paper_my0obpkn_q4icg3",
+    "qid": "q-0c027e3604",
+    "order": 2,
+    "local_block_id": "q02-0c027e36"
+  },
+  {
+    "paper_id": "paper_my12q0w0_z2pot2",
+    "qid": "q12-01",
+    "order": 1,
+    "local_block_id": "q01-q12-01"
+  },
+  {
+    "paper_id": "paper_my12q0w0_z2pot2",
+    "qid": "q-435eaabcad",
+    "order": 2,
+    "local_block_id": "q02-435eaabc"
+  },
+  {
+    "paper_id": "paper_my12q0w0_z2pot2",
+    "qid": "q-bcb15f46c5",
+    "order": 3,
+    "local_block_id": "q03-bcb15f46"
+  },
+  {
+    "paper_id": "paper_my12q0w0_z2pot2",
+    "qid": "q-fcf317a4ed",
+    "order": 4,
+    "local_block_id": "q04-fcf317a4"
+  }
+]

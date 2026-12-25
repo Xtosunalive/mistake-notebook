@@ -1,0 +1,27 @@
+{
+  "2026-12-18": {
+    "attempts": 1,
+    "correct": 0,
+    "wrong": 1
+  },
+  "2026-12-20": {
+    "attempts": 1,
+    "correct": 1,
+    "wrong": 0
+  },
+  "2026-12-21": {
+    "attempts": 1,
+    "correct": 0,
+    "wrong": 1
+  },
+  "2026-12-22": {
+    "attempts": 2,
+    "correct": 1,
+    "wrong": 1
+  },
+  "2026-12-24": {
+    "attempts": 16,
+    "correct": 7,
+    "wrong": 9
+  }
+}

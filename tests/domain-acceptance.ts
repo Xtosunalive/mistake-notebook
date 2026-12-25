@@ -1,0 +1,426 @@
+import assert from "node:assert/strict";
+import { gradeAnswer } from "../src/mistake-notebook/domain/grading";
+import { parseBatchInput } from "../src/mistake-notebook/domain/parser";
+import { errorDistribution, reviewMetrics } from "../src/mistake-notebook/domain/review";
+import { dailySeries, previousSeries, rangeStats } from "../src/mistake-notebook/domain/analysis";
+import {
+  applyCorrect,
+  applyWrong,
+  consolidationIntervalDays,
+  consolidationLadder,
+  createWrongCard,
+  currentRoundStats,
+  liveStatus,
+  scanDueCards,
+} from "../src/mistake-notebook/domain/scheduler";
+import { generateNotebookMarkdown, generatePaperMarkdown, questionHeading } from "../src/mistake-notebook/adapters/markdown";
+import { DEFAULT_REVIEW_CONFIG } from "../src/mistake-notebook/settings";
+import type { Attempt, NotebookState, Question, RoundLog } from "../src/mistake-notebook/types";
+import { addDays, emptyState, reconcileMissingPapers, stemKey } from "../src/mistake-notebook/utils";
+
+let passed = 0;
+function test(name: string, run: () => void): void {
+  run();
+  passed += 1;
+  console.log(`PASS ${passed}: ${name}`);
+}
+
+const today = "2026-12-24";
+
+test("PIPE 解析与题型推断", () => {
+  const parsed = parseBatchInput(
+    [
+      "He ___ in Beijing since 2020. | A. lives; B. lived; C. has lived; D. is living | C | b. | since | 语法/时态,错因/混淆",
+      "She is looking forward ___ you. | | to | at | look forward to | 词汇/介词",
+      "必要的 (adj.) | | necessary | necesary | ne-ces-sa-ry | 词汇/拼写",
+    ].join("\n"),
+  );
+  assert.equal(parsed.format, "PIPE");
+  assert.equal(parsed.error, null);
+  assert.deepEqual(parsed.items.map((item) => item.type), ["single_choice", "fill_blank", "spelling"]);
+  assert.deepEqual(parsed.items[0].tags, ["语法/时态", "错因/混淆"]);
+});
+
+test("Markdown 原卷解析与模板结构", () => {
+  const parsed = parseBatchInput([
+    "> [!info] 题卷分离",
+    "",
+    "## Q1 现在完成时",
+    "",
+    "He ___ in Beijing since 2020.",
+    "",
+    "- A. lives",
+    "- B. lived",
+    "- C. has lived",
+    "",
+    "#英语/语法/现在完成时 #错因/时态混淆",
+    "",
+    "> [!answer]- 答案与解析",
+    "> **答案：** C",
+    "> **解析：** since 加过去时间点。",
+    "",
+    "## Q2 拼写 environment",
+    "",
+    "环境 (n.)",
+    "",
+    "#英语/词汇/拼写",
+    "",
+    "> **答案：** environment",
+  ].join("\n"));
+  assert.equal(parsed.format, "MARKDOWN");
+  assert.equal(parsed.items.length, 2);
+  assert.deepEqual(parsed.items[0].options, ["A. lives", "B. lived", "C. has lived"]);
+  assert.equal(parsed.items[0].answer, "C");
+  assert.deepEqual(parsed.items[0].tags, ["英语/语法/现在完成时", "错因/时态混淆"]);
+  assert.equal(parsed.items[1].type, "spelling");
+});
+
+test("JSON 解析、去重与错误提示", () => {
+  const parsed = parseBatchInput(
+    JSON.stringify([
+      { stem: "The bridge ___ in 1998.", options: ["A. built", "B. was built"], answer: "B", student_answer: "A", tags: ["语法/被动"] },
+      { stem: "The bridge ___ in 1998.", options: ["A. built", "B. was built"], answer: "B" },
+      { stem: "", answer: "x" },
+    ]),
+  );
+  assert.equal(parsed.format, "JSON");
+  assert.equal(parsed.items.length, 2);
+  assert.equal(stemKey(parsed.items[0].stem), stemKey(parsed.items[1].stem));
+  assert.ok(parsed.warnings.length >= 1);
+  const broken = parseBatchInput("[not json");
+  assert.ok(broken.error);
+});
+
+test("规范化判分：单选、多答案填空、拼写", () => {
+  const choice: Question = {
+    qid: "q1",
+    question_no: 1,
+    title: "t",
+    type: "single_choice",
+    stem: "stem",
+    stem_key: "k1",
+    options: ["A. one", "B. two"],
+    answer: "B",
+    explain: "",
+    tags: [],
+  };
+  for (const candidate of ["B", "b", "B.", "（B）", " b. "]) assert.equal(gradeAnswer(choice, candidate).ok, true);
+  assert.equal(gradeAnswer(choice, "A").ok, false);
+  const fill: Question = { ...choice, qid: "q2", type: "fill_blank", options: [], answer: "to|towards" };
+  assert.equal(gradeAnswer(fill, "towards").ok, true);
+  assert.equal(gradeAnswer(fill, " TO ").ok, true);
+  assert.equal(gradeAnswer(fill, "").skipped, true);
+  const spelling: Question = { ...choice, qid: "q3", type: "spelling", options: [], answer: "environment" };
+  assert.equal(gradeAnswer(spelling, "Environment").ok, true);
+});
+
+test("答错入库、答对消除、到期重现、最终掌握", () => {
+  const wrong = createWrongCard("q1", "B", DEFAULT_REVIEW_CONFIG, today, "2026-12-24T10:00:00.000Z");
+  assert.equal(wrong.card.in_notebook, true);
+  assert.equal(wrong.card.status, "due");
+  assert.equal(wrong.card.schedule.lapses, 1);
+  assert.equal(wrong.card.schedule.due_date, addDays(today, 2));
+  assert.equal(liveStatus(wrong.card, today), "due");
+
+  const cleared = applyCorrect(wrong.card, "C", DEFAULT_REVIEW_CONFIG, today, "2026-12-24T10:05:00.000Z");
+  assert.equal(wrong.card.in_notebook, false);
+  assert.equal(wrong.card.status, "scheduled");
+  assert.equal(wrong.card.schedule.phase, "right_consolidate");
+  assert.equal(wrong.card.schedule.remaining_appearances, 1);
+  assert.equal(wrong.card.schedule.due_date, addDays(today, 5));
+  assert.equal(cleared.dueAfter, addDays(today, 5));
+
+  assert.equal(scanDueCards([wrong.card], today).length, 0);
+  assert.equal(scanDueCards([wrong.card], addDays(today, 5)).length, 1);
+  assert.equal(wrong.card.status, "due");
+  assert.equal(wrong.card.in_notebook, true);
+
+  applyCorrect(wrong.card, "C", DEFAULT_REVIEW_CONFIG, addDays(today, 5), "2026-12-29T10:05:00.000Z");
+  assert.equal(wrong.card.status, "mastered");
+  assert.equal(wrong.card.schedule.remaining_appearances, 0);
+  assert.ok(wrong.card.mastered_at);
+});
+
+test("重做答错累加 lapses 并标记顽固", () => {
+  const c = createWrongCard("q1", "B", DEFAULT_REVIEW_CONFIG, today, "2026-12-24T10:00:00.000Z");
+  applyCorrect(c.card, "C", DEFAULT_REVIEW_CONFIG, today, "2026-12-24T10:01:00.000Z");
+  applyWrong(c.card, "A", DEFAULT_REVIEW_CONFIG, addDays(today, 5), "2026-12-29T10:00:00.000Z");
+  applyWrong(c.card, "A", DEFAULT_REVIEW_CONFIG, addDays(today, 6), "2026-12-30T10:00:00.000Z");
+  assert.equal(c.card.schedule.lapses, 3);
+  assert.equal(c.card.is_leech, true);
+  assert.equal(c.card.schedule.streak, 0);
+  assert.equal(c.card.schedule.phase, "wrong_review");
+  assert.equal(c.card.status, "due");
+});
+
+test("答对不巩固时直接掌握", () => {
+  const c = createWrongCard("q1", "B", { ...DEFAULT_REVIEW_CONFIG, right_repeat_count: 0 }, today);
+  applyCorrect(c.card, "C", { ...DEFAULT_REVIEW_CONFIG, right_repeat_count: 0 }, today);
+  assert.equal(c.card.status, "mastered");
+  assert.equal(c.card.in_notebook, false);
+});
+
+test("轮次统计与普通完成记录解耦", () => {
+  const state = emptyState();
+  const attempts: Attempt[] = [
+    {
+      attempt_id: "a1", qid: "q1", timestamp: "2026-12-24T10:00:00.000Z", scene: "notebook_review", judge_mode: "auto",
+      paper_id: "p", source_ref: "p#^q1", student_answer: "C", is_correct: true, action_taken: "", due_after: "2026-12-29",
+    },
+    {
+      attempt_id: "a2", qid: "q1", timestamp: "2026-12-24T10:01:00.000Z", scene: "notebook_review", judge_mode: "manual_mark",
+      paper_id: "p", source_ref: "p#^q1", student_answer: "[独立勾错]", is_correct: false, action_taken: "", due_after: "2026-12-26",
+    },
+  ];
+  const rounds: RoundLog[] = [{ round_id: "r1", timestamp: "2026-12-24T10:02:00.000Z", answered: 2, correct: 1, wrong: 1 }];
+  assert.deepEqual(currentRoundStats(attempts, []), { answered: 2, correct: 1, wrong: 1 });
+  assert.deepEqual(currentRoundStats(attempts, rounds), { answered: 0, correct: 0, wrong: 0 });
+  const card = state.cards[0];
+  assert.equal(card, undefined);
+});
+
+test("指标、错误分布与 Markdown 双向链接", () => {
+  const q: Question = {
+    qid: "q-1", question_no: 1, title: "现在完成时", type: "single_choice", stem: "He ___ since 2020.", stem_key: stemKey("He ___ since 2020."),
+    options: ["A. lives", "B. has lived"], answer: "B", explain: "现在完成时", tags: ["语法/时态"],
+  };
+  const paper = { id: "p1", title: "周测", path: "04-项目/英语/试卷/周测.md", nb_path: "04-项目/英语/试卷/周测-错题本.md", created_at: "2026-12-20" };
+  const c = createWrongCard(q.qid, "A", DEFAULT_REVIEW_CONFIG, today, "2026-12-24T10:00:00.000Z");
+  const state: NotebookState = {
+    ...emptyState(),
+    papers: [paper],
+    questions: [q],
+    paper_links: [{ paper_id: paper.id, qid: q.qid, order: 1, local_block_id: "q01-0001" }],
+    cards: [c.card],
+    attempts: [
+      {
+        attempt_id: "a", qid: q.qid, timestamp: "2026-12-24T10:00:00.000Z", scene: "first_attempt", judge_mode: "auto",
+        paper_id: paper.id, source_ref: "ref", student_answer: "A", is_correct: false, action_taken: "novel", due_after: addDays(today, 2),
+      },
+    ],
+    daily_log: { [today]: { attempts: 1, correct: 0, wrong: 1 } },
+  };
+  assert.equal(reviewMetrics(state).accuracy, 0);
+  assert.equal(errorDistribution(state)[0].tag, "语法/时态");
+  const paperMd = generatePaperMarkdown(state, paper);
+  const notebookMd = generateNotebookMarkdown(state, paper);
+  assert.equal(questionHeading(1, q), "Q1 现在完成时");
+  assert.ok(paperMd.includes("## Q1 现在完成时"));
+  assert.ok(paperMd.includes("[[04-项目/英语/试卷/周测-错题本#^nb-q01-0001|查看 Q1]]"));
+  assert.ok(paperMd.includes("> [!answer]- 答案与解析"));
+  assert.ok(paperMd.includes("#语法/时态"));
+  assert.ok(notebookMd.includes("- [ ] [[04-项目/英语/试卷/周测#^q01-0001|Q1 现在完成时]]"));
+  assert.ok(notebookMd.includes("^nb-q01-0001"));
+  assert.ok(notebookMd.includes("上次作答：A"));
+  assert.ok(notebookMd.includes("待重做"));
+  assert.ok(notebookMd.includes("> [!answer]-"));
+  assert.ok(!notebookMd.includes("🔁"));
+  assert.ok(paperMd.includes("j-dashboard-question"));
+  assert.ok(notebookMd.includes("j-dashboard-review"));
+  const structuredPaperTemplate = [
+    "---",
+    "paper_id: {{paper_id}}",
+    "title: {{title}}",
+    "question_count: {{total_count}}",
+    "wrong_count: {{wrong_count}}",
+    "source_hash: {{source_hash}}",
+    "updated_at: {{updated_at}}",
+    "---",
+    "# {{title}}",
+    "{{questions}}",
+  ].join("\n");
+  const structuredNotebookTemplate = [
+    "---",
+    "paper_id: {{paper_id}}",
+    "active_count: {{active_count}}",
+    "cleared_count: {{cleared_count}}",
+    "mastered_count: {{mastered_count}}",
+    "leech_count: {{leech_count}}",
+    "---",
+    "## 待重做（{{active_count}}）",
+    "{{active_entries}}",
+    "## 已掌握（{{mastered_count}}）",
+    "{{mastered_entries}}",
+  ].join("\n");
+  const structuredPaper = { ...paper, markdown_contract: "structured" as const };
+  const manualPaper = { ...paper, markdown_contract: "heading" as const };
+  const structuredPaperMd = generatePaperMarkdown(state, structuredPaper, structuredPaperTemplate);
+  const structuredNotebookMd = generateNotebookMarkdown(state, structuredPaper, structuredNotebookTemplate);
+  const manualNotebookMd = generateNotebookMarkdown(state, manualPaper, structuredNotebookTemplate);
+  assert.ok(structuredPaperMd.includes("paper_id: p1"));
+  assert.ok(structuredPaperMd.includes("question_count: 1"));
+  assert.ok(structuredPaperMd.includes("j-dashboard-question"));
+  assert.ok(structuredPaperMd.includes("qid: q-1"));
+  assert.ok(structuredPaperMd.includes("^q01-0001"));
+  assert.equal(parseBatchInput(structuredPaperMd).items.length, 1);
+  assert.ok(structuredNotebookMd.includes("paper_id: p1"));
+  assert.ok(structuredNotebookMd.includes("active_count: 1"));
+  assert.ok(structuredNotebookMd.includes("j-dashboard-review"));
+  assert.ok(structuredNotebookMd.includes("^nb-q01-0001"));
+  assert.ok(structuredNotebookMd.includes("[[04-项目/英语/试卷/周测#^q01-0001|Q1 现在完成时]]"));
+  assert.ok(manualNotebookMd.includes("[[04-项目/英语/试卷/周测#Q1 现在完成时|Q1 现在完成时]]"));
+  assert.doesNotMatch(structuredPaperMd, /\{\{(?:paper_id|title|total_count|wrong_count|source_hash|updated_at|questions)\}\}/);
+  assert.doesNotMatch(structuredNotebookMd, /\{\{(?:paper_id|active_count|cleared_count|mastered_count|leech_count|active_entries|mastered_entries)\}\}/);
+  // 自定义模板：{{...}} 占位符被填充，未知占位符与 Templater 标签保持原样。
+  const customMd = generatePaperMarkdown(state, paper, "# {{title}}\n\n{{questions}}\n\n<% tp.file.title %> {{unknown}}");
+  assert.ok(customMd.includes("# 周测"));
+  assert.ok(customMd.includes("## Q1 现在完成时"));
+  assert.ok(customMd.includes("<% tp.file.title %> {{unknown}}"));
+  // 答对消除后，原卷的链接仍要能落到错题本的标题锚点上。
+  applyCorrect(c.card, "B", DEFAULT_REVIEW_CONFIG, today, "2026-12-24T10:05:00.000Z");
+  const clearedMd = generateNotebookMarkdown(state, paper);
+  assert.ok(clearedMd.includes("已消除 / 巩固中"));
+  assert.ok(clearedMd.includes("巩固中"));
+  assert.ok(clearedMd.includes("- [ ] [[04-项目/英语/试卷/周测#^q01-0001|Q1 现在完成时]]"));
+});
+
+test("答对巩固按艾宾浩斯阶梯拉长间隔，巩固次数用完转掌握", () => {
+  const config = { ...DEFAULT_REVIEW_CONFIG, right_repeat_count: 2 };
+  const c = createWrongCard("q1", "B", config, today, "2026-12-24T10:00:00.000Z");
+  applyCorrect(c.card, "C", config, today, "2026-12-24T10:05:00.000Z");
+  assert.equal(c.card.schedule.phase, "right_consolidate");
+  assert.equal(c.card.schedule.remaining_appearances, 2);
+  // 第一次巩固用基准间隔。
+  assert.equal(c.card.schedule.due_date, addDays(today, 5));
+
+  assert.equal(scanDueCards([c.card], addDays(today, 4)).length, 0);
+  assert.equal(scanDueCards([c.card], addDays(today, 5)).length, 1);
+  applyCorrect(c.card, "C", config, addDays(today, 5), "2026-12-29T10:05:00.000Z");
+  assert.equal(c.card.status, "scheduled");
+  assert.equal(c.card.schedule.remaining_appearances, 1);
+  // 第二次巩固间隔翻倍：5 天变成 10 天。
+  assert.equal(c.card.schedule.interval_days, 10);
+  assert.equal(c.card.schedule.due_date, addDays(today, 15));
+
+  assert.equal(scanDueCards([c.card], addDays(today, 14)).length, 0);
+  assert.equal(scanDueCards([c.card], addDays(today, 15)).length, 1);
+  applyCorrect(c.card, "C", config, addDays(today, 15), "2027-01-08T10:05:00.000Z");
+  assert.equal(c.card.status, "mastered");
+  assert.equal(c.card.schedule.remaining_appearances, 0);
+  assert.equal(c.card.in_notebook, false);
+});
+
+test("巩固间隔按次数翻倍并有上限", () => {
+  const config = { ...DEFAULT_REVIEW_CONFIG };
+  assert.deepEqual(consolidationLadder(config, 4), [5, 10, 20, 40]);
+  assert.equal(consolidationIntervalDays({ ...config, right_delay_days: 30 }, 4), 60);
+  assert.equal(consolidationIntervalDays({ ...config, right_delay_days: 0 }, 2), 0);
+});
+
+test("逾期未扫的卡片补扫回待做，归档卡片不再重现", () => {
+  const c = createWrongCard("q1", "A", DEFAULT_REVIEW_CONFIG, today, "2026-12-24T10:00:00.000Z");
+  applyCorrect(c.card, "B", DEFAULT_REVIEW_CONFIG, today, "2026-12-24T10:05:00.000Z");
+  assert.equal(liveStatus(c.card, today), "scheduled");
+  // 到期当天即使还没扫描，也应显示为待做，而不是等到下一次刷新才提醒。
+  assert.equal(liveStatus(c.card, addDays(today, 5)), "due");
+  assert.equal(scanDueCards([c.card], addDays(today, 4)).length, 0);
+  assert.equal(scanDueCards([c.card], addDays(today, 9)).length, 1);
+  assert.equal(c.card.in_notebook, true);
+  assert.equal(c.card.status, "due");
+
+  c.card.status = "archived";
+  assert.equal(liveStatus(c.card, addDays(today, 30)), "archived");
+  assert.equal(scanDueCards([c.card], addDays(today, 30)).length, 0);
+});
+
+test("首次答错按策略生成 x 天出现 x 次", () => {
+  const config = { ...DEFAULT_REVIEW_CONFIG, wrong_delay_days: 1, wrong_repeat_count: 3 };
+  const c = createWrongCard("q1", "A", config, today, "2026-12-24T10:00:00.000Z");
+  assert.equal(c.card.schedule.due_date, addDays(today, 1));
+  assert.equal(c.card.schedule.interval_days, 1);
+  assert.equal(c.card.schedule.remaining_appearances, 3);
+  assert.equal(c.card.schedule.total_planned_appearances, 3);
+  assert.equal(c.card.schedule.phase, "wrong_review");
+  assert.equal(c.card.schedule.lapses, 1);
+
+  const transition = applyWrong(c.card, "B", config, addDays(today, 1), "2026-12-25T10:00:00.000Z");
+  assert.equal(c.card.schedule.lapses, 2);
+  assert.equal(c.card.schedule.remaining_appearances, 3);
+  assert.equal(c.card.schedule.due_date, addDays(today, 2));
+  assert.equal(c.card.last_student_answer, "B");
+  assert.ok(transition.actionTaken.includes("1 天后进入 3 次重做周期"));
+});
+
+test("PIPE 容错：注释忽略、短行跳过、缺标答保留并提示", () => {
+  const parsed = parseBatchInput(
+    ["# 这是说明行", "只有两列 | A. x", "He ___ in Beijing. | A. lives; B. lived | |  | 缺标答仍保留 | 语法/时态"].join("\n"),
+  );
+  assert.equal(parsed.format, "PIPE");
+  assert.equal(parsed.error, null);
+  assert.equal(parsed.items.length, 1);
+  assert.equal(parsed.items[0].answer, "");
+  assert.equal(parsed.items[0].type, "single_choice");
+  assert.equal(parsed.warnings.length, 2);
+  const blank = parseBatchInput("   \n  ");
+  assert.deepEqual(blank, { items: [], format: "empty", error: null, warnings: [] });
+});
+
+function attemptOf(qid: string, timestamp: string, correct: boolean): Attempt {
+  return {
+    attempt_id: `${qid}-${timestamp}`,
+    qid,
+    timestamp,
+    scene: "first_attempt",
+    judge_mode: "manual_mark",
+    paper_id: "p1",
+    source_ref: "q1",
+    student_answer: correct ? "C" : "B",
+    is_correct: correct,
+    action_taken: "",
+    due_after: null,
+  };
+}
+
+test("学习分析按真实日期聚合：空白日也算，概览与明细同口径", () => {
+  const state = emptyState();
+  state.attempts = [
+    attemptOf("q1", "2026-12-22T09:00:00.000Z", false),
+    attemptOf("q1", "2026-12-23T09:00:00.000Z", true),
+    attemptOf("q2", "2026-12-24T09:00:00.000Z", false),
+  ];
+  const series = dailySeries(state, today, 7);
+  assert.equal(series.length, 7);
+  assert.equal(series[series.length - 1].date, today);
+  assert.equal(series.filter((point) => point.attempts === 0).length, 4, "没作答的日期必须保留为空白点");
+
+  const stats = rangeStats(series, previousSeries(state, today, 7));
+  assert.equal(stats.total, 3);
+  assert.equal(stats.correct, 1);
+  assert.equal(stats.wrong, 2);
+  assert.equal(stats.accuracy, 33);
+  assert.equal(stats.activeDays, 3);
+  assert.equal(stats.streak, 3);
+  assert.equal(stats.best?.date, "2026-12-22", "峰值日取当天作答量最大的一天，并列时取最早");
+  assert.equal(stats.prevTotal, 0, "上一等长区间没有记录时应明确为 0");
+  assert.equal(stats.totalDelta, 3, "区间对比只保留绝对题数差值");
+});
+
+test("原卷源文件缺失时同步清理卷子、关联与孤立题目卡片", () => {
+  const state = emptyState();
+  state.papers = [
+    { id: "p1", title: "卷一", path: "papers/a.md", nb_path: "papers/a-错题本.md", created_at: today },
+    { id: "p2", title: "卷二", path: "papers/b.md", nb_path: "papers/b-错题本.md", created_at: today },
+  ];
+  state.questions = [
+    { qid: "q1", question_no: 1, title: "only p1", type: "fill_blank", stem: "s1", stem_key: "k1", options: [], answer: "a", explain: "", tags: [] },
+    { qid: "q2", question_no: 2, title: "shared", type: "fill_blank", stem: "s2", stem_key: "k2", options: [], answer: "b", explain: "", tags: [] },
+  ];
+  state.paper_links = [
+    { paper_id: "p1", qid: "q1", order: 1, local_block_id: "b1" },
+    { paper_id: "p1", qid: "q2", order: 2, local_block_id: "b2" },
+    { paper_id: "p2", qid: "q2", order: 1, local_block_id: "b3" },
+  ];
+  state.cards = [
+    { qid: "q1", status: "due", in_notebook: true, is_leech: false, last_student_answer: "", schedule: { phase: "wrong_review", due_date: today, interval_days: 2, remaining_appearances: 1, total_planned_appearances: 2, streak: 0, lapses: 0, last_attempt_at: null, last_result: null }, cleared_at: null, mastered_at: null, archived_at: null },
+    { qid: "q2", status: "due", in_notebook: true, is_leech: false, last_student_answer: "", schedule: { phase: "wrong_review", due_date: today, interval_days: 2, remaining_appearances: 1, total_planned_appearances: 2, streak: 0, lapses: 0, last_attempt_at: null, last_result: null }, cleared_at: null, mastered_at: null, archived_at: null },
+  ];
+  const result = reconcileMissingPapers(state, (_paperId, path) => path !== "papers/a.md");
+  assert.deepEqual(result.removedPaperIds, ["p1"]);
+  assert.deepEqual(result.removedQids, ["q1"], "仍被卷二引用的 q2 必须保留");
+  assert.deepEqual(state.papers.map((paper) => paper.id), ["p2"]);
+  assert.deepEqual(state.questions.map((question) => question.qid), ["q2"]);
+  assert.deepEqual(state.cards.map((card) => card.qid), ["q2"]);
+  assert.deepEqual(state.paper_links.map((link) => link.paper_id), ["p2"]);
+});
+
+console.log(`\nDomain acceptance passed: ${passed} tests`);

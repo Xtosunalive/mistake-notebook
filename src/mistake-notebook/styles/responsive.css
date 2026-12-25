@@ -1,0 +1,178 @@
+/* 按插件实际可用宽度响应，避免左右侧栏造成内容重叠。 */
+@container mn (max-width: 1050px) {
+  .mn-import-layout,
+  .mn-bank-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+}
+
+@container mn (max-width: 680px) {
+  .mn-brand span:not(.mn-brand-icon) {
+    display: none;
+  }
+
+  .mn-stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .mn-options {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container mn (max-width: 440px) {
+  .mn-stat-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mn-root *,
+  .mn-modal * {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+
+@media (max-width: 980px) {
+  .mn-import-layout,
+  .mn-bank-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+}
+
+@container mn (max-width: 520px) {
+  .mn-feedback-compare {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .mn-header-inner {
+    padding: 0 14px;
+  }
+
+  .mn-body {
+    padding: 18px 14px 28px;
+  }
+
+  .mn-brand span:not(.mn-brand-icon) {
+    display: none;
+  }
+
+  .mn-brand-row,
+  .mn-session-actions,
+  .mn-card-toolbar,
+  .mn-notebook-toolbar,
+  .mn-policy-bar,
+  .mn-filter-bar,
+  .mn-judge-row,
+  .mn-bank-row {
+    align-items: stretch;
+  }
+
+  .mn-card-toolbar,
+  .mn-session-actions,
+  .mn-notebook-toolbar,
+  .mn-policy-bar,
+  .mn-filter-bar,
+  .mn-judge-row,
+  .mn-bank-row {
+    flex-direction: column;
+  }
+
+  .mn-nav {
+    justify-content: flex-start;
+  }
+
+  .mn-root button.mn-tab {
+    flex: 0 0 auto;
+  }
+
+  .mn-title-field,
+  .mn-title-field input,
+  .mn-paper-switch select,
+  .mn-root .mn-text-answer,
+  .mn-root .mn-paper-dropdown,
+  .mn-root button.mn-paper-trigger {
+    width: 100%;
+    max-width: none;
+  }
+
+  .mn-import-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .mn-import-editor-bar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .mn-import-markdown-source {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .mn-root .mn-import-stepper {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .mn-root .mn-import-step-divider {
+    flex: 0 0 auto;
+    width: 1px;
+    height: 12px;
+    margin-left: 10px;
+  }
+
+  .mn-root .mn-import-confirm-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .mn-root .mn-import-step-heading,
+  .mn-root .mn-import-confirm-title {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .mn-analysis-action-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .mn-root button.mn-analysis-tag-row {
+    grid-template-columns: minmax(90px, 1fr) minmax(50px, 1fr) 44px;
+  }
+
+  .mn-analysis-tag-card .mn-card-head-actions .mn-search-box {
+    width: 140px;
+  }
+
+  .mn-stem p {
+    font-size: var(--mn-font-md);
+  }
+
+  .mn-judge-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+
+  .mn-root .mn-judge-actions .mn-primary {
+    grid-column: 1 / -1;
+  }
+
+  .mn-cleared-row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .mn-options,
+  .mn-stat-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -1,0 +1,244 @@
+/* 工作台框架：单行顶栏、居中内容轴线与底部指示线 Tab。 */
+.mn-header {
+  position: relative;
+  flex: 0 0 auto;
+  border-bottom: var(--mn-line);
+  background: var(--mn-surface);
+}
+
+.mn-header-inner {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  box-sizing: border-box;
+  width: min(100%, var(--mn-content-width));
+  height: 48px;
+  margin: 0 auto;
+  padding: 0 24px;
+}
+
+.mn-header-actions {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 2px;
+}
+
+.mn-root button.mn-button.mn-nav-import {
+  flex: 0 0 auto;
+  height: var(--mn-control-height-sm);
+  min-height: 0;
+  padding: 0 12px;
+  margin-right: 6px;
+  gap: 6px;
+}
+
+.mn-root button.mn-button.mn-nav-import.is-active {
+  color: var(--mn-text);
+  background: var(--mn-surface-alt);
+  cursor: default;
+}
+
+.mn-root button.mn-button.mn-nav-import svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* 顶栏图标按钮与主按钮保持同一 32px 外框，避免只有图标而显小。 */
+.mn-root .mn-header-actions button.mn-link-button.mn-icon-link {
+  border: var(--mn-line);
+  color: var(--mn-text);
+  background: var(--mn-surface-alt);
+}
+
+.mn-card-toolbar,
+.mn-notebook-toolbar,
+.mn-policy-bar,
+.mn-filter-bar,
+.mn-vault-toolbar,
+.mn-code-path,
+.mn-modal-actions,
+.mn-judge-row,
+.mn-card-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.mn-button-row,
+.mn-paper-switch,
+.mn-modal-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mn-root .mn-icon-button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--mn-control-height-sm);
+  height: var(--mn-control-height-sm);
+  padding: 0;
+  border: 0;
+  border-radius: var(--mn-button-radius);
+  color: var(--mn-muted);
+  background: transparent;
+  box-shadow: var(--mn-shadow);
+}
+
+.mn-root .mn-icon-button svg {
+  width: 16px;
+  height: 16px;
+}
+
+.mn-root button.mn-icon-button:hover {
+  color: var(--mn-text);
+  background: var(--mn-hover);
+}
+
+.mn-nav {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  height: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.mn-nav::-webkit-scrollbar,
+.mn-body::-webkit-scrollbar,
+.mn-code::-webkit-scrollbar {
+  display: none;
+}
+
+.mn-root .mn-tab,
+.mn-root .mn-button,
+.mn-modal .mn-button,
+.mn-root .mn-icon-button,
+.mn-root .mn-link-button,
+.mn-root .mn-paper-item,
+.mn-root .mn-question-link {
+  border: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.mn-root button.mn-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  height: 100%;
+  padding: 0 12px;
+  border-radius: 0;
+  color: var(--mn-muted);
+  background: transparent;
+  box-shadow: var(--mn-shadow);
+  font-size: var(--mn-font-sm);
+  font-weight: 600;
+  white-space: nowrap;
+  transition: color var(--mn-duration-fast) var(--mn-ease);
+}
+
+.mn-root button.mn-tab:hover {
+  color: var(--mn-text);
+}
+
+.mn-root button.mn-tab.is-active {
+  color: var(--mn-text);
+  font-weight: 600;
+}
+
+.mn-root button.mn-tab.is-active::after {
+  position: absolute;
+  right: 12px;
+  bottom: 0;
+  left: 12px;
+  height: 2px;
+  border-radius: 0;
+  background: var(--mn-accent);
+  content: "";
+}
+
+.mn-badge {
+  color: var(--mn-muted);
+  font-family: var(--mn-font-mono);
+  font-size: var(--mn-font-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.mn-root .mn-tab.is-active .mn-badge {
+  color: var(--mn-accent);
+}
+
+.mn-root button.mn-link-button.mn-icon-link.is-active {
+  color: var(--mn-accent);
+}
+
+.mn-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 24px 24px 40px;
+  background: var(--mn-surface);
+  scrollbar-width: none;
+}
+
+.mn-body-inner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 20px;
+  width: min(100%, var(--mn-content-width));
+  margin: 0 auto;
+}
+
+.mn-loading,
+.mn-empty {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 10px;
+  min-height: 240px;
+  padding: 36px;
+  color: var(--mn-muted);
+  background: transparent;
+  text-align: center;
+}
+
+.mn-empty strong {
+  color: var(--mn-text);
+  font-size: var(--mn-font-md);
+  font-weight: 600;
+}
+
+.mn-empty p {
+  max-width: 480px;
+  margin: 0;
+  font-size: var(--mn-font-sm);
+}
+
+.mn-operation-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: var(--mn-line);
+  border-radius: var(--mn-radius-sm);
+  color: var(--mn-danger);
+  background: var(--mn-surface);
+  font-size: var(--mn-font-sm);
+}
+
+/* 纯图标按钮的说明统一交给 aria-label / title，不再在行内渲染悬浮说明。 */

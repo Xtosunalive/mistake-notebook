@@ -1,0 +1,268 @@
+import { App, Modal, setIcon } from "obsidian";
+import { attemptsForQuestion } from "../domain/review";
+import { liveStatus } from "../domain/scheduler";
+import type { NotebookState, Question } from "../types";
+import { escapeHtml, formatTime, todayString } from "../utils";
+import { displayAnswer } from "../adapters/markdown";
+import { TABLE_LABELS, actionButton, dataTable, resultStatus, statusPill } from "./components";
+
+export type AppModalSize = "sm" | "md" | "lg";
+
+export interface AppModalOptions {
+  size?: AppModalSize;
+  className?: string;
+}
+
+export interface AppModalFrame {
+  header: string;
+  body: string;
+  footer?: string;
+}
+
+/**
+ * 共享弹窗壳：固定宽度档位 + 固定顶栏 / 独立滚动正文 / 可选固定底栏。
+ * 业务弹窗只负责传内容与动作，不再自己拼 `.modal-content` 骨架。
+ */
+export class AppModal extends Modal {
+  private readonly frameSize: AppModalSize;
+  private readonly frameClasses: string;
+
+  constructor(app: App, options: AppModalOptions = {}) {
+    super(app);
+    this.frameSize = options.size || "md";
+    this.frameClasses = options.className || "";
+  }
+
+  protected setFrame(frame: AppModalFrame): void {
+    this.contentEl.empty();
+    this.contentEl.addClass("mn-modal", "mn-app-modal", `mn-app-modal--${this.frameSize}`);
+    this.frameClasses
+      .split(/\s+/)
+      .filter(Boolean)
+      .forEach((className) => this.contentEl.addClass(className));
+    this.contentEl.innerHTML = `
+      <header class="mn-app-modal-head">${frame.header}</header>
+      <div class="mn-app-modal-body">${frame.body}</div>
+      ${frame.footer ? `<footer class="mn-app-modal-foot">${frame.footer}</footer>` : ""}
+    `;
+  }
+
+  onOpen(): void {
+    // 由具体业务弹窗调用 setFrame 渲染。
+  }
+
+  onClose(): void {
+    this.contentEl.empty();
+  }
+}
+
+export interface QuestionDetailProps {
+  questionId: string;
+  /** 从哪张卷子点进来；保留给后续隐藏/高亮“打开卷子”入口。 */
+  currentPaperId?: string;
+  defaultExpandAnswer?: boolean;
+  onOpenPaper?: (paperId: string, questionId: string) => void;
+  onEdit?: (questionId: string) => void;
+  onStartPractice?: (questionId: string) => void;
+}
+
+function questionTypeLabel(question: Question): string {
+  if (question.type === "single_choice") return "单选";
+  if (question.type === "fill_blank") return "填空";
+  return "拼写";
+}
+
+interface DetailOption {
+  key: string;
+  text: string;
+}
+
+function parseOptions(options: string[]): DetailOption[] {
+  return options.map((option, index) => {
+    const matched = option.match(/^([A-Da-d])[.、．:：)]\s*(.*)$/);
+    if (matched) return { key: matched[1].toUpperCase(), text: matched[2] };
+    return { key: String.fromCharCode(65 + index), text: option };
+  });
+}
+
+function answerOptionKey(answer: string): string {
+  const matched = answer.trim().match(/^([A-Da-d])(?:[.、．:：)\s]|$)/);
+  return matched ? matched[1].toUpperCase() : "";
+}
+
+/** 标签统一渲染为独立胶囊；知识点用浅灰，错因用浅琥珀，按层级淡化前缀。 */
+function renderDetailTags(tags: string[]): string {
+  if (!tags.length) return "";
+  return `<div class="mn-detail-tags">${tags.map((tag) => {
+    const cause = tag.startsWith("错因");
+    const parts = tag.split("/").map((part) => part.trim()).filter(Boolean);
+    const leaf = parts.length ? parts[parts.length - 1] : tag;
+    const prefix = parts.slice(0, -1).join(" / ");
+    return `<span class="mn-tag mn-detail-tag${cause ? " mn-detail-tag-cause" : ""}">${prefix ? `<span class="mn-tag-prefix">${escapeHtml(prefix)} / </span>` : ""}<span class="mn-tag-leaf">${escapeHtml(leaf)}</span></span>`;
+  }).join("")}</div>`;
+}
+
+function renderOptions(question: Question): string {
+  if (!question.options.length) return "";
+  const correctKey = answerOptionKey(question.answer);
+  const options = parseOptions(question.options);
+  return `<ul class="mn-detail-options">${options.map((option) => {
+    const isAnswer = correctKey ? option.key === correctKey : option.text.trim() === question.answer.trim();
+    return `<li class="mn-detail-option${isAnswer ? " is-answer" : ""}"><span class="mn-option-key">${escapeHtml(option.key)}</span><span class="mn-option-text">${escapeHtml(option.text)}</span>${isAnswer ? '<span class="mn-option-mark">正确答案</span>' : ""}</li>`;
+  }).join("")}</ul>`;
+}
+
+function answerOneline(question: Question): string {
+  const key = answerOptionKey(question.answer);
+  if (!key) return "";
+  const option = parseOptions(question.options).find((item) => item.key === key);
+  return option ? option.text : "";
+}
+
+export class QuestionDetailModal extends AppModal {
+  constructor(
+    app: App,
+    private state: NotebookState,
+    private props: QuestionDetailProps,
+  ) {
+    super(app, { size: "md", className: "mn-question-detail" });
+  }
+
+  onOpen(): void {
+    const question = this.state.questions.find((item) => item.qid === this.props.questionId);
+    if (!question) return;
+    const links = this.state.paper_links.filter((link) => link.qid === this.props.questionId).sort((left, right) => left.order - right.order);
+    const attempts = attemptsForQuestion(this.state.attempts, this.props.questionId);
+    const correctCount = attempts.filter((attempt) => attempt.is_correct).length;
+    const lastAttempt = attempts[attempts.length - 1];
+    const answerText = answerOneline(question);
+    this.setFrame({
+      header: `<h2 class="mn-app-modal-title">详情</h2>`,
+      body: `
+        <div class="mn-detail-meta">
+          <span class="mn-tag mn-detail-type">${questionTypeLabel(question)}</span>
+          ${renderDetailTags(question.tags)}
+        </div>
+        ${attempts.length
+          ? `<div class="mn-detail-stats">
+              <span>累计作答 <strong>${attempts.length}</strong> 次</span>
+              <span>答对 <strong>${correctCount}</strong></span>
+              <span>答错 <strong>${attempts.length - correctCount}</strong></span>
+              ${lastAttempt ? `<span>最近一次 <strong>${escapeHtml(formatTime(lastAttempt.timestamp))}</strong></span>` : ""}
+            </div>`
+          : '<div class="mn-detail-stats"><span>暂无作答记录</span></div>'}
+        <section class="mn-detail-section mn-detail-question">
+          <p class="mn-detail-stem">${escapeHtml(question.stem)}</p>
+          ${renderOptions(question)}
+        </section>
+        <section class="mn-detail-section mn-detail-answer">
+          <div class="mn-detail-section-heading">答案与解析</div>
+          <div class="mn-detail-answer-line">
+            <strong class="mn-detail-answer-key">${escapeHtml(displayAnswer(question.answer))}</strong>
+            ${answerText ? `<span class="mn-detail-answer-text">${escapeHtml(answerText)}</span>` : ""}
+          </div>
+          <p class="mn-detail-explain">${escapeHtml(question.explain || "暂无解析")}</p>
+        </section>
+        <section class="mn-detail-section mn-detail-related">
+          <div class="mn-detail-section-heading">关联卷子 <span class="mn-detail-count">${links.length}</span></div>
+          ${links.length
+            ? `<div class="mn-detail-paper-list">${links.map((link) => {
+              const paper = this.state.papers.find((item) => item.id === link.paper_id);
+              return `<button class="mn-detail-paper" type="button" data-detail-jump="${escapeHtml(link.paper_id)}"><span class="mn-detail-paper-info"><strong>${escapeHtml(paper?.title || "未知卷子")}</strong><small>第 ${link.order} 题，打开卷子视图</small></span><span class="mn-detail-arrow">打开</span></button>`;
+            }).join("")}</div>`
+            : '<div class="mn-side-empty">暂无关联卷子</div>'}
+        </section>
+      `,
+    });
+    this.contentEl.querySelectorAll<HTMLElement>("[data-icon]").forEach((element) => {
+      if (element.dataset.icon) setIcon(element, element.dataset.icon);
+    });
+    this.contentEl.querySelectorAll<HTMLElement>("[data-detail-jump]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const paperId = button.dataset.detailJump || "";
+        this.close();
+        this.props.onOpenPaper?.(paperId, this.props.questionId);
+      });
+    });
+  }
+}
+
+export class QuestionHistoryModal extends AppModal {
+  constructor(
+    app: App,
+    private state: NotebookState,
+    private qid: string,
+    private onJump: (paperId: string, qid: string) => void,
+  ) {
+    super(app, { size: "lg", className: "mn-question-history" });
+  }
+
+  onOpen(): void {
+    const question = this.state.questions.find((item) => item.qid === this.qid);
+    const card = this.state.cards.find((item) => item.qid === this.qid);
+    if (!question) return;
+    const attempts = attemptsForQuestion(this.state.attempts, this.qid);
+    const links = this.state.paper_links.filter((link) => link.qid === this.qid);
+    this.setFrame({
+      header: `<div class="mn-app-modal-title-row"><h2 class="mn-app-modal-title">${escapeHtml(question.title)}</h2>${card ? statusPill(liveStatus(card, todayString())) : ""}</div>`,
+      body: `
+        <div class="mn-modal-links">${links.map((link) => {
+          const paper = this.state.papers.find((item) => item.id === link.paper_id);
+          return actionButton({ label: `${escapeHtml(paper?.title || "错题本")} 第 ${link.order} 题`, variant: "subtle", attrs: `data-modal-jump="${link.paper_id}" title="在随卷错题本中查看第 ${link.order} 题"` });
+        }).join("")}</div>
+        ${dataTable({
+          columns: [
+            { key: "order", label: TABLE_LABELS.order, width: "44px", mono: true, align: "right" },
+            { key: "time", label: TABLE_LABELS.time, width: "150px" },
+            { key: "scene", label: TABLE_LABELS.scene, width: "116px" },
+            { key: "responded", label: TABLE_LABELS.responded, mono: true },
+            { key: "result", label: TABLE_LABELS.result, width: "92px" },
+            { key: "due", label: TABLE_LABELS.due, width: "108px", mono: true, nowrap: true },
+          ],
+          rows: attempts.map((attempt, index) => ({
+            order: String(index + 1),
+            time: escapeHtml(formatTime(attempt.timestamp)),
+            scene: `${attempt.scene === "first_attempt" ? "首做" : "重做"} / ${attempt.judge_mode === "manual_mark" ? "勾判" : "自动"}`,
+            responded: escapeHtml(displayAnswer(attempt.student_answer)),
+            result: resultStatus(attempt.is_correct),
+            due: escapeHtml(attempt.due_after || "—"),
+          })),
+          empty: "暂无作答流水",
+        })}
+        ${attempts.length ? `<div class="mn-last-action"><strong>最近一次状态变更</strong><p>${escapeHtml(attempts[attempts.length - 1].action_taken)}</p></div>` : ""}
+      `,
+    });
+    this.contentEl.querySelectorAll<HTMLElement>("[data-modal-jump]").forEach((button) => {
+      button.addEventListener("click", () => {
+        this.close();
+        this.onJump(button.dataset.modalJump || "", this.qid);
+      });
+    });
+  }
+}
+
+export class ConfirmActionModal extends AppModal {
+  constructor(
+    app: App,
+    private title: string,
+    private detail: string,
+    private confirmLabel: string,
+    private onConfirm: () => void,
+    private destructive = false,
+  ) {
+    super(app, { size: "sm", className: "mn-confirm-modal" });
+  }
+
+  onOpen(): void {
+    this.setFrame({
+      header: `<h2 class="mn-app-modal-title">${escapeHtml(this.title)}</h2>`,
+      body: `<p class="mn-confirm-detail">${escapeHtml(this.detail)}</p>`,
+      footer: `<div class="mn-modal-actions">${actionButton({ label: "取消", variant: "subtle", attrs: "data-cancel" })}${actionButton({ label: escapeHtml(this.confirmLabel), variant: this.destructive ? "danger" : "primary", attrs: "data-confirm" })}</div>`,
+    });
+    this.contentEl.querySelector("[data-cancel]")?.addEventListener("click", () => this.close());
+    this.contentEl.querySelector("[data-confirm]")?.addEventListener("click", () => {
+      this.close();
+      this.onConfirm();
+    });
+  }
+}
