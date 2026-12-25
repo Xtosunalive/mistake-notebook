@@ -34,6 +34,7 @@ import {
 import { gradeAnswer } from "../domain/grading";
 import {
   applyCorrect,
+  applyManualMastered,
   applyWrong,
   createWrongCard,
   currentRoundStats,
@@ -642,6 +643,18 @@ export class MistakeNotebookStore {
         leech_threshold: clampInt(next.leech_threshold, 1, 99, 3),
       };
       await this.persist();
+    });
+  }
+
+  /** 手动标记已掌握：只改 cards.json 现有字段并同步随卷错题本，不写 attempts / daily_log / rounds。 */
+  async markMastered(qid: string): Promise<void> {
+    return this.serialize(async () => {
+      const card = this.state.cards.find((entry) => entry.qid === qid);
+      if (!card) throw new Error("题目卡片不存在，请刷新后重试");
+      if (card.status === "mastered") return;
+      applyManualMastered(card, nowIso());
+      await this.persist();
+      await this.syncNotebooksForQuestions([qid]);
     });
   }
 

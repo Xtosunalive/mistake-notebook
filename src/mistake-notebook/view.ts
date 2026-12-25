@@ -41,6 +41,15 @@ import {
   tagQueueItems,
 } from "./domain/review-queue";
 import type { PriorityBucket, QueueFilter, ReviewSessionItem } from "./domain/review-queue";
+import {
+  REVIEW_SESSION_STORAGE_KEY,
+  createReviewSession,
+  restoreReviewSession,
+  sessionSummary,
+  toReviewSessionSnapshot,
+  wrongRetryItems,
+} from "./domain/review-session";
+import type { ReviewSessionState, SessionSummary } from "./domain/review-session";
 import { SAMPLE_JSON, SAMPLE_PIPE, VIEW_TYPE_MISTAKE_NOTEBOOK } from "./settings";
 import type {
   Card,
@@ -74,14 +83,9 @@ type VaultMode =
   | "notebook"
   | "paper";
 
-interface ReviewSessionState {
-  items: ReviewSessionItem[];
-  index: number;
-  submitted: boolean;
-  result: boolean | null;
-  submittedAnswer: string;
-  /** 提交前这道题上一次的学生作答，只在反馈区显示，不在作答前提示。 */
-  previousAnswer: string;
+interface ReviewSummaryState {
+  summary: SessionSummary;
+  wrongItems: ReviewSessionItem[];
 }
 
 const TABS: Array<{ id: MainTab; label: string }> = [
@@ -121,6 +125,8 @@ export class MistakeNotebookView extends ItemView {
   private analysisTagPage = 0;
   private scanningDue = false;
   private reviewSession: ReviewSessionState | null = null;
+  private pausedSession: ReviewSessionState | null = null;
+  private reviewSummary: ReviewSummaryState | null = null;
   private reviewCover: ReviewCoverState = loadCoverState();
   private vaultRenderToken = 0;
   private dataReloadTimer: number | null = null;
@@ -162,6 +168,7 @@ export class MistakeNotebookView extends ItemView {
   }
 
   async onClose(): Promise<void> {
+    if (this.reviewSession) this.persistActiveSession();
     if (this.importTimer !== null) window.clearTimeout(this.importTimer);
     if (this.dataReloadTimer !== null) window.clearTimeout(this.dataReloadTimer);
     if (this.dayRolloverTimer !== null) window.clearTimeout(this.dayRolloverTimer);
@@ -189,6 +196,54 @@ export class MistakeNotebookView extends ItemView {
     } catch {
       // 忽略隐私模式或存储配额限制，折叠本身仍生效。
     }
+  }
+
+  /** 持久化当前活动会话；返回 false 表示本地存储不可用，内存会话仍可继续。 */
+  private persistActiveSession(): boolean {
+    const session = this.reviewSession;
+    if (!session) return true;
+    try {
+      window.localStorage.setItem(REVIEW_SESSION_STORAGE_KEY, JSON.stringify(toReviewSessionSnapshot(session)));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private clearSessionStorage(): void {
+    try {
+      window.localStorage.removeItem(REVIEW_SESSION_STORAGE_KEY);
+    } catch {
+      // 存储不可用时无需额外处理。
+    }
+  }
+
+  /** 从本地快照恢复未完成会话；数据变化导致失效时自动清理。 */
+  private loadPausedSession(): void {
+    if (this.reviewSession || this.reviewSummary) return;
+    let raw: string | null = null;
+    try {
+      raw = window.localStorage.getItem(REVIEW_SESSION_STORAGE_KEY);
+    } catch {
+      raw = null;
+    }
+    if (!raw) {
+      this.pausedSession = null;
+      return;
+    }
+    let parsed: unknown = null;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      parsed = null;
+    }
+    const restored = restoreReviewSession(this.state, parsed);
+    if (!restored) {
+      this.pausedSession = null;
+      this.clearSessionStorage();
+      return;
+    }
+    this.pausedSession = restored;
   }
 
   /** 监听数据目录与已登记原卷的文件变化，debounce 后从磁盘重读并核对源文件。 */
@@ -441,21 +496,22 @@ export class MistakeNotebookView extends ItemView {
   }
 
   private requestTab(tab: MainTab): void {
+    if (this.reviewSession) {
+      this.pauseReviewSession(tab, false);
+      return;
+    }
+    if (this.reviewSummary) {
+      this.reviewSummary = null;
+      this.activeTab = tab;
+      if (tab === "import") this.importStep = 1;
+      this.render();
+      return;
+    }
     const activate = () => {
       this.activeTab = tab;
       if (tab === "import") this.importStep = 1;
       this.render();
     };
-    if (this.reviewSession) {
-      new ConfirmActionModal(
-        this.app,
-        "结束当前复习？",
-        "已经提交的作答会保留，当前复习进度会结束。",
-        "结束复习",
-        () => this.finishReviewSession(tab),
-      ).open();
-      return;
-    }
     if (tab !== "import" && this.activeTab === "import" && this.importDirty) {
       new ConfirmActionModal(
         this.app,
@@ -525,6 +581,7 @@ export class MistakeNotebookView extends ItemView {
       const prunedCount = this.store.prunedPaperIdsLastLoad.length;
       const dueCount = await this.store.scanDue();
       this.ensurePaperSelection();
+      this.loadPausedSession();
       this.loading = false;
       this.render();
       await this.refreshDataFingerprint();
@@ -605,6 +662,11 @@ export class MistakeNotebookView extends ItemView {
       this.hydrateIcons();
       return;
     }
+    if (this.reviewSummary) {
+      this.renderReviewSummary();
+      this.hydrateIcons();
+      return;
+    }
     if (this.activeTab === "home") this.renderHome();
     if (this.activeTab === "import") this.renderImport();
     if (this.activeTab === "notebook") this.renderNotebook();
@@ -622,7 +684,7 @@ export class MistakeNotebookView extends ItemView {
     });
   }
 
-  /** 开始今日复习；不传 items 时启动全量待复习队列，命令面板也走同一入口。 */
+  /** 开始今日复习；不传 items 时优先续播已暂停会话，否则启动全量待复习队列。 */
   startReviewSession(items?: ReviewSessionItem[]): void {
     if (!this.rootEl) return;
     if (this.loading) {
@@ -633,18 +695,23 @@ export class MistakeNotebookView extends ItemView {
       this.render();
       return;
     }
+    if (items === undefined && this.pausedSession) {
+      this.resumeReviewSession();
+      return;
+    }
     const queue = items ?? buildReviewQueue(this.state);
     if (!queue.length) {
       new Notice("当前没有待复习题");
       return;
     }
-    this.reviewSession = { items: queue, index: 0, submitted: false, result: null, submittedAnswer: "", previousAnswer: "" };
-    this.activeTab = "home";
-    this.render();
-    this.scrollReviewToTop();
+    if (this.pausedSession) {
+      this.confirmReplacePaused(queue);
+      return;
+    }
+    this.beginReviewSession(queue);
   }
 
-  /** 从单题、知识点或分组建入口开练；已有未完成会话时先确认再切换，避免静默丢进度。 */
+  /** 从单题、知识点或分组建入口开练；已有会话/暂停会话时先确认再切换，避免静默丢进度。 */
   private startReviewSubset(items: ReviewSessionItem[]): void {
     if (!this.rootEl) return;
     if (this.loading) {
@@ -655,21 +722,107 @@ export class MistakeNotebookView extends ItemView {
       new Notice("当前没有可练的题");
       return;
     }
-    if (!this.reviewSession) {
-      this.startReviewSession(items);
+    if (this.reviewSession) {
+      new ConfirmActionModal(
+        this.app,
+        "结束当前复习并开始？",
+        "当前复习进度会结束，已经提交的作答会保留。",
+        "开始练习",
+        () => {
+          void this.run(async () => {
+            await this.store.completeRound();
+            this.reviewSession = null;
+            this.pausedSession = null;
+            this.reviewSummary = null;
+            this.clearSessionStorage();
+            this.beginReviewSession(items);
+          });
+        },
+      ).open();
       return;
     }
+    if (this.pausedSession) {
+      this.confirmReplacePaused(items);
+      return;
+    }
+    this.beginReviewSession(items);
+  }
+
+  private beginReviewSession(items: ReviewSessionItem[]): void {
+    this.reviewSession = createReviewSession(items);
+    this.pausedSession = null;
+    this.reviewSummary = null;
+    this.activeTab = "home";
+    this.persistActiveSession();
+    this.render();
+    this.scrollReviewToTop();
+  }
+
+  private confirmReplacePaused(items: ReviewSessionItem[]): void {
     new ConfirmActionModal(
       this.app,
-      "结束当前复习并开始？",
-      "当前复习进度会结束，已经提交的作答会保留。",
+      "放弃上次复习并开始？",
+      "上次未完成的进度会清空，已经提交的作答会保留。",
       "开始练习",
       () => {
         void this.run(async () => {
-          const round = await this.store.completeRound();
+          await this.store.completeRound();
           this.reviewSession = null;
-          this.startReviewSession(items);
-          if (round) new Notice(`本轮已记录：${round.answered} 题，答对 ${round.correct}`);
+          this.pausedSession = null;
+          this.reviewSummary = null;
+          this.clearSessionStorage();
+          this.beginReviewSession(items);
+        });
+      },
+    ).open();
+  }
+
+  private resumeReviewSession(): void {
+    if (!this.pausedSession) return;
+    const restored = restoreReviewSession(this.state, toReviewSessionSnapshot(this.pausedSession));
+    if (!restored) {
+      this.pausedSession = null;
+      this.clearSessionStorage();
+      this.render();
+      return;
+    }
+    this.reviewSession = restored;
+    this.pausedSession = null;
+    this.reviewSummary = null;
+    this.activeTab = "home";
+    this.persistActiveSession();
+    this.render();
+    this.scrollReviewToTop();
+  }
+
+  /** 暂停当前会话并回到指定页；显式暂停写入失败时保持当前会话不丢失。 */
+  private pauseReviewSession(tab: MainTab, explicit: boolean): void {
+    if (!this.reviewSession) return;
+    const saved = this.persistActiveSession();
+    if (explicit && !saved) {
+      new Notice("本地存储不可用，当前进度无法暂停，请继续完成或直接结束本轮。", 5000);
+      return;
+    }
+    this.pausedSession = this.reviewSession;
+    this.reviewSession = null;
+    this.reviewSummary = null;
+    this.activeTab = tab;
+    if (tab === "import") this.importStep = 1;
+    this.render();
+  }
+
+  private confirmDiscardPausedSession(): void {
+    if (!this.pausedSession) return;
+    new ConfirmActionModal(
+      this.app,
+      "放弃上次复习？",
+      "已经提交的作答会保留，未提交的进度会清空。",
+      "放弃本轮",
+      () => {
+        void this.run(async () => {
+          await this.store.completeRound();
+          this.pausedSession = null;
+          this.clearSessionStorage();
         });
       },
     ).open();
@@ -708,7 +861,8 @@ export class MistakeNotebookView extends ItemView {
   /** 复习会话的键盘选择：只更新单选框与选中态，不整块重绘，滚动位置不跳。 */
   private applyReviewChoice(question: Question, choice: string): void {
     if (!this.reviewSession || this.reviewSession.submitted) return;
-    this.draftAnswers.set(question.qid, choice);
+    this.reviewSession.drafts[question.qid] = choice;
+    this.persistActiveSession();
     this.bodyEl?.querySelectorAll<HTMLInputElement>(`input[name="mn-session-answer-${question.qid}"]`).forEach((radio) => {
       radio.checked = radio.value === choice;
       radio.closest(".mn-option")?.classList.toggle("is-selected", radio.checked);
@@ -717,7 +871,7 @@ export class MistakeNotebookView extends ItemView {
 
   private submitDraftReviewAnswer(question: Question): void {
     if (!this.reviewSession || this.reviewSession.submitted) return;
-    const submittedAnswer = (this.draftAnswers.get(question.qid) || "").trim();
+    const submittedAnswer = (this.reviewSession.drafts[question.qid] || "").trim();
     if (!submittedAnswer) {
       new Notice("请先作答");
       return;
@@ -730,7 +884,7 @@ export class MistakeNotebookView extends ItemView {
     new ConfirmActionModal(
       this.app,
       "结束当前复习？",
-      "已经提交的作答会保留，当前复习进度会结束。",
+      "当前复习会结束并生成本轮汇总；已经提交的作答会保留。",
       "结束复习",
       () => this.finishReviewSession(),
     ).open();
@@ -821,10 +975,13 @@ export class MistakeNotebookView extends ItemView {
     const card = item ? this.card(item.qid) : undefined;
     if (!item || !question || !card) {
       this.reviewSession = null;
+      this.pausedSession = null;
+      this.reviewSummary = null;
+      this.clearSessionStorage();
       this.renderHome();
       return;
     }
-    const answer = this.draftAnswers.get(question.qid) || "";
+    const answer = this.reviewSession.drafts[question.qid] || "";
     const submitted = this.reviewSession.submitted;
     const result = this.reviewSession.result;
     const submittedAnswer = this.reviewSession.submittedAnswer;
@@ -867,9 +1024,12 @@ export class MistakeNotebookView extends ItemView {
       : "";
     const enterHint = `<span class="mn-session-hint-group"><kbd class="mn-kbd">⏎</kbd><span>${submitted ? (nextLabel === "完成复习" ? "完成" : "下一题") : "提交"}</span></span>`;
     const escHint = `<span class="mn-session-hint-group"><kbd class="mn-kbd">Esc</kbd><span>结束</span></span>`;
+    const masteredControl = card.status === "mastered"
+      ? ""
+      : actionButton({ label: "已掌握", variant: "subtle", attrs: "data-session-master" });
     const actionButtons = submitted
       ? actionButton({ label: nextLabel, variant: "primary", attrs: "data-session-next" })
-      : `${actionButton({ label: "标记答对", variant: "subtle", className: "mn-correct-button", attrs: 'data-session-judge="true"' })}${actionButton({ label: "标记答错", variant: "subtle", className: "mn-wrong-button", attrs: 'data-session-judge="false"' })}${actionButton({ label: "提交答案", variant: "primary", attrs: "data-session-submit" })}`;
+      : `${actionButton({ label: "标记答对", variant: "subtle", className: "mn-correct-button", attrs: 'data-session-judge="true"' })}${actionButton({ label: "标记答错", variant: "subtle", className: "mn-wrong-button", attrs: 'data-session-judge="false"' })}${actionButton({ label: "跳过本题", variant: "subtle", attrs: "data-session-skip" })}${masteredControl}${actionButton({ label: "提交答案", variant: "primary", attrs: "data-session-submit" })}`;
     const sessionActions = `<div class="mn-session-actions has-hint"><div class="mn-session-hint">${submitted ? "" : choiceHint}${enterHint}${escHint}</div><div class="mn-session-action-group">${actionButtons}</div></div>`;
 
     const tags = question.tags.map((tag) => `<span class="mn-tag">${escapeHtml(tag)}</span>`).join("");
@@ -881,6 +1041,7 @@ export class MistakeNotebookView extends ItemView {
             <div class="mn-cover-controls">
               <button class="mn-cover-btn mn-cover-icon-btn" type="button" data-cover-next title="切换下一张封面" aria-label="切换下一张封面"><span data-icon="image" aria-hidden="true"></span></button>
               <label class="mn-cover-btn mn-cover-icon-btn mn-cover-upload" title="上传自定义照片"><span data-icon="upload" aria-hidden="true"></span><input type="file" accept="image/*" data-cover-upload></label>
+              <button class="mn-cover-btn" type="button" data-session-pause>暂停</button>
               <button class="mn-cover-btn" type="button" data-session-finish>结束复习</button>
             </div>
           </div>
@@ -903,6 +1064,7 @@ export class MistakeNotebookView extends ItemView {
     `;
     this.applyReviewCover();
     this.bindOne("[data-session-finish]", "click", () => this.finishReviewSession());
+    this.bindOne("[data-session-pause]", "click", () => this.pauseReviewSession("home", true));
     this.bind("[data-cover-next]", "click", () => this.cycleReviewCover());
     this.bind("[data-cover-upload]", "change", (element) => {
       const input = element as HTMLInputElement;
@@ -923,7 +1085,9 @@ export class MistakeNotebookView extends ItemView {
     this.bind("[data-session-answer]", "input", (element) => {
       const input = element as HTMLInputElement;
       if (input.type === "radio" && !input.checked) return;
-      this.draftAnswers.set(input.dataset.sessionAnswer || "", input.value);
+      if (!this.reviewSession) return;
+      this.reviewSession.drafts[input.dataset.sessionAnswer || ""] = input.value;
+      this.persistActiveSession();
       if (input.type === "radio") {
         this.bodyEl?.querySelectorAll(`input[name="${input.name}"]`).forEach((radio) => {
           radio.closest(".mn-option")?.classList.toggle("is-selected", (radio as HTMLInputElement).checked);
@@ -939,9 +1103,11 @@ export class MistakeNotebookView extends ItemView {
     this.bindOne("[data-session-submit]", "click", () => this.submitDraftReviewAnswer(question));
     this.bind("[data-session-judge]", "click", (element) => {
       const isCorrect = element.dataset.sessionJudge === "true";
-      const submittedAnswer = this.draftAnswers.get(question.qid) || (isCorrect ? "[独立勾对]" : "[独立勾错]");
+      const submittedAnswer = this.reviewSession?.drafts[question.qid] || (isCorrect ? "[独立勾对]" : "[独立勾错]");
       void this.submitReviewAnswer(isCorrect, submittedAnswer, "manual_mark");
     });
+    this.bindOne("[data-session-skip]", "click", () => this.skipReviewSessionItem());
+    this.bindOne("[data-session-master]", "click", () => this.confirmManualMastery());
     this.bindOne("[data-session-next]", "click", () => this.advanceReviewSession());
     this.renderScanError();
   }
@@ -979,37 +1145,143 @@ export class MistakeNotebookView extends ItemView {
       session.result = isCorrect;
       session.submittedAnswer = answer;
       session.previousAnswer = previousAnswer;
-      this.draftAnswers.delete(item.qid);
+      session.outcomes[item.qid] = isCorrect ? "correct" : "wrong";
+      delete session.drafts[item.qid];
+      this.persistActiveSession();
     }).finally(() => this.scrollReviewActionsIntoView());
   }
 
   private advanceReviewSession(): void {
     if (!this.reviewSession || !this.reviewSession.submitted) return;
-    if (this.reviewSession.index + 1 >= this.reviewSession.items.length) {
+    this.moveToNextReviewItem();
+  }
+
+  /** 推进到下一题；已是最后一题则完成本轮并进入汇总。 */
+  private moveToNextReviewItem(): void {
+    const session = this.reviewSession;
+    if (!session) return;
+    if (session.index + 1 >= session.items.length) {
       this.finishReviewSession();
       return;
     }
-    this.reviewSession.index += 1;
-    this.reviewSession.submitted = false;
-    this.reviewSession.result = null;
-    this.reviewSession.submittedAnswer = "";
-    this.reviewSession.previousAnswer = "";
+    session.index += 1;
+    session.submitted = false;
+    session.result = null;
+    session.submittedAnswer = "";
+    session.previousAnswer = "";
+    this.persistActiveSession();
     this.render();
     this.scrollReviewToTop();
   }
 
+  /** 跳过本题：不判分、不写业务流水，只记本轮 skipped 并推进；题目仍留在今日复习。 */
+  private skipReviewSessionItem(): void {
+    const session = this.reviewSession;
+    const item = this.currentReviewSessionItem();
+    if (!session || !item || session.submitted) return;
+    session.outcomes[item.qid] = "skipped";
+    delete session.drafts[item.qid];
+    this.persistActiveSession();
+    this.moveToNextReviewItem();
+  }
+
+  /** 手动标记已掌握：确认后只改卡片状态并同步随卷错题本，不写 attempts / daily_log / rounds。 */
+  private confirmManualMastery(): void {
+    const session = this.reviewSession;
+    const item = this.currentReviewSessionItem();
+    if (!session || !item || session.submitted) return;
+    new ConfirmActionModal(
+      this.app,
+      "标记为已掌握？",
+      "这道题会移出错题本且不再安排复习；已经提交的作答记录会保留。",
+      "标记已掌握",
+      () => {
+        void this.run(async () => {
+          const currentSession = this.reviewSession;
+          const currentItem = this.currentReviewSessionItem();
+          if (!currentSession || !currentItem || currentSession.submitted) return;
+          await this.store.markMastered(currentItem.qid);
+          currentSession.outcomes[currentItem.qid] = "mastered";
+          delete currentSession.drafts[currentItem.qid];
+          this.persistActiveSession();
+          if (currentSession.index + 1 >= currentSession.items.length) {
+            await this.commitFinishedSession(currentSession);
+          } else {
+            currentSession.index += 1;
+            currentSession.submitted = false;
+            currentSession.result = null;
+            currentSession.submittedAnswer = "";
+            currentSession.previousAnswer = "";
+            this.persistActiveSession();
+          }
+        });
+      },
+    ).open();
+  }
+
   private finishReviewSession(nextTab: MainTab = "home"): void {
-    if (!this.reviewSession) {
+    const session = this.reviewSession;
+    if (!session) {
       this.activeTab = nextTab;
       this.render();
       return;
     }
     void this.run(async () => {
-      this.reviewSession = null;
-      const round = await this.store.completeRound();
+      await this.commitFinishedSession(session, nextTab);
+    }).finally(() => this.scrollReviewToTop());
+  }
+
+  /** 结束本轮的唯一落点：先出汇总、再按现有 completeRound 记录；未处理任何题时不进空汇总。 */
+  private async commitFinishedSession(session: ReviewSessionState, nextTab: MainTab = "home"): Promise<void> {
+    const summary = sessionSummary(session);
+    const wrongItems = wrongRetryItems(this.state, session);
+    this.reviewSession = null;
+    this.pausedSession = null;
+    this.clearSessionStorage();
+    if (summary.processed > 0) {
+      this.reviewSummary = { summary, wrongItems };
+      this.activeTab = "home";
+    } else {
+      this.reviewSummary = null;
       this.activeTab = nextTab;
-      if (round) new Notice(`本轮已记录：${round.answered} 题，答对 ${round.correct}`);
+    }
+    const round = await this.store.completeRound();
+    if (round) new Notice(`本轮已记录：${round.answered} 题，答对 ${round.correct}`);
+  }
+
+  private renderReviewSummary(): void {
+    if (!this.bodyEl || !this.reviewSummary) return;
+    const { summary, wrongItems } = this.reviewSummary;
+    const cells = [
+      { label: "答对", value: summary.correct },
+      { label: "答错", value: summary.wrong },
+      { label: "跳过", value: summary.skipped },
+      { label: "已掌握", value: summary.mastered },
+    ].map((cell) => `<div class="mn-summary-cell"><strong>${cell.value}</strong><span>${cell.label}</span></div>`).join("");
+    const note = summary.remaining > 0
+      ? `<p class="mn-summary-note">还有 ${summary.remaining} 题未处理，仍在今日复习里。</p>`
+      : `<p class="mn-summary-note">本轮题目已全部处理。</p>`;
+    const actions = wrongItems.length > 0
+      ? `${actionButton({ label: `错题再练一遍（${wrongItems.length} 题）`, variant: "primary", attrs: "data-summary-retry" })}${actionButton({ label: "返回今日复习", variant: "subtle", attrs: "data-summary-home" })}`
+      : actionButton({ label: "返回今日复习", variant: "primary", attrs: "data-summary-home" });
+    this.bodyEl.innerHTML = `
+      <div class="mn-review-summary">
+        ${collapsibleCard({
+          id: "review-summary",
+          title: "本轮完成",
+          collapsed: this.collapsedCards.has("review-summary"),
+          className: "mn-summary-card",
+          body: `<div class="mn-summary-grid">${cells}</div>${note}<div class="mn-summary-actions">${actions}</div>`,
+        })}
+      </div>
+    `;
+    this.bindOne("[data-summary-retry]", "click", () => this.startReviewSubset(wrongItems));
+    this.bindOne("[data-summary-home]", "click", () => {
+      this.reviewSummary = null;
+      this.activeTab = "home";
+      this.render();
     });
+    this.renderScanError();
   }
 
   /** 今日复习：4 张状态筛选卡 + 题干搜索 + 标签筛选 + 开始复习 + 待复习列表。 */
@@ -1026,6 +1298,17 @@ export class MistakeNotebookView extends ItemView {
     const listEmpty = this.bankQuery.trim()
       ? emptyState("没有匹配的错题", "换个关键词，或清空搜索查看当前列表。", actionButton({ label: "清空搜索", variant: "subtle", size: "sm", attrs: "data-home-search-clear" }))
       : `<div class="mn-side-empty mn-padded">${this.bankStatus === "mastered" ? "还没有已掌握的题。" : "当前筛选下没有待复习题。"}</div>`;
+    const paused = this.pausedSession;
+    const pausedSummary = paused ? sessionSummary(paused) : null;
+    const resumeCard = paused && pausedSummary
+      ? collapsibleCard({
+          id: "home-resume",
+          title: "继续上次复习",
+          collapsed: this.collapsedCards.has("home-resume"),
+          className: "mn-resume-card",
+          body: `<div class="mn-resume-body"><p class="mn-resume-copy">第 ${paused.index + 1} / ${paused.items.length} 题，已答对 ${pausedSummary.correct} 题，答错 ${pausedSummary.wrong} 题，跳过 ${pausedSummary.skipped} 题</p><div class="mn-resume-actions">${actionButton({ label: `继续复习（第 ${paused.index + 1} / ${paused.items.length} 题）`, variant: "primary", attrs: "data-home-resume" })}${actionButton({ label: "放弃本轮", variant: "subtle", attrs: "data-home-discard" })}</div></div>`,
+        })
+      : "";
 
     this.bodyEl.innerHTML = `
       <div class="mn-home">
@@ -1035,6 +1318,7 @@ export class MistakeNotebookView extends ItemView {
           <button class="mn-stat-btn ${this.bankStatus === "leech" ? "is-active" : ""}" type="button" data-bank-card="leech"><span class="mn-stat-content"><strong>${counts.leech}</strong><span class="mn-stat-label">反复错</span></span></button>
           <button class="mn-stat-btn ${this.bankStatus === "mastered" ? "is-active" : ""}" type="button" data-bank-card="mastered"><span class="mn-stat-content"><strong>${counts.mastered}</strong><span class="mn-stat-label">已掌握</span></span></button>
         </div>
+        ${resumeCard}
         ${collapsibleCard({
           id: "home-bank",
           title: "待复习列表",
@@ -1048,7 +1332,7 @@ export class MistakeNotebookView extends ItemView {
             className: "mn-tag-dropdown",
             align: "right",
             searchable: true,
-          })}${actionButton({ label: `开始复习（${startCount} 题）`, variant: "primary", size: "sm", icon: "play", attrs: startAttrs })}`,
+          })}${actionButton({ label: `开始复习（${startCount} 题）`, variant: this.pausedSession ? "subtle" : "primary", size: "sm", icon: "play", attrs: startAttrs })}`,
           body: `<div class="mn-bank-search-row">${searchBox({
             attrs: "data-home-search",
             value: this.bankQuery,
@@ -1072,6 +1356,8 @@ export class MistakeNotebookView extends ItemView {
         })}
       </div>
     `;
+    this.bindOne("[data-home-resume]", "click", () => this.resumeReviewSession());
+    this.bindOne("[data-home-discard]", "click", () => this.confirmDiscardPausedSession());
     this.bindOne("[data-home-primary]", "click", () => {
       if (!canStart) return;
       this.startReviewSession(queueItems);

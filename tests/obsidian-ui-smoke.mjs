@@ -139,6 +139,7 @@ try {
   syncDir(join(root, "tests/fixtures/english-srs"), dataDir);
   syncDir(join(root, "tests/fixtures/english-srs"), legacyDataDir);
   syncDir(fixturePaperDir, paperDir);
+  evaluate("window.localStorage.removeItem('mistake-notebook:review-session:v1'); 'cleared'");
   reloadView();
   evaluate(`(()=>{document.querySelectorAll('.mn-confirm-modal [data-cancel]').forEach((button)=>button.click());return 'PASS'})()`);
   paint();
@@ -180,10 +181,29 @@ try {
   await new Promise((resolve) => setTimeout(resolve, 400));
   evaluate(`(()=>{const r=${ACTIVE_ROOT};if(!r.querySelector('.mn-session-feedback'))throw new Error('提交后没有显示复习反馈');r.querySelector('[data-session-finish]').click();return 'PASS'})()`);
   await new Promise((resolve) => setTimeout(resolve, 400));
-  evaluate(`(()=>{const r=${ACTIVE_ROOT};if(r.querySelector('.mn-review-session'))throw new Error('结束复习后会话仍然存在');return 'PASS'})()`);
-  console.log("PASS 今日复习会话可开始、提交并结束");
+  evaluate(`(()=>{const r=${ACTIVE_ROOT};if(r.querySelector('.mn-review-session'))throw new Error('结束复习后会话仍然存在');if(!r.querySelector('.mn-review-summary .mn-summary-card')||!r.querySelector('[data-summary-home]'))throw new Error('结束复习后没有生成本轮完成汇总');if(!r.querySelector('[data-summary-retry]'))throw new Error('有答错题时汇总缺少错题再练入口');return 'PASS'})()`);
+  console.log("PASS 今日复习会话可开始、提交并结束进入汇总");
   evaluate(`(()=>{const r=${ACTIVE_ROOT};const header=r.querySelector('.mn-header');if(r.querySelector('[data-nav-skin-toggle]')||r.querySelector('.mn-header-skin')||r.querySelector('.mn-skin-panel'))throw new Error('主导航背景入口已应删除');if(getComputedStyle(header).backgroundImage!=='none')throw new Error('主导航不应再叠加背景图');if(r.querySelectorAll('.mn-header-actions .mn-icon-link').length)throw new Error('顶栏只应保留导入卷子主按钮，不再放工具图标');return 'PASS'})()`);
   console.log("PASS 主导航背景入口已删除，仅保留复习封面图");
+
+  // S3 汇总错题再练 + S2 暂停续播与放弃本轮。
+  evaluate(`(()=>{const r=${ACTIVE_ROOT};const retry=r.querySelector('[data-summary-retry]');if(!retry||!retry.textContent.includes('错题再练一遍（1 题）'))throw new Error('汇总错题再练入口或题数不对');retry.click();const session=r.querySelector('.mn-review-session');if(!session||!session.textContent.includes('第 1 / 1 题'))throw new Error('错题再练没有只启动答错子集');session.querySelector('[data-session-pause]').click();const resume=r.querySelector('.mn-resume-card');if(!resume||!r.querySelector('[data-home-resume]')?.textContent.includes('继续复习（第 1 / 1 题）'))throw new Error('暂停后首页缺少续播卡片或进度文案');const primary=r.querySelector('[data-home-primary]');if(!primary.classList.contains('mn-subtle')||primary.classList.contains('mn-primary'))throw new Error('存在暂停快照时开始复习未降级为次级按钮');r.querySelector('[data-home-resume]').click();if(!r.querySelector('.mn-review-session')?.textContent.includes('第 1 / 1 题'))throw new Error('续播没有恢复原会话进度');r.querySelector('[data-session-pause]').click();r.querySelector('[data-home-discard]').click();if(document.querySelector('.mn-confirm-modal h2')?.textContent!=='放弃上次复习？')throw new Error('放弃本轮缺少确认弹窗');document.querySelector('.mn-confirm-modal [data-confirm]').click();return 'PASS'})()`);
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  evaluate(`(()=>{const r=${ACTIVE_ROOT};if(r.querySelector('.mn-resume-card')||r.querySelector('.mn-review-session'))throw new Error('放弃本轮后仍残留续播卡片或会话');const primary=r.querySelector('[data-home-primary]');if(!primary.classList.contains('mn-primary'))throw new Error('放弃本轮后开始复习未恢复主按钮');if(window.localStorage.getItem('mistake-notebook:review-session:v1'))throw new Error('放弃本轮后快照未清理');return 'PASS'})()`);
+  console.log("PASS 汇总错题再练、暂停续播与放弃本轮");
+
+  // S1 跳过本题 + S2 暂停续播：跳过不判分，暂停后可继续到下一题。
+  evaluate(`(()=>{const r=${ACTIVE_ROOT};r.querySelector('[data-home-primary]').click();let session=r.querySelector('.mn-review-session');if(!session)throw new Error('首页开始复习未进入会话');if(!session.textContent.includes('第 1 /'))throw new Error('跳过前进度不是第 1 题');session.querySelector('[data-session-skip]').click();session=r.querySelector('.mn-review-session');if(!session||!session.textContent.includes('第 2 /'))throw new Error('跳过本题后没有推进到下一题');if(!session.querySelector('[data-session-submit]'))throw new Error('跳过后的下一题应保持未提交作答态');session.querySelector('[data-session-pause]').click();const resumeText=r.querySelector('[data-home-resume]')?.textContent||'';if(!r.querySelector('.mn-resume-card')||!resumeText.includes('继续复习（第 2 /'))throw new Error('暂停后续播按钮未记录第 2 题进度');return 'PASS'})()`);
+  paint();
+  screenshot("home-resume-light.png");
+  evaluate(`(()=>{const r=${ACTIVE_ROOT};r.querySelector('[data-home-resume]').click();const session=r.querySelector('.mn-review-session');if(!session||!session.textContent.includes('第 2 /'))throw new Error('续播没有恢复到跳过后的下一题');session.querySelector('[data-session-finish]').click();return 'PASS'})()`);
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  evaluate(`(()=>{const r=${ACTIVE_ROOT};if(!r.querySelector('.mn-review-summary'))throw new Error('跳过一题后结束复习没有进入汇总');const txt=r.querySelector('.mn-review-summary')?.textContent||'';if(!txt.includes('跳过'))throw new Error('汇总没有统计跳过题');return 'PASS'})()`);
+  paint();
+  screenshot("summary-light.png");
+  evaluate(`(()=>{const r=${ACTIVE_ROOT};r.querySelector('[data-summary-home]').click();if(r.querySelector('.mn-review-summary')||r.querySelector('.mn-review-session'))throw new Error('汇总返回今日复习失败');if(!r.querySelector('.mn-bank-row'))throw new Error('返回今日复习后列表为空');if(window.localStorage.getItem('mistake-notebook:review-session:v1'))throw new Error('完成汇总后会话快照未清理');return 'PASS'})()`);
+  console.log("PASS 跳过本题、暂停续播与完成汇总");
+
   for (const tab of ["notebook", "review", "vault"]) {
     openTab(tab);
     assertRuntime(`${tab} 浅色`);
@@ -224,6 +244,13 @@ try {
     readFileSync(join(root, "obsidian-sample-vault/07-模板/错题本", template), "utf8");
   }
   console.log("PASS 随卷错题本 Markdown 无底层标记且模板可读");
+
+  // S4 手动已掌握：确认后移出待复习并不再安排复习，不写判分流水。
+  openTab("home");
+  evaluate(`(()=>{const r=${ACTIVE_ROOT};let view;app.workspace.iterateAllLeaves((candidate)=>{if(candidate.view?.getViewType?.()==='${pluginId}')view=candidate.view});r.querySelector('[data-home-primary]').click();const session=r.querySelector('.mn-review-session');if(!session)throw new Error('手动已掌握前无法开始复习');const item=view?.currentReviewSessionItem?.();if(!item?.qid)throw new Error('手动已掌握前无法确定当前题');window.__mnMasterQid=item.qid;const master=session.querySelector('[data-session-master]');if(!master)throw new Error('作答前操作区缺少已掌握按钮');master.click();const modal=document.querySelector('.mn-confirm-modal');if(!modal||modal.querySelector('h2')?.textContent!=='标记为已掌握？')throw new Error('手动已掌握缺少确认弹窗');modal.querySelector('[data-confirm]').click();return 'PASS'})()`);
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  evaluate(`(async()=>{const r=${ACTIVE_ROOT};let view;app.workspace.iterateAllLeaves((candidate)=>{if(candidate.view?.getViewType?.()==='${pluginId}')view=candidate.view});const qid=window.__mnMasterQid;const card=view?.state.cards.find((entry)=>entry.qid===qid);if(!card||card.status!=='mastered'||card.in_notebook!==false||card.schedule.remaining_appearances!==0||!card.mastered_at)throw new Error('手动已掌握没有正确写入卡片状态：'+qid);const modal=document.querySelector('.mn-confirm-modal');if(modal)throw new Error('确认弹窗未关闭');if(r.querySelector('.mn-review-session')){r.querySelector('[data-session-finish]').click();await new Promise(done=>setTimeout(done,400))}if(!r.querySelector('.mn-review-summary'))throw new Error('手动已掌握后结束未进入汇总');const txt=r.querySelector('.mn-review-summary')?.textContent||'';if(!txt.includes('已掌握'))throw new Error('汇总未统计已掌握');r.querySelector('[data-summary-home]')?.click();if(r.querySelectorAll('.mn-bank-row').length){const ids=[...r.querySelectorAll('[data-question-detail]')].map((el)=>el.getAttribute('data-question-detail'));if(ids.includes(qid))throw new Error('手动已掌握题仍留在今日复习默认列表：'+qid)}return 'PASS'})()`);
+  console.log("PASS 手动已掌握确认、状态写入与移出今日复习");
 
   openTab("notebook");
   evaluate(`(()=>{const r=${ACTIVE_ROOT};const trigger=r.querySelector('#mn-notebook-paper');if(!trigger)throw new Error('卷子视图缺少卷子选择器');if(r.querySelector('.mn-notebook-head select'))throw new Error('卷子选择器仍是原生 select');trigger.click();const option=r.querySelector('.mn-paper-dropdown [data-dropdown-value="paper-w12"]');if(!option)throw new Error('卷子下拉列表缺少目标卷子');option.click();return 'PASS'})()`);
@@ -275,6 +302,8 @@ try {
     "import-light.png",
     "draft-guard-light.png",
     "home-light.png",
+    "home-resume-light.png",
+    "summary-light.png",
     "notebook-light.png",
     "review-light.png",
     "vault-light.png",
@@ -293,6 +322,7 @@ try {
     obsidian("dev:cdp", "method=Emulation.clearDeviceMetricsOverride", "params={}");
     obsidian("dev:cdp", "method=Emulation.setEmulatedMedia", "params={}");
     evaluate("(async()=>{app.changeTheme('system');const start=Date.now();while(document.body.classList.contains('theme-dark')&&Date.now()-start<4000){await new Promise(r=>setTimeout(r,120))}if(document.body.classList.contains('theme-dark'))throw new Error('主题未恢复浅色');return 'PASS'})()");
+    evaluate("window.localStorage.removeItem('mistake-notebook:review-session:v1'); 'cleared'");
     evaluate(`app.workspace.detachLeavesOfType('${pluginId}'); 'closed'`);
     restoreVault();
     obsidian("command", `id=${pluginId}:open-mistake-notebook`);

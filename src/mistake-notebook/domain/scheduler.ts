@@ -103,6 +103,20 @@ export function applyCorrect(
   };
 }
 
+/** 手动标记已掌握：只把卡片移出待复习并停排，不伪造作答记录与判分流水。 */
+export function applyManualMastered(card: Card, timestamp = nowIso()): JudgeTransition {
+  card.in_notebook = false;
+  card.status = "mastered";
+  card.cleared_at = card.cleared_at || timestamp;
+  card.mastered_at = timestamp;
+  card.archived_at = null;
+  card.schedule.remaining_appearances = 0;
+  return {
+    dueAfter: null,
+    actionTaken: "手动标记已掌握；移出待复习，不再安排复习",
+  };
+}
+
 export function createWrongCard(
   qid: string,
   studentAnswer: string,
