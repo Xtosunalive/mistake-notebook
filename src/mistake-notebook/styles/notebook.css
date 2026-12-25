@@ -234,6 +234,50 @@
   background: var(--mn-accent);
 }
 
+.mn-option:has(input:disabled) {
+  cursor: default;
+}
+
+.mn-option.is-dimmed {
+  opacity: 0.55;
+}
+
+.mn-option.is-correct {
+  background: var(--mn-success-soft);
+}
+
+.mn-option.is-wrong {
+  background: var(--mn-danger-soft);
+}
+
+.mn-option.is-correct .mn-option-letter {
+  color: var(--mn-on-accent);
+  background: var(--mn-success);
+}
+
+.mn-option.is-wrong .mn-option-letter {
+  color: var(--mn-on-accent);
+  background: var(--mn-danger);
+}
+
+.mn-option-mark {
+  flex: 0 0 auto;
+  margin-left: auto;
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.mn-option.is-correct .mn-option-mark {
+  color: var(--mn-success);
+}
+
+.mn-option.is-wrong .mn-option-mark {
+  color: var(--mn-danger);
+}
+
 .mn-option-copy {
   flex: 1 1 auto;
   min-width: 0;
@@ -249,6 +293,12 @@
   color: var(--mn-text);
   background: var(--mn-surface);
   font-size: var(--mn-font-sm);
+}
+
+.mn-root .mn-text-answer:disabled {
+  color: var(--mn-text);
+  background: var(--mn-surface-alt);
+  opacity: 0.8;
 }
 
 /* 标答面板：默认收起，点「查看标答」以浅灰块展开，不用原生 details 小三角。 */
@@ -555,6 +605,37 @@
   background: var(--mn-success-soft);
 }
 
+.mn-feedback-verdict strong {
+  font-size: var(--mn-font-md);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.mn-session-feedback.is-correct .mn-feedback-verdict strong {
+  color: var(--mn-success);
+}
+
+.mn-session-feedback.is-wrong .mn-feedback-verdict strong {
+  color: var(--mn-danger);
+}
+
+.mn-feedback-prev {
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+  line-height: 1.5;
+}
+
+.mn-feedback-schedule {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: var(--mn-line);
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+  line-height: 1.5;
+}
+
 .mn-feedback-compare {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -604,6 +685,50 @@
   justify-content: flex-end;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.mn-session-actions.has-hint {
+  align-items: center;
+  justify-content: space-between;
+}
+
+.mn-session-action-group {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mn-session-hint {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  gap: 12px;
+  min-width: 0;
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+  line-height: 1.4;
+}
+
+.mn-session-hint-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.mn-session-source {
+  min-width: 0;
+  max-width: 280px;
+  overflow: hidden;
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* 旧版工具栏仍可能被其它视图引用，保留最小边界。 */

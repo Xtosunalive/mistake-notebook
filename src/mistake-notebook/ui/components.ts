@@ -149,6 +149,8 @@ export interface ActionButtonOptions {
   variant?: "primary" | "subtle" | "danger";
   size?: "sm" | "md";
   icon?: string;
+  /** 键盘快捷键角标，例如 ⏎；只做视觉提示，真正的按键处理由视图作用域负责。 */
+  shortcut?: string;
   attrs?: string;
   className?: string;
 }
@@ -159,7 +161,8 @@ export function actionButton(options: ActionButtonOptions): string {
   const size = options.size === "sm" ? "mn-button-sm" : "mn-button-md";
   const className = options.className ? ` ${options.className}` : "";
   const attrs = options.attrs ? ` ${options.attrs}` : "";
-  return `<button class="mn-button ${variant} ${size}${className}" type="button"${attrs}>${options.icon ? `<span data-icon="${escapeHtml(options.icon)}" aria-hidden="true"></span>` : ""}<span>${options.label}</span></button>`;
+  const shortcut = options.shortcut ? `<kbd class="mn-kbd" aria-hidden="true">${escapeHtml(options.shortcut)}</kbd>` : "";
+  return `<button class="mn-button ${variant} ${size}${className}" type="button"${attrs}>${options.icon ? `<span data-icon="${escapeHtml(options.icon)}" aria-hidden="true"></span>` : ""}<span>${options.label}</span>${shortcut}</button>`;
 }
 
 export interface IconButtonOptions {

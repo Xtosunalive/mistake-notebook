@@ -25,6 +25,12 @@ export default class MistakeNotebookPlugin extends Plugin {
       name: "打开错题本（侧边栏）",
       callback: () => void this.activateView(true),
     });
+    // 命令面板直接进入今日复习，不必先进首页再点按钮。
+    this.addCommand({
+      id: "start-review",
+      name: "开始今日复习",
+      callback: () => void this.openReview(),
+    });
     // 界面不再放刷新按钮，重新读取留给命令面板与快捷键。
     this.addCommand({
       id: "refresh-mistake-notebook",
@@ -85,6 +91,12 @@ export default class MistakeNotebookPlugin extends Plugin {
         if (leaf.view instanceof MistakeNotebookView) await leaf.view.reload();
       }
     }
+  }
+
+  async openReview(): Promise<void> {
+    await this.activateView();
+    const leaf = this.app.workspace.getLeavesOfType(VIEW_TYPE_MISTAKE_NOTEBOOK)[0];
+    if (leaf?.view instanceof MistakeNotebookView) leaf.view.startReviewSession();
   }
 
   async activateView(sidebar = false): Promise<void> {
