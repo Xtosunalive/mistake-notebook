@@ -3,6 +3,14 @@
 本文件记录 `mistake-notebook`（错题本）插件的迭代与变更记录。
 新增功能时请在顶部追加一条。
 
+## [2.1.0](https://github.com/Xtosunalive/mistake-notebook/compare/v2.0.0...v2.1.0) (2026-12-25)
+
+
+### Features
+
+* 增加复习跳过、暂停续播、完成汇总与手动已掌握 ([#17](https://github.com/Xtosunalive/mistake-notebook/issues/17)) ([f28aa13](https://github.com/Xtosunalive/mistake-notebook/commit/f28aa138df3654645697f1b73c65057f8b9d881b941d47a84b779e0eda302f03))
+* 统一首页复习队列与直达练习入口 ([#14](https://github.com/Xtosunalive/mistake-notebook/issues/14)) ([7ba3478](https://github.com/Xtosunalive/mistake-notebook/commit/7ba347873fdde95303ddff8847213a1cf9f3a42b7fd83cffa0654af5c82a5c4a))
+
 ## [2.0.0](https://github.com/Xtosunalive/mistake-notebook/compare/v1.0.0...v2.0.0) (2026-12-25)
 
 

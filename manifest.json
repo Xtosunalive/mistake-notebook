@@ -1,7 +1,7 @@
 {
 	"id": "mistake-notebook",
 	"name": "错题本",
-	"version": "2.0.0",
+	"version": "2.1.0",
 	"minAppVersion": "1.5.0",
 	"description": "英语错题导入、随卷判题、跨卷复盘、周期重现与学习统计，题卷分离且流水只增不覆。",
 	"author": "J.Y.Li",
