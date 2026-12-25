@@ -144,8 +144,12 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .mn-root button.mn-analysis-tag-row {
-    grid-template-columns: minmax(90px, 1fr) minmax(50px, 1fr) 44px;
+  .mn-root .mn-analysis-tag-row {
+    grid-template-columns: minmax(0, 1fr) 44px auto;
+  }
+
+  .mn-root .mn-analysis-tag-row .mn-analysis-tag-bar {
+    display: none;
   }
 
   .mn-analysis-tag-card .mn-card-head-actions .mn-search-box {

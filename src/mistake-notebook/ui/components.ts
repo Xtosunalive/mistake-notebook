@@ -3,8 +3,8 @@ import { escapeHtml } from "../utils";
 
 export function statusLabel(status: string): string {
   const labels: Record<string, string> = {
-    due: "待作答",
-    scheduled: "待重现",
+    due: "待重做",
+    scheduled: "巩固中",
     mastered: "已掌握",
     archived: "已归档",
   };

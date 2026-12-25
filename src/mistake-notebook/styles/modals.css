@@ -372,3 +372,8 @@
     100% { background: var(--mn-surface); }
   }
 }
+.mn-app-modal-foot .mn-detail-hint {
+  margin-right: auto;
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+}

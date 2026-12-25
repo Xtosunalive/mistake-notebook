@@ -339,11 +339,11 @@ test("学习分析只保留成效、诊断与行动，复盘错题库只放错�
   assert.match(analysis, /const headActions = `[\s\S]*?mn-analysis-head-actions[\s\S]*?mn-seg[\s\S]*?data-analysis-range="\$\{days\}"/, "时间筛选器应放在作答统计标头右侧");
   assert.match(analysis, /mn-chart-head[\s\S]*?mn-area-legend[\s\S]*?mn-bars-svg/, "图表图例应放在图表左上方");
   assert.match(analysis, /aria-pressed="\$\{this\.analysisRange === days\}"/, "分段胶囊需要暴露选中状态");
-  assert.match(analysis, /作答总数[\s\S]*正确率[\s\S]*学习活跃[\s\S]*待优先处理/, "作答统计应为 4 列 KPI 卡片");
-  assert.match(analysis, /data-analysis-jump="priority"/, "待优先处理 KPI 应可点击跳到下方卡片");
+  assert.doesNotMatch(analysis, /mn-kpi-grid|mn-kpi-value|作答总数|正确率|学习活跃|连续打卡|待优先处理/, "作答统计不再堆 KPI 卡片");
+  assert.doesNotMatch(analysis, /data-analysis-jump|data-analysis-start-review/, "分析页不再放待优先处理 KPI 或全量开始复习主入口");
   assert.match(analysis, /mn-bar-grid[\s\S]*mn-bar-mean[\s\S]*均值/, "趋势图应补齐网格刻度与均值参照线");
-  assert.match(analysis, /mn-chart-empty[\s\S]*还没有作答记录[\s\S]*data-analysis-start-review/, "无数据时应显示引导浮层与开始复习入口");
-  assert.match(analysis, /去导入第一份卷子[\s\S]*?data-analysis-import/, "题库为空时应引导导入第一份卷子");
+  assert.match(analysis, /mn-chart-empty[\s\S]*还没有作答记录[\s\S]*data-analysis-home/, "无数据时应显示引导浮层与回今日复习的次引导");
+  assert.match(analysis, /去导入卷子[\s\S]*?data-analysis-import/, "题库为空时应引导导入第一份卷子");
 
   assert.doesNotMatch(css.get("analysis.css"), /\.mn-analysis-toolbar/, "时间筛选器不再作为页面级顶部工具栏");
   assert.match(analysis, /mn-analysis-action-card/, "学习分析缺少复习行动");
@@ -356,9 +356,11 @@ test("学习分析只保留成效、诊断与行动，复盘错题库只放错�
   assert.match(view, /mn-analysis-action-card/, "学习分析缺少下一步复习动作");
   assert.doesNotMatch(analysis, /forgettingCurve|mn-curve-card|mn-analysis-policy|mn-complete-round/, "低价值理论图表、策略编辑和轮次操作不应留在学习分析");
   const tabsBlock = view.slice(view.indexOf("const TABS"), view.indexOf("export class MistakeNotebookView"));
-  assert.doesNotMatch(tabsBlock, /id: "import"|id: "bank"|id: "review"/, "主导航应为「今日复习 / 卷子」两页签，导入、错题队列与分析不得再占页签");
+  assert.doesNotMatch(tabsBlock, /id: "import"|id: "bank"/, "导入与题库不得占主导航页签");
+  assert.match(tabsBlock, /id: "review", label: "学习分析"/, "主导航应包含「学习分析」名词页签");
   assert.match(view, /actionButton\(\{ label: "导入卷子", variant: "primary", icon: "plus", className: "mn-nav-import", attrs: 'data-tab="import"' \}\)/, "导入卷子主按钮应放在主导航右侧");
-  assert.match(view, /iconButton\(\{ icon: "chart-line", label: "学习分析", attrs: 'data-tab="review"' \}\)/, "学习分析应以图标入口放在主导航右侧");
+  assert.doesNotMatch(view, /iconButton\(\{ icon: "(chart-line|database)"/, "顶栏不再放学习分析与数据文件图标按钮");
+  assert.doesNotMatch(view, /data-tab="vault"/, "数据文件不再占主导航");
   assert.doesNotMatch(view, /private renderBank\(/, "错题队列已合并进今日复习，不再保留独立页面");
   const homeStart = view.indexOf("private renderHome");
   const home = view.slice(homeStart, view.indexOf("private setImportStep"));
@@ -371,8 +373,11 @@ test("学习分析只保留成效、诊断与行动，复盘错题库只放错�
   assert.match(allCss, /\.mn-analysis-action-card/, "下一步复习卡片缺少样式");
   assert.match(view, /taskRow\(\{\s*tag: "button"[\s\S]*?className: "mn-analysis-action-row"/, "优先处理应复用共享 taskRow 组件");
   assert.match(readFileSync(join(sourceRoot, "ui/components.ts"), "utf8"), /export function taskRow\(/, "缺少共享待办任务行组件 taskRow");
-  // 学习分析只放重点（顽固错题 + 巩固到期），全量入口归今日复习，不再重复当前待复习列与开始复习按钮。
-  assert.match(analysis, /data-analysis-leech/, "学习分析缺少顽固错题入口");
+  // 学习分析只放重点（反复错 + 巩固到期），并给分组直接开练入口。
+  assert.match(analysis, /data-analysis-item/, "学习分析缺少题目详情入口");
+  assert.match(analysis, /data-priority-practice/, "学习分析缺少分组直接练入口");
+  assert.match(analysis, /data-analysis-tag-practice/, "薄弱知识点缺少练这组入口");
+  assert.doesNotMatch(analysis, /顽固错题/, "顽固错题旧称呼不得回潮");
   assert.doesNotMatch(analysis, /mn-analysis-start-review|当前待复习/, "学习分析又重复了今日复习的全量列或开始复习按钮");
   assert.doesNotMatch(analysis, /错题队列|mn-analysis-go-bank/, "优先处理卡片不再显示「错题队列」入口");
   assert.doesNotMatch(analysis, /实时待办，不受时间范围影响/, "优先处理标头不再保留副标题文案");
@@ -399,9 +404,10 @@ test("学习分析骨架对齐成效、诊断与行动", () => {
   // 从分析页渲染开始到结束，覆盖成效、诊断和行动的全部模板。
   const analysisStart = view.indexOf("private overviewCard");
   const analysis = view.slice(analysisStart, view.indexOf("private vaultContent"));
-  for (const marker of ["data-analysis-range", "mn-kpi-grid", "mn-kpi-value", "mn-bars-svg", "mn-analysis-tag-card", "mn-analysis-action-card"]) {
+  for (const marker of ["data-analysis-range", "mn-bars-svg", "mn-analysis-tag-card", "mn-analysis-action-card", "data-analysis-tag-practice", "data-priority-practice"]) {
     assert.match(analysis, new RegExp(marker), `学习分析缺少 ${marker}`);
   }
+  assert.doesNotMatch(analysis, /mn-kpi-grid|mn-kpi-value|作答总数|正确率|学习活跃|连续打卡/, "学习分析不再放 KPI 卡片");
   assert.match(analysis, /\[7, 30, 90\]/, "区间控件必须固定为 7/30/90 三档");
   assert.doesNotMatch(analysis, /dataTable\(/, "学习分析不得用表格承载图表");
 
@@ -434,9 +440,9 @@ test("数字与入口文案自解释：不许出现裸分数，同一动作只�
   assert.doesNotMatch(view, /remaining_appearances}\$\{[^}]*\}/, "队列行内不得再出现裸分数或剩余次数");
   assert.doesNotMatch(view, /筛出 \$\{rows\.length\} 题/, "待复习列表标头不再重复展示筛选计数");
   // 状态卡本身就是筛选控件，点卡片切换筛选，不再在下拉选项里重复计数。
-  assert.match(view, /data-bank-card="active"/, "待作答状态卡应是可点筛选控件");
-  assert.match(view, /data-bank-card="leech"/, "顽固错题状态卡应是可点筛选控件");
-  assert.doesNotMatch(view, /待作答 \$\{active\}/, "状态下拉选项里又重复计数");
+  assert.match(view, /data-bank-card="review"/, "待复习状态卡应是可点筛选控件");
+  assert.match(view, /data-bank-card="leech"/, "反复错状态卡应是可点筛选控件");
+  assert.doesNotMatch(view, /待作答|待重现|顽固错题/, "旧状态称呼不得回潮");
   assert.doesNotMatch(view, /累计答错 \$\{card\.schedule\.lapses\} 次/, "题目状态行又堆解释性次数");
 
   // 作答记录、查看原卷、原卷、错题本笔记统一为图标按钮，靠 aria-label/title 提供一致名称。
@@ -458,7 +464,7 @@ test("今日复习合并错题队列，只保留主入口和文件契约", () =>
   assert.match(home, /id: "home-bank"[\s\S]*?mn-tag-dropdown/, "首页缺少待复习列表标头筛选");
   assert.match(home, /data-home-primary/, "首页缺少唯一主入口");
   assert.match(home, /id: "home-bank"[\s\S]*?actions: `[\s\S]*?data-home-primary/, "开始复习按钮应位于列表标头右侧");
-  assert.equal((home.match(/actionButton\(\{[^}]*variant: "primary"/g) || []).length, 1, "今日复习每屏只允许一个实心主按钮");
+  assert.equal((home.match(/variant: "primary"/g) || []).length, 1, "今日复习每屏只允许一个实心主按钮");
   assert.doesNotMatch(home, /mn-home-stats|mn-home-grid|mn-home-papers|mn-home-next|最近卷子|data-home-paper|data-home-next|mn-home-queue/, "首页仍堆叠旧队列块或重复统计");
   assert.match(allCss, /\.mn-task-row \{[^}]*flex-wrap: wrap[^}]*padding: 5px 8px/, "待办任务行应统一走紧凑行距");
   assert.match(view, /taskRow\(\{\s*className: "mn-bank-row"/, "待复习列表应复用共享 taskRow 组件");
@@ -610,5 +616,34 @@ test("复习作答回路：键盘作答、提交后保留选项与反馈补齐�
   // 命令面板入口。
   assert.match(main, /id: "start-review"/, "缺少命令面板「开始今日复习」入口");
   assert.match(main, /view\.startReviewSession\(\)/, "命令应调用 startReviewSession");
-  assert.match(view, /^  startReviewSession\(\): void \{/m, "startReviewSession 需要对命令入口开放");
+  assert.match(view, /^  startReviewSession\(items\?: ReviewSessionItem\[\]\): void \{/m, "startReviewSession 需要对命令入口与子集入口开放");
+});
+
+
+test("首页入口一致与直达练习：默认待复习、搜索、设置收口与分组开练", () => {
+  const main = readFileSync(join(sourceRoot, "main.ts"), "utf8");
+  const settingsTab = readFileSync(join(sourceRoot, "settings-tab.ts"), "utf8");
+  const modalTs = readFileSync(join(sourceRoot, "ui/modals.ts"), "utf8");
+  const homeStart = view.indexOf("private renderHome");
+  const home = view.slice(homeStart, view.indexOf("private setImportStep"));
+  assert.match(view, /private bankStatus: QueueFilter = "review"/, "首页默认筛选必须是待复习队列");
+  assert.match(home, /queueCounts\(this\.state\)/, "首页状态卡必须走统一队列计数");
+  assert.match(home, /filterQueueRows\(this\.state, this\.bankStatus, this\.bankTag, this\.bankQuery\)/, "首页列表必须走统一队列筛选");
+  assert.match(home, /itemsForRows\(this\.state, rows\)/, "首页开始复习必须使用当前可见列表");
+  assert.match(home, /开始复习（\$\{startCount\} 题）/, "首页主按钮必须标明当前题数");
+  assert.match(home, /data-home-search/, "首页缺少题干搜索");
+  assert.match(home, /data-home-search-clear/, "搜索无结果缺少清空入口");
+  assert.match(home, /待复习[\s\S]*巩固中[\s\S]*反复错[\s\S]*已掌握/, "首页状态卡文案未统一为短名词");
+
+  assert.doesNotMatch(view, /data-tab="vault"/, "数据文件不得继续占用顶栏");
+  assert.match(settingsTab, /打开数据文件/, "插件设置页缺少数据文件入口");
+  assert.match(main, /async openDataFiles\(\): Promise<void>/, "插件缺少打开数据文件的方法");
+
+  assert.match(view, /private openQuestionDetail\(/, "题目详情缺少统一打开入口");
+  assert.match(view, /onStartPractice:/, "题目详情未接入练这题");
+  assert.match(modalTs, /data-detail-practice/, "详情弹窗缺少练这题按钮");
+  assert.match(modalTs, /该题未关联卷子/, "无关联卷子时缺少禁用提示");
+  assert.match(view, /结束当前复习并开始？/, "已有会话时切换练习范围缺少确认");
+  assert.match(view, /tagQueueItems\(this\.state, tag\)/, "薄弱知识点未按标签子集开练");
+  assert.match(view, /priorityQueueItems\(this\.state, bucket, todayString\(\)\)/, "优先处理分组未按子集开练");
 });

@@ -754,3 +754,11 @@
   max-width: 340px;
   padding: 4px 8px;
 }
+.mn-bank-search-row {
+  margin-bottom: 8px;
+}
+
+.mn-bank-search-row .mn-search-box {
+  width: min(100%, 320px);
+  height: var(--mn-control-height-sm);
+}

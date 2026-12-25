@@ -136,8 +136,12 @@ export class QuestionDetailModal extends AppModal {
     const correctCount = attempts.filter((attempt) => attempt.is_correct).length;
     const lastAttempt = attempts[attempts.length - 1];
     const answerText = answerOneline(question);
+    const practiceAttrs = links.length ? "data-detail-practice" : "data-detail-practice disabled";
     this.setFrame({
       header: `<h2 class="mn-app-modal-title">详情</h2>`,
+      footer: this.props.onStartPractice
+        ? `<div class="mn-modal-actions">${links.length ? "" : '<span class="mn-detail-hint">该题未关联卷子</span>'}${actionButton({ label: "练这题", variant: "primary", attrs: practiceAttrs })}</div>`
+        : "",
       body: `
         <div class="mn-detail-meta">
           <span class="mn-tag mn-detail-type">${questionTypeLabel(question)}</span>
@@ -184,6 +188,14 @@ export class QuestionDetailModal extends AppModal {
         this.props.onOpenPaper?.(paperId, this.props.questionId);
       });
     });
+    const practiceButton = this.contentEl.querySelector<HTMLButtonElement>("[data-detail-practice]");
+    if (practiceButton && links.length && this.props.onStartPractice) {
+      practiceButton.addEventListener("click", () => {
+        const onStart = this.props.onStartPractice;
+        this.close();
+        onStart?.(this.props.questionId);
+      });
+    }
   }
 }
 
