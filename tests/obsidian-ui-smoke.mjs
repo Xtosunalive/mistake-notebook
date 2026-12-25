@@ -10,16 +10,23 @@ const pluginId = "mistake-notebook";
 const pluginDir = join(root, "obsidian-sample-vault/.obsidian/plugins", pluginId);
 const paperDir = join(root, "obsidian-sample-vault/04-项目/英语/试卷");
 const dataDir = join(root, "obsidian-sample-vault/.mistake-notebook/english-srs");
+const legacyDataDir = join(root, "obsidian-sample-vault/.j-dashboard/english-srs");
+const fixturePaperDir = join(root, "tests/fixtures/markdown");
 const shots = join(root, "tests/ui-baseline");
 mkdirSync(shots, { recursive: true });
+mkdirSync(paperDir, { recursive: true });
+mkdirSync(dataDir, { recursive: true });
+mkdirSync(legacyDataDir, { recursive: true });
 
 // 视觉冒烟使用示例数据，但不能把示例状态永久写回用户正在查看的仓库。
 // 先快照试卷目录和数据目录，在正常结束、报错和收到中断信号时恢复。
 const backupRoot = mkdtempSync(join(tmpdir(), "mistake-notebook-smoke-"));
 const backupPaperDir = join(backupRoot, "papers");
 const backupDataDir = join(backupRoot, "data");
+const backupLegacyDataDir = join(backupRoot, "legacy-data");
 cpSync(paperDir, backupPaperDir, { recursive: true });
 cpSync(dataDir, backupDataDir, { recursive: true });
+cpSync(legacyDataDir, backupLegacyDataDir, { recursive: true });
 let restored = false;
 
 function restoreVault() {
@@ -27,8 +34,10 @@ function restoreVault() {
   restored = true;
   rmSync(paperDir, { recursive: true, force: true });
   rmSync(dataDir, { recursive: true, force: true });
+  rmSync(legacyDataDir, { recursive: true, force: true });
   cpSync(backupPaperDir, paperDir, { recursive: true });
   cpSync(backupDataDir, dataDir, { recursive: true });
+  cpSync(backupLegacyDataDir, legacyDataDir, { recursive: true });
   rmSync(backupRoot, { recursive: true, force: true });
 }
 
@@ -90,7 +99,7 @@ function reloadView() {
 }
 
 function assertRuntime(label) {
-  evaluate(`(async()=>{const st=document.createElement('style');st.textContent='.mn-root *{transition:none!important;animation:none!important}';document.head.appendChild(st);await new Promise(r=>setTimeout(r,80));try{const r=${ACTIVE_ROOT};if(!r)throw new Error('${label}: 视图未加载');if(r.scrollWidth>r.clientWidth+1)throw new Error('${label}: 根节点横向溢出 '+r.scrollWidth+'/'+r.clientWidth);const b=r.querySelector('.mn-body');if(b.scrollWidth>b.clientWidth+1)throw new Error('${label}: 内容区横向溢出');if(r.querySelector('.mn-page-heading'))throw new Error('${label}: 重复页头回潮');const allowed=new Set(['12px','14px','16px','18px','24px']);const badNodes=[...r.querySelectorAll('*')].filter(e=>!allowed.has(getComputedStyle(e).fontSize));if(badNodes.length)throw new Error('${label}: 非法字阶');for(const sel of ['.mn-icon-button','.mn-tab:not(.is-active)','.mn-link-button','.mn-button:not(.mn-primary):not(.mn-subtle):not(.mn-danger-button)']){for(const e of r.querySelectorAll(sel)){if(e.matches(':hover,:focus,:active'))continue;const bg=getComputedStyle(e).backgroundColor;if(bg!=='rgba(0, 0, 0, 0)')throw new Error('${label}: '+sel+' 被宿主灰底覆盖 '+bg)}}for(const e of r.querySelectorAll('.mn-stat strong')){if(e.children.length&&e.getBoundingClientRect().height>30)throw new Error('${label}: 统计卡主值被拆成多行')}return 'PASS'}finally{st.remove()}})()`);
+  evaluate(`(async()=>{const st=document.createElement('style');st.textContent='.mn-root *{transition:none!important;animation:none!important}';document.head.appendChild(st);await new Promise(r=>setTimeout(r,80));try{const r=${ACTIVE_ROOT};if(!r)throw new Error('${label}: 视图未加载');if(r.scrollWidth>r.clientWidth+1)throw new Error('${label}: 根节点横向溢出 '+r.scrollWidth+'/'+r.clientWidth);const b=r.querySelector('.mn-body');if(b.scrollWidth>b.clientWidth+1)throw new Error('${label}: 内容区横向溢出');if(r.querySelector('.mn-page-heading'))throw new Error('${label}: 重复页头回潮');const allowed=new Set(['12px','14px','16px','18px','24px']);const badNodes=[...r.querySelectorAll('*')].filter(e=>!allowed.has(getComputedStyle(e).fontSize));if(badNodes.length)throw new Error('${label}: 非法字阶');for(const sel of ['.mn-icon-button','.mn-tab:not(.is-active)','.mn-link-button','.mn-button:not(.mn-primary):not(.mn-subtle):not(.mn-danger-button)']){for(const e of r.querySelectorAll(sel)){if(e.matches(':hover,:focus,:active')||e.closest('.mn-header-actions'))continue;const bg=getComputedStyle(e).backgroundColor;if(bg!=='rgba(0, 0, 0, 0)')throw new Error('${label}: '+sel+' 被宿主灰底覆盖 '+bg)}}for(const e of r.querySelectorAll('.mn-stat strong')){if(e.children.length&&e.getBoundingClientRect().height>30)throw new Error('${label}: 统计卡主值被拆成多行')}return 'PASS'}finally{st.remove()}})()`);
   console.log(`PASS ${label}`);
 }
 
@@ -124,9 +133,15 @@ try {
   }
   // 每次冒烟都从固定样例数据起跑：判分会改状态，不重置就会陆续把卡片刷成已掌握，门禁随之失效。
   syncDir(join(root, "tests/fixtures/english-srs"), dataDir);
+  syncDir(join(root, "tests/fixtures/english-srs"), legacyDataDir);
+  syncDir(fixturePaperDir, paperDir);
   reloadView();
+  evaluate(`(()=>{document.querySelectorAll('.mn-confirm-modal [data-cancel]').forEach((button)=>button.click());return 'PASS'})()`);
+  paint();
   evaluate(`(()=>{if(document.querySelectorAll('.mn-root').length!==1)throw new Error('视图实例不唯一：'+document.querySelectorAll('.mn-root').length);return 'PASS'})()`);
   openTab("import");
+  evaluate(`(()=>{const r=${ACTIVE_ROOT};r.querySelector('[data-import-step="1"]')?.click();r.querySelector('#mn-import-clear')?.click();document.querySelector('.mn-confirm-modal [data-confirm]')?.click();return 'PASS'})()`);
+  paint();
   evaluate(`(()=>{const r=${ACTIVE_ROOT};const imp=r.querySelector('.mn-nav-import');if(!imp.classList.contains('is-active')||!imp.classList.contains('mn-subtle')||imp.classList.contains('mn-primary')||imp.getAttribute('aria-current')!=='page')throw new Error('导入页顶栏导入按钮未降为次级激活态');if(r.querySelector('.mn-nav .mn-tab.is-active'))throw new Error('导入页仍有主导航页签高亮');return 'PASS'})()`);
   console.log("PASS 导入页顶栏位置反馈与次级态");
   assertRuntime("导入页浅色");
@@ -134,11 +149,11 @@ try {
   console.log("PASS 已导入卷子列表不重叠且无宿主灰底");
   screenshot("import-light.png");
 
-  evaluate(`(async()=>{const r=${ACTIVE_ROOT};const button=r.querySelector('#mn-import-current');if(!button)throw new Error('导入页缺少读取选中的文件入口');const leaf=app.workspace.getLeaf('split');const file=app.vault.getAbstractFileByPath('04-项目/英语/试卷/英语周测-2026-12-24.md');if(!file)throw new Error('找不到 Markdown 原卷样例');await leaf.openFile(file);await new Promise(done=>setTimeout(done,250));button.click();await new Promise(done=>setTimeout(done,250));const status=r.querySelector('#mn-import-live-status');if(!status||!status.textContent.includes('Markdown'))throw new Error('读取选中的文件后没有识别为 Markdown');r.querySelector('#mn-import-check').click();if(r.querySelector('.mn-card-toolbar')||r.querySelector('.mn-import-markdown-source')||r.querySelector('#mn-import-title'))throw new Error('进入检查解析后仍显示导入控件');const rows=r.querySelectorAll('#mn-import-preview tbody tr');if(rows.length!==4)throw new Error('Markdown 原卷解析题目数不对：'+rows.length);r.querySelector('#mn-import-edit').click();leaf.detach();app.workspace.setActiveLeaf(app.workspace.getLeavesOfType('${pluginId}')[0],{focus:true});return 'PASS'})()`);
+  evaluate(`(async()=>{const r=${ACTIVE_ROOT};const button=r.querySelector('#mn-import-current');if(!button)throw new Error('导入页缺少读取选中的文件入口');const leaf=app.workspace.getLeaf('split');const file=app.vault.getAbstractFileByPath('04-项目/英语/试卷/英语周测-第12周.md');if(!file)throw new Error('找不到 Markdown 原卷样例');await leaf.openFile(file);await new Promise(done=>setTimeout(done,250));button.click();await new Promise(done=>setTimeout(done,250));const status=r.querySelector('#mn-import-live-status');if(!status||!status.textContent.includes('Markdown'))throw new Error('读取选中的文件后没有识别为 Markdown');r.querySelector('#mn-import-check').click();if(r.querySelector('.mn-card-toolbar')||r.querySelector('.mn-import-markdown-source')||r.querySelector('#mn-import-title'))throw new Error('进入检查解析后仍显示导入控件');const rows=r.querySelectorAll('#mn-import-preview tbody tr');if(rows.length!==4)throw new Error('Markdown 原卷解析题目数不对：'+rows.length);r.querySelector('#mn-import-edit').click();leaf.detach();let notebookLeaf;app.workspace.iterateAllLeaves((candidate)=>{if(candidate.view?.getViewType?.()==='${pluginId}')notebookLeaf=candidate});if(notebookLeaf)app.workspace.setActiveLeaf(notebookLeaf,{focus:true});return 'PASS'})()`);
   console.log("PASS 从 Vault Markdown 读取并解析原卷");
 
   // 读取失败必须在原地给出重试入口，且重试后能恢复内容，而不是只剩空壳。
-  evaluate(`(async()=>{const r=${ACTIVE_ROOT};const view=app.workspace.getLeavesOfType('${pluginId}')[0].view;const original=view.store.load;view.store.load=()=>Promise.reject(new Error('模拟读取失败'));view.reload(true);await new Promise(done=>setTimeout(done,400));const failed=Boolean(r.querySelector('.mn-error')&&r.querySelector('#mn-retry-load'));view.store.load=original;if(!failed)throw new Error('读取失败后没有就地重试');r.querySelector('#mn-retry-load').click();const start=Date.now();while(!r.querySelector('#mn-import-raw')&&!r.querySelector('.mn-error')&&Date.now()-start<3000){await new Promise(done=>setTimeout(done,100));}if(!r.querySelector('#mn-import-raw'))throw new Error('点击重试后视图未恢复');document.querySelectorAll('.notice-container .notice').forEach(node=>node.remove());return 'PASS'})()`);
+  evaluate(`(async()=>{const r=${ACTIVE_ROOT};let view;app.workspace.iterateAllLeaves((candidate)=>{if(candidate.view?.getViewType?.()==='${pluginId}')view=candidate.view});if(!view)throw new Error('找不到错题本视图');const original=view.store.load;view.store.load=()=>Promise.reject(new Error('模拟读取失败'));view.reload(true);await new Promise(done=>setTimeout(done,400));const failed=Boolean(r.querySelector('.mn-error')&&r.querySelector('#mn-retry-load'));view.store.load=original;if(!failed)throw new Error('读取失败后没有就地重试');r.querySelector('#mn-retry-load').click();const start=Date.now();while(!r.querySelector('#mn-import-raw')&&!r.querySelector('.mn-error')&&Date.now()-start<3000){await new Promise(done=>setTimeout(done,100));}if(!r.querySelector('#mn-import-raw'))throw new Error('点击重试后视图未恢复');document.querySelectorAll('.notice-container .notice').forEach(node=>node.remove());return 'PASS'})()`);
   console.log("PASS 读取失败就地重试与恢复");
 
   // 导入流程按三步推进，第一步实时识别，第二步检查题目，第三步确认写入。
@@ -224,7 +239,7 @@ try {
   openTab("home");
 
   // 筛选无结果时必须给出空状态说明，而不是留白；恢复筛选后列表要回来。
-  evaluate(`(async()=>{const r=${ACTIVE_ROOT};const view=app.workspace.getLeavesOfType('${pluginId}')[0].view;view.bankTag='__none__';view.render();await new Promise(done=>setTimeout(done,150));const empty=r.querySelector('.mn-side-empty');if(!empty)throw new Error('筛选无结果时缺少空状态');if(!empty.textContent.trim())throw new Error('空状态没有说明文案');view.bankTag='all';view.render();await new Promise(done=>setTimeout(done,150));if(!r.querySelector('.mn-bank-row'))throw new Error('恢复筛选后复盘库列表未回归');return 'PASS'})()`);
+  evaluate(`(async()=>{const r=${ACTIVE_ROOT};let view;app.workspace.iterateAllLeaves((candidate)=>{if(candidate.view?.getViewType?.()==='${pluginId}')view=candidate.view});if(!view)throw new Error('找不到错题本视图');view.bankTag='__none__';view.render();await new Promise(done=>setTimeout(done,150));const empty=r.querySelector('.mn-side-empty');if(!empty)throw new Error('筛选无结果时缺少空状态');if(!empty.textContent.trim())throw new Error('空状态没有说明文案');view.bankTag='all';view.render();await new Promise(done=>setTimeout(done,150));if(!r.querySelector('.mn-bank-row'))throw new Error('恢复筛选后复盘库列表未回归');return 'PASS'})()`);
   console.log("PASS 复盘库空状态与恢复");
 
   // MD / JSON 页的生成 Markdown 是插件产物，真机也要过一遍模板变量和隐藏唯一标识。

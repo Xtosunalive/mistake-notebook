@@ -1,6 +1,6 @@
 import { Plugin, WorkspaceLeaf } from "obsidian";
 import { MistakeNotebookStore } from "./adapters/store";
-import { DEFAULT_SETTINGS, VIEW_TYPE_MISTAKE_NOTEBOOK } from "./settings";
+import { DEFAULT_DATA_FOLDER, DEFAULT_SETTINGS, LEGACY_DATA_FOLDER, VIEW_TYPE_MISTAKE_NOTEBOOK } from "./settings";
 import { MistakeNotebookSettingTab } from "./settings-tab";
 import type { MistakeNotebookSettings } from "./types";
 import { MistakeNotebookView } from "./view";
@@ -43,7 +43,37 @@ export default class MistakeNotebookPlugin extends Plugin {
   }
 
   async loadSettings(): Promise<void> {
-    this.settings = Object.assign({}, DEFAULT_SETTINGS, (await this.loadData()) || {});
+    const saved = (await this.loadData()) || {};
+    const usesLegacyDataFolder = saved.dataFolder === LEGACY_DATA_FOLDER;
+    this.settings = Object.assign({}, DEFAULT_SETTINGS, saved, usesLegacyDataFolder ? { dataFolder: DEFAULT_DATA_FOLDER } : {});
+    if (usesLegacyDataFolder) {
+      await this.migrateLegacyDataFolder();
+      await this.saveData(this.settings);
+    }
+  }
+
+  private async migrateLegacyDataFolder(): Promise<void> {
+    const adapter = this.app.vault.adapter;
+    if (!(await adapter.exists(LEGACY_DATA_FOLDER))) return;
+
+    let current = "";
+    for (const part of DEFAULT_DATA_FOLDER.split("/").filter(Boolean)) {
+      current = current ? `${current}/${part}` : part;
+      if (!(await adapter.exists(current))) await adapter.mkdir(current);
+    }
+
+    const legacyFiles = await adapter.list(LEGACY_DATA_FOLDER);
+    for (const sourcePath of legacyFiles.files) {
+      const fileName = sourcePath.slice(`${LEGACY_DATA_FOLDER}/`.length);
+      const targetPath = `${DEFAULT_DATA_FOLDER}/${fileName}`;
+      const source = await adapter.read(sourcePath);
+      if (await adapter.exists(targetPath)) {
+        const target = await adapter.read(targetPath);
+        const normalizedTarget = target.trim();
+        if (normalizedTarget && normalizedTarget !== "[]" && normalizedTarget !== "{}") continue;
+      }
+      await adapter.write(targetPath, source);
+    }
   }
 
   async updateSettings(next: MistakeNotebookSettings): Promise<void> {

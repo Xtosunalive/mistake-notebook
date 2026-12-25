@@ -2,6 +2,7 @@ import type { MistakeNotebookSettings, ReviewConfig } from "./types";
 
 export const VIEW_TYPE_MISTAKE_NOTEBOOK = "mistake-notebook";
 export const DEFAULT_DATA_FOLDER = ".mistake-notebook/english-srs";
+export const LEGACY_DATA_FOLDER = ".j-dashboard/english-srs";
 
 export const DEFAULT_SETTINGS: MistakeNotebookSettings = {
   dataFolder: DEFAULT_DATA_FOLDER,
