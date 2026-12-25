@@ -1,0 +1,6 @@
+#!/bin/sh
+# mistake-notebook pre-commit hook: fast subset of the verify gate.
+# Activated locally via: npm run hooks:install (git config core.hooksPath .githooks)
+
+set -e
+npm run test:ui && npm run typecheck
