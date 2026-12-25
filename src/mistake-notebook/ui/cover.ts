@@ -203,8 +203,11 @@ export function coverOptions(state: ReviewCoverState): { id: string; label: stri
   return options;
 }
 
+const IMAGE_FILE_PATTERN = /\.(?:png|jpe?g|jfif|webp|gif|bmp|avif|svg)$/i;
+
 export async function fileToCoverDataUrl(file: File): Promise<string> {
-  if (!file.type.startsWith("image/")) throw new Error("请选择图片文件");
+  const isImage = file.type ? file.type.startsWith("image/") : IMAGE_FILE_PATTERN.test(file.name || "");
+  if (!isImage) throw new Error("请选择图片文件");
   const dataUrl = await readFileAsDataUrl(file);
   const image = await loadImage(dataUrl);
   const maxWidth = 1600;

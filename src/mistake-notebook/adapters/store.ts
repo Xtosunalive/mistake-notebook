@@ -28,6 +28,7 @@ import {
   questionTitle,
   safeFileName,
   stemKey,
+  stripBom,
   todayString,
 } from "../utils";
 import { gradeAnswer } from "../domain/grading";
@@ -181,15 +182,20 @@ export class MistakeNotebookStore {
       await adapter.rename(temporary, path);
       return;
     } catch {
+      // Windows（OneDrive / Defender / 文件索引占用）下覆盖 rename 可能报 EPERM/EBUSY，回退直接写盘并安全清理临时文件。
       await adapter.write(path, content);
-      if (await adapter.exists(temporary)) await adapter.remove(temporary);
+      try {
+        if (await adapter.exists(temporary)) await adapter.remove(temporary);
+      } catch {
+        // 主文件已落盘，临时文件删除受阻不应打断当前事务。
+      }
     }
   }
 
   private async readJson<T>(path: string, fallback: T): Promise<T> {
     const adapter = this.app.vault.adapter;
     if (!(await adapter.exists(path))) return fallback;
-    const raw = await adapter.read(path);
+    const raw = stripBom(await adapter.read(path));
     if (!raw.trim()) return fallback;
     try {
       return JSON.parse(raw) as T;
@@ -220,7 +226,7 @@ export class MistakeNotebookStore {
   private async readJsonLines<T>(path: string): Promise<T[]> {
     const adapter = this.app.vault.adapter;
     if (!(await adapter.exists(path))) return [];
-    const raw = await adapter.read(path);
+    const raw = stripBom(await adapter.read(path));
     const rows: T[] = [];
     const lines = raw.split(/\r?\n/);
     for (let index = 0; index < lines.length; index += 1) {
@@ -302,9 +308,9 @@ export class MistakeNotebookStore {
       ["config.json", this.state.config],
       ["daily_log.json", this.state.daily_log],
     ];
-    await Promise.all(
-      writes.map(([name, value]) => this.writeAtomic(this.path(name), `${JSON.stringify(value, null, 2)}\n`)),
-    );
+    for (const [name, value] of writes) {
+      await this.writeAtomic(this.path(name), `${JSON.stringify(value, null, 2)}\n`);
+    }
   }
 
   private async appendLines(path: string, rows: unknown[]): Promise<void> {
@@ -420,7 +426,7 @@ export class MistakeNotebookStore {
     const file = this.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) return null;
     try {
-      const content = await this.app.vault.read(file);
+      const content = stripBom(await this.app.vault.read(file));
       const paperId = content.match(/^paper_id:\s*([^\s]+)\s*$/m)?.[1]?.replace(/^['"]|['"]$/g, "") || "";
       const generated = /^mistake_notebook_source:\s*["']?true["']?\s*$/m.test(content);
       const unresolved = /\{\{[^}]+\}\}/.test(paperId);

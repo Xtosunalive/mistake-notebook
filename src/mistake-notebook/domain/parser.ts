@@ -41,7 +41,8 @@ function isMarkdownMetadataLine(line: string): boolean {
 
 function parseMarkdownInput(text: string): ParseResult {
   const lines = text
-    .replace(/\r\n/g, "\n")
+    .replace(/^\uFEFF/, "")
+    .replace(/\r\n?/g, "\n")
     .replace(/<!--[\s\S]*?-->/g, "")
     .replace(/&lt;!--[\s\S]*?--&gt;/g, "")
     .split("\n");
@@ -88,7 +89,7 @@ function parseMarkdownInput(text: string): ParseResult {
 }
 
 export function parseBatchInput(raw: string): ParseResult {
-  const text = String(raw || "").trim();
+  const text = String(raw || "").replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").trim();
   if (!text) return { items: [], format: "empty", error: null, warnings: [] };
 
   if (/(^|\n)#{2,4}\s+Q\d+\s+/i.test(text)) return parseMarkdownInput(text);

@@ -16,7 +16,7 @@ import {
 import { generateNotebookMarkdown, generatePaperMarkdown, questionHeading } from "../src/mistake-notebook/adapters/markdown";
 import { DEFAULT_REVIEW_CONFIG } from "../src/mistake-notebook/settings";
 import type { Attempt, NotebookState, Question, RoundLog } from "../src/mistake-notebook/types";
-import { addDays, emptyState, reconcileMissingPapers, stemKey } from "../src/mistake-notebook/utils";
+import { addDays, emptyState, joinPath, reconcileMissingPapers, safeFileName, stemKey, stripBom } from "../src/mistake-notebook/utils";
 
 let passed = 0;
 function test(name: string, run: () => void): void {
@@ -421,6 +421,38 @@ test("原卷源文件缺失时同步清理卷子、关联与孤立题目卡片",
   assert.deepEqual(state.questions.map((question) => question.qid), ["q2"]);
   assert.deepEqual(state.cards.map((card) => card.qid), ["q2"]);
   assert.deepEqual(state.paper_links.map((link) => link.paper_id), ["p2"]);
+});
+
+test("Windows 路径归一化、保留设备名与非法文件名清洗", () => {
+  assert.equal(joinPath("04-项目\\英语\\试卷", "周测\\第1周.md"), "04-项目/英语/试卷/周测/第1周.md");
+  assert.equal(safeFileName("CON"), "_CON");
+  assert.equal(safeFileName("aux.md"), "_aux.md");
+  assert.equal(safeFileName("com1"), "_com1");
+  assert.equal(safeFileName("LPT9"), "_LPT9");
+  assert.equal(safeFileName("周测\x00第1周. . "), "周测-第1周");
+  const longWithTrailingDot = `${"a".repeat(99)}. tail`;
+  assert.equal(safeFileName(longWithTrailingDot).endsWith("."), false);
+  assert.equal(safeFileName(longWithTrailingDot).endsWith(" "), false);
+  assert.equal(stripBom("\uFEFF{\"ok\":true}"), "{\"ok\":true}");
+});
+
+test("UTF-8 BOM 与 CRLF 换行兼容（JSON / Markdown / PIPE）", () => {
+  const jsonWithBom = `\uFEFF[\r\n  {"stem":"The bridge ___ in 1998.","answer":"was built"}\r\n]`;
+  const parsedJson = parseBatchInput(jsonWithBom);
+  assert.equal(parsedJson.format, "JSON");
+  assert.equal(parsedJson.error, null);
+  assert.equal(parsedJson.items.length, 1);
+
+  const mdWithBom = `\uFEFF## Q1 虚拟语气\r\nIf I ___ you, I would go.\r\n- A. am\r\n- B. were\r\n> **答案：** B\r\n#语法/虚拟语气\r\n`;
+  const parsedMd = parseBatchInput(mdWithBom);
+  assert.equal(parsedMd.format, "MARKDOWN");
+  assert.equal(parsedMd.items.length, 1);
+  assert.equal(parsedMd.items[0].answer, "B");
+
+  const pipeWithCr = "\uFEFFHe ___ here. | | lives | live | 三单 | 语法/时态\rShe ___ home. | | went | go | 过去式 | 语法/时态";
+  const parsedPipe = parseBatchInput(pipeWithCr);
+  assert.equal(parsedPipe.format, "PIPE");
+  assert.equal(parsedPipe.items.length, 2);
 });
 
 console.log(`\nDomain acceptance passed: ${passed} tests`);

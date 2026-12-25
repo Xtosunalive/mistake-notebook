@@ -70,8 +70,8 @@
   --mn-text: var(--sh-foreground);
   --mn-muted: var(--sh-muted-foreground);
 
-  --mn-font: var(--font-interface, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
-  --mn-font-mono: var(--font-monospace, ui-monospace, SFMono-Regular, Menlo, monospace);
+  --mn-font: var(--font-interface, -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif);
+  --mn-font-mono: var(--font-monospace, ui-monospace, "Cascadia Mono", Consolas, SFMono-Regular, Menlo, monospace);
   --mn-font-xs: 12px;
   --mn-font-sm: 14px;
   --mn-font-md: 16px;
