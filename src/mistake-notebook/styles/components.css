@@ -14,7 +14,7 @@
   box-shadow: var(--mn-card-shadow);
 }
 
-/* 统一模块卡片：对齐 J Dashboard ModuleCard（标题标头 + 操作区 + WAAPI 折叠）。 */
+/* 统一模块卡片：标准卡片标头（标题 + 操作区 + WAAPI 折叠）。 */
 .mn-card.mn-collapse-card {
   padding: 0;
   overflow: hidden;
@@ -209,7 +209,7 @@
   opacity: 0;
 }
 
-/* J Dashboard 待办任务行：无卡片边框的紧凑列表行，圆形勾选位 + 文本 + 到期胶囊 + 来源行。 */
+/* 待办任务行：无卡片边框的紧凑列表行，圆形勾选位 + 文本 + 到期胶囊 + 来源行。 */
 .mn-task-list {
   display: flex;
   flex-direction: column;
@@ -1388,7 +1388,7 @@
   gap: 12px;
 }
 
-/* 状态卡对齐 J Dashboard 的排版：无图标，24px 粗体数值 + 12px 标签，文字统一正文色，选中只换主题色细框。 */
+/* 状态卡统一排版：无图标，24px 粗体数值 + 12px 标签，文字统一正文色，选中只换主题色细框。 */
 .mn-root button.mn-stat-btn {
   display: block;
   box-sizing: border-box;

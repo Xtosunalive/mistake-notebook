@@ -145,7 +145,7 @@ export class MistakeNotebookView extends ItemView {
     await this.reload();
     this.registerDataFolderEvents();
     this.registerInterval(window.setInterval(() => void this.scanDueInBackground(), 30 * 60 * 1000));
-    // Obsidian 不索引点目录（.j-dashboard）里的文件，vault 事件不会触发；用轻量 stat 轮询兜底外部修改。
+    // Obsidian 不索引点目录（.mistake-notebook）里的文件，vault 事件不会触发；用轻量 stat 轮询兜底外部修改。
     this.registerInterval(window.setInterval(() => void this.pollDataChanges(), 3000));
     this.registerDomEvent(window, "focus", () => void this.scanDueInBackground());
     this.scheduleDayRollover();
@@ -164,7 +164,7 @@ export class MistakeNotebookView extends ItemView {
 
   private loadCollapsedCards(): void {
     try {
-      const raw = window.localStorage.getItem("j-dashboard-mistake-notebook:collapsed-cards");
+      const raw = window.localStorage.getItem("mistake-notebook:collapsed-cards");
       if (!raw) return;
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) this.collapsedCards = new Set(parsed.filter((id) => typeof id === "string"));
@@ -175,7 +175,7 @@ export class MistakeNotebookView extends ItemView {
 
   private saveCollapsedCards(): void {
     try {
-      window.localStorage.setItem("j-dashboard-mistake-notebook:collapsed-cards", JSON.stringify([...this.collapsedCards]));
+      window.localStorage.setItem("mistake-notebook:collapsed-cards", JSON.stringify([...this.collapsedCards]));
     } catch {
       // 忽略隐私模式或存储配额限制，折叠本身仍生效。
     }

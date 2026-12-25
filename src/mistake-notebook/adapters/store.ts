@@ -74,7 +74,7 @@ export class MistakeNotebookStore {
   }
 
   get dataFolder(): string {
-    return cleanFolder(this.getSettings().dataFolder) || ".j-dashboard/english-srs";
+    return cleanFolder(this.getSettings().dataFolder) || ".mistake-notebook/english-srs";
   }
 
   get paperFolder(): string {
@@ -130,7 +130,7 @@ export class MistakeNotebookStore {
       wrong_count: "0",
       source_hash: "",
       updated_at: nowIso(),
-      j_dashboard_source: "true",
+      mistake_notebook_source: "true",
       questions: [
         "<!--",
         "填写题目时保留以下结构。导入时插件会识别 Q 标题、题干、选项、答案、解析和标签。",
@@ -422,7 +422,7 @@ export class MistakeNotebookStore {
     try {
       const content = await this.app.vault.read(file);
       const paperId = content.match(/^paper_id:\s*([^\s]+)\s*$/m)?.[1]?.replace(/^['"]|['"]$/g, "") || "";
-      const generated = /^j_dashboard_source:\s*["']?true["']?\s*$/m.test(content);
+      const generated = /^mistake_notebook_source:\s*["']?true["']?\s*$/m.test(content);
       const unresolved = /\{\{[^}]+\}\}/.test(paperId);
       return paperId && generated && !unresolved ? { paperId, generated } : null;
     } catch {

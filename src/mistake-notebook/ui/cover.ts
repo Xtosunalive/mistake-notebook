@@ -2,7 +2,7 @@
  * 复习会话顶部封面：4 张内置 SVG 背景画 + 用户本地上传照片。
  * 选择结果（含压缩后的自定义照片 Data URL）写入 localStorage，下次进入直接恢复。
  */
-export const COVER_STORAGE_KEY = "j-dashboard-mistake-notebook:review-cover";
+export const COVER_STORAGE_KEY = "mistake-notebook:review-cover";
 
 export interface CoverPreset {
   id: string;

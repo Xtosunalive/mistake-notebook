@@ -1,0 +1,7 @@
+{
+  "wrong_delay_days": 2,
+  "wrong_repeat_count": 2,
+  "right_delay_days": 5,
+  "right_repeat_count": 1,
+  "leech_threshold": 3
+}

@@ -1,5 +1,5 @@
 /*
- * J Dashboard 错题本主题令牌
+ * Mistake Notebook 错题本主题令牌
  *
  * 原则：完全跟随 Obsidian 宿主主题（浅色/暗色、强调色、边框、字体都由宿主提供），
  * 不自带背景图案、不写死颜色；只统一尺度（字号 12/14/16/18、圆角 10/6、间距节奏）。
@@ -35,7 +35,7 @@
   --sh-warning: var(--color-orange);
   --sh-hover: var(--background-modifier-hover);
   --sh-shadow: none;
-  /* 白底卡片用 J Dashboard 同款的极轻双层阴影，靠柔光而不是重边框拉层次。 */
+  /* 白底卡片用极轻双层阴影，靠柔光而不是重边框拉层次。 */
   --sh-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.025), 0 4px 14px rgba(0, 0, 0, 0.03);
   --sh-card-shadow-hover: 0 2px 4px rgba(0, 0, 0, 0.04), 0 6px 18px rgba(0, 0, 0, 0.06);
   /* 复习封面：图片始终压深色蒙层，文字与控件固定用白字。 */
@@ -76,17 +76,17 @@
   --mn-font-sm: 14px;
   --mn-font-md: 16px;
   --mn-font-lg: 18px;
-  /* 状态卡主数值对齐 J Dashboard 的 24px，仅此一处使用。 */
+  /* 状态卡主数值使用 24px，仅此一处使用。 */
   --mn-font-stat: 24px;
-  /* 统一模块卡片标头（含内嵌页签）对齐 J Dashboard 的 14px。 */
+  /* 统一模块卡片标头（含内嵌页签）使用 14px。 */
   --mn-font-card-title: 14px;
-  /* 任务列表正文对齐 J Dashboard 待办的 12.5px。 */
+  /* 任务列表正文使用 12.5px。 */
   --mn-font-task: 12.5px;
   /* 间距节奏：统一按 2px 网格；1px 仅用于发丝线或基线微调，任务行 5px 专用于锁定 54px 行高。 */
 
   --mn-radius: 10px;
   --mn-radius-sm: 6px;
-  /* J Dashboard 任务胶囊 / 分段胶囊使用完整药丸圆角。 */
+  /* 任务胶囊 / 分段胶囊使用完整药丸圆角。 */
   --mn-radius-pill: 999px;
   --mn-control-radius: 6px;
   --mn-button-radius: 6px;
