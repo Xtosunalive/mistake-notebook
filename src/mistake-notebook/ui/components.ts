@@ -113,10 +113,8 @@ export interface CollapsibleCardOptions {
   actions?: string;
   body: string;
   collapsed?: boolean;
-  /** nested：嵌在父卡片正文里的无外框子板块；tabs：把页签并进模块卡片标头。 */
-  variant?: "nested" | "tabs";
-  /** 标头内嵌页签，放在标题和右侧操作之间。 */
-  headerExtra?: string;
+  /** 嵌在父卡片正文里的无外框子板块。 */
+  variant?: "nested";
   className?: string;
   titleAttr?: string;
 }
@@ -130,13 +128,12 @@ const CARD_DURATION_HEIGHT_MAX = 310;
 
 export function collapsibleCard(options: CollapsibleCardOptions): string {
   const collapsed = options.collapsed === true;
-  const classes = ["mn-card", "mn-collapse-card", "is-collapsible", options.variant === "nested" ? "mn-card--nested" : "", options.variant === "tabs" ? "mn-card--tabs" : "", options.className || "", collapsed ? "is-collapsed" : ""].filter(Boolean).join(" ");
+  const classes = ["mn-card", "mn-collapse-card", "is-collapsible", options.variant === "nested" ? "mn-card--nested" : "", options.className || "", collapsed ? "is-collapsed" : ""].filter(Boolean).join(" ");
   const titleAttr = options.titleAttr ? ` title="${escapeHtml(options.titleAttr)}"` : "";
   return `<section class="${classes}" data-collapse-card="${escapeHtml(options.id)}">
     <div class="mn-card-head" data-card-head="${escapeHtml(options.id)}" role="heading" aria-level="2" tabindex="0" aria-expanded="${!collapsed}">
       <span class="mn-card-head-title"${titleAttr}>${options.title}</span>
       ${options.subtitle ? `<span class="mn-card-head-sub">${escapeHtml(options.subtitle)}</span>` : ""}
-      ${options.headerExtra ? `<div class="mn-card-head-extra">${options.headerExtra}</div>` : ""}
       ${options.actions ? `<div class="mn-card-head-actions" data-card-actions>${options.actions}</div>` : ""}
     </div>
     <div class="mn-card-body"${collapsed ? " hidden" : ""}>${options.body}</div>

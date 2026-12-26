@@ -1,4 +1,6 @@
 import {
+  BarController,
+  BarElement,
   CategoryScale,
   Chart,
   Filler,
@@ -11,7 +13,7 @@ import {
 import type { ChartConfiguration, ScriptableContext } from "chart.js";
 import type { DayPoint, RangeStats } from "../domain/analysis";
 
-Chart.register(CategoryScale, LinearScale, LineController, LineElement, PointElement, Filler, Tooltip);
+Chart.register(BarController, BarElement, CategoryScale, LinearScale, LineController, LineElement, PointElement, Filler, Tooltip);
 
 export type AnswerTrendChart = Chart<"line", number[], string>;
 
@@ -209,4 +211,32 @@ export function mountAnswerTrendChart(
   };
 
   return new Chart(canvas, config);
+}
+
+/** 每行有独立的标签和按钮，长标签可以换行。各行使用同一量程，翻页与筛选时保持可比。 */
+export function mountTagBar(canvas: HTMLCanvasElement, value: number, max: number) {
+  const style = getComputedStyle(canvas);
+  return new Chart(canvas, {
+    type: "bar",
+    data: {
+      labels: [""],
+      datasets: [{
+        data: [value],
+        backgroundColor: style.color,
+        borderSkipped: false,
+        borderRadius: Number.parseFloat(style.getPropertyValue("--mn-radius-sm")),
+        barPercentage: 1,
+        categoryPercentage: 1,
+      }],
+    },
+    options: {
+      indexAxis: "y",
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: false,
+      events: [],
+      plugins: { tooltip: { enabled: false }, legend: { display: false } },
+      scales: { x: { min: 0, max, display: false }, y: { display: false } },
+    },
+  });
 }

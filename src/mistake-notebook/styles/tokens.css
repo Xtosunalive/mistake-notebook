@@ -67,6 +67,7 @@
   --mn-border-strong: var(--sh-border-strong);
   --mn-text: var(--sh-foreground);
   --mn-muted: var(--sh-muted-foreground);
+  --mn-chart-bar: color-mix(in srgb, var(--sh-destructive) 80%, var(--mn-surface));
   --mn-chart-grid: color-mix(in srgb, var(--mn-border) 55%, transparent);
   --mn-chart-mean: color-mix(in srgb, var(--mn-muted) 60%, transparent);
   --mn-chart-top: color-mix(in srgb, var(--mn-accent) 35%, transparent);
@@ -96,7 +97,6 @@
   --mn-modal-radius: 10px;
 
   --mn-line: 1px solid var(--mn-border);
-  --mn-tab-underline: color-mix(in srgb, var(--mn-text) 72%, transparent);
   --mn-line-strong: 1px solid var(--mn-border-strong);
   --mn-line-transparent: 1px solid transparent;
   --mn-focus-ring: 2px solid var(--mn-accent);

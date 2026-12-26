@@ -7,22 +7,15 @@
 
 }
 
+@container mn (max-width: 840px) {
+  .mn-analysis-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 @container mn (max-width: 680px) {
   .mn-brand span:not(.mn-brand-icon) {
     display: none;
-  }
-
-  .mn-root .mn-analysis-tag-row {
-    grid-template-columns: minmax(0, 1fr) max-content auto;
-    gap: 8px;
-  }
-
-  .mn-root .mn-analysis-tag-bar {
-    display: none;
-  }
-
-  .mn-analysis-tag-card .mn-card-head-actions .mn-search-box {
-    width: 140px;
   }
 
   .mn-stat-grid {
@@ -35,27 +28,22 @@
 }
 
 @container mn (max-width: 440px) {
-  .mn-root .mn-analysis-tag-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-    row-gap: 2px;
+  .mn-body:has(.mn-analysis-cards) {
+    padding: 16px 12px 24px;
   }
 
-  .mn-root .mn-analysis-tag-value {
-    grid-column: 1;
-    text-align: left;
+  .mn-analysis-tag-card .mn-card-head-actions .mn-search-box {
+    width: 122px;
   }
 
-  .mn-root .mn-analysis-tag-row .mn-button {
-    grid-column: 2;
-    grid-row: 1 / 3;
-  }
-
-  .mn-analysis-tag-pager,
+  .mn-analysis-cards .mn-card-head,
+  .mn-analysis-tools,
   .mn-overview-card .mn-card-head {
     flex-wrap: wrap;
   }
 
-  .mn-root .mn-card-head-actions .mn-seg-btn {
+  .mn-root .mn-card-head-actions button.mn-seg-btn,
+  .mn-root .mn-analysis-tools button.mn-seg-btn {
     padding: 0 6px;
   }
 
