@@ -267,8 +267,8 @@ test("按钮统一走共享组件，标签完整展示并支持搜索与分页",
   assert.match(view, /searchable: true/, "标签筛选下拉缺少搜索");
   assert.match(analysisCards, /data-analysis-tag-search/, "薄弱知识点缺少搜索框");
   assert.match(analysisCards, /data-analysis-tag-page/, "薄弱知识点缺少分页按钮");
-  assert.match(analysisCards, /mn-analysis-pager/, "薄弱知识点缺少分页信息");
-  assert.doesNotMatch(css.get("analysis.css"), /\.mn-analysis-tag-name \{[^}]*text-overflow: ellipsis/, "知识点标签名称不能再省略截断");
+  assert.match(analysisCards, /pagerHtml\(/, "薄弱知识点缺少共享分页条");
+  assert.doesNotMatch(css.get("analysis.css"), /\.mn-weak-leaf \{[^}]*text-overflow: ellipsis/, "知识点叶子名称不能再省略截断");
 });
 
 test("错题卡片按做题顺序单列排版，不用表格式字段行", () => {
@@ -356,7 +356,7 @@ test("学习分析只保留成效、诊断与行动，复盘错题库只放错�
   // 分析页整体不得再出现「第 N 次」式表格；复盘错题库也不得回潮概览与轮次。
   assert.doesNotMatch(analysis, /dataTable\(/, "学习分析不应再放表格");
   assert.match(view, /this\.analysisCards\.mount\(/, "工作台缺少双卡片挂载");
-  assert.match(view, /this\.analysisCards\.destroy\(/, "离开分析时应销毁条形图");
+  assert.doesNotMatch(analysisCards, /mountTagBar|destroy\(\): void/, "薄弱知识点不再挂载条形图");
   assert.doesNotMatch(analysis, /forgettingCurve|mn-curve-card|mn-analysis-policy|mn-complete-round/, "低价值理论图表、策略编辑和轮次操作不应留在学习分析");
   const tabsBlock = view.slice(view.indexOf("const TABS"), view.indexOf("export class MistakeNotebookView"));
   assert.doesNotMatch(tabsBlock, /id: "import"|id: "bank"/, "导入与旧队列不得占主导航页签");
@@ -390,8 +390,8 @@ test("学习分析只保留成效、诊断与行动，复盘错题库只放错�
   assert.match(analysisCards, /data-priority-page/, "优先处理需要支持查看完整题单");
   assert.match(analysisCards, /data-tag-metric="wrong"[\s\S]*?data-tag-metric="rate"/, "知识点需要支持次数和错误率切换");
   assert.match(analysisCards, /setAttribute\("aria-pressed"/, "分段控件应公开选中状态");
-  assert.match(analysisCards, /mountTagBar\(/, "薄弱知识点应挂载 Chart.js 条形图");
-  assert.doesNotMatch(allCss, /\.mn-analysis-tag-bar\s+i\s*\{/, "知识点条形图不能退回 CSS 画条");
+  assert.doesNotMatch(analysisCards, /mountTagBar|recentResults|mn-analysis-recent/, "薄弱知识点不再挂条形图，优先复习不写最近 5 次明细");
+  assert.doesNotMatch(allCss, /\.mn-analysis-tag-bar/, "知识点条形图相关样式应清理干净");
 
   // 第二步：开始复习移标题行右上角，筛选收进筛选弹层（知识点树 + 搜索 + 已选标签 + 计数）。
   assert.match(home, /mn-home-head[\s\S]*?data-home-primary/, "开始复习应位于今日复习标题行右上角");
@@ -436,7 +436,8 @@ test("界面和模板使用用户能理解的名称", () => {
 });
 
 test("知识点管理、导入提示和错因编辑入口贯通", () => {
-  assert.match(analysisCards, /data-manage-topics/);
+  assert.doesNotMatch(analysisCards, /data-manage-topics/, "管理知识点入口不再放在学习分析");
+  assert.match(library, /data-manage-topics/, "管理知识点入口保留在题库");
   assert.match(topicManager, /data-find-topic/);
   assert.match(topicEditor, /extends SuggestModal/);
   assert.match(view, /writeText\(importPrompt\(this.state, this.importFormat\)/);
@@ -470,7 +471,7 @@ test("学习分析骨架对齐成效、诊断与行动", () => {
   assert.match(allCss, /\.mn-chart-stage \{[^}]*height: 208px/, "折线图缺少固定高度画布容器");
   assert.match(allCss, /\.mn-analysis-canvas \{[^}]*width: 100%/, "折线图画布应撑满容器");
   const chart = readFileSync(join(sourceRoot, "ui/analysis-chart.ts"), "utf8");
-  assert.match(chart, /type: "bar"[\s\S]*?indexAxis: "y"/, "知识点图表应使用横向条形图");
+  assert.doesNotMatch(chart, /type: "bar"|mountTagBar/, "知识点条形图已移除，只保留作答趋势折线图");
   assert.match(chart, /type: "line"/, "作答统计应使用 Chart.js 折线图");
   assert.match(chart, /tension: 0\.4/, "折线图应启用平滑曲线");
   assert.match(chart, /borderDash: \[5, 4\]/, "折线图应保留均值虚线");
@@ -798,4 +799,46 @@ test("UI/UX 第二步：题库页签、筛选与入口收口", () => {
   assert.doesNotMatch(view, /chevrons-up-down|chevron-down|mn-dropdown-chevron/, "排序、筛选与卡片头部不显示下拉箭头");
   assert.match(components, /export function filterPopover/, "缺少共享筛选弹层组件");
   assert.match(components, /export function appliedFilterTags/, "缺少共享已选筛选标签组件");
+});
+
+test("UI/UX 第三步：分析页口径联动与全列表自适应分页", () => {
+  const paging = readFileSync(join(sourceRoot, "ui/paging.ts"), "utf8");
+  const analysisChart = readFileSync(join(sourceRoot, "ui/analysis-chart.ts"), "utf8");
+  const chip = readFileSync(join(sourceRoot, "ui/question-library.ts"), "utf8");
+  assert.match(paging, /const DEFAULT_MIN = 5[\s\S]*?export function fitPageSize/, "自适应分页最少保留 5 条");
+  assert.match(paging, /NARROW_WIDTH = 560/, "窄容器按更高行高估算条数");
+  assert.match(paging, /previous && previous !== size[\s\S]*?Math\.floor\(\(state\.page \* previous\) \/ size\)/, "条数变化时按比例重定位页码保住页首锚点");
+  assert.match(paging, /每页 <span class="mn-pager-num">\$\{slice\.size\}<\/span> 条/, "分页条需常驻每页 N 条");
+  assert.match(paging, /上一页[\s\S]*?下一页/, "多页时给出纯文字上一页下一页");
+  assert.doesNotMatch(paging, /chevron|data-icon/, "分页条不得使用箭头图标");
+
+  assert.match(view, /this\.resizeObserver = new ResizeObserver\(\(\) => this\.scheduleRelayout\(\)\)/, "主视图用 ResizeObserver 监听容器高度变化");
+  assert.match(view, /bindCollapsibleCards\(this\.bodyEl, this\.collapsedCards, \(\) => \{[\s\S]*?this\.scheduleRelayout\(460\)/, "卡片折叠后重算当前页条数");
+  assert.match(view, /const slice = paginate\(rows, this\.homePager, list, \{ row: 75, rowNarrow: 98, reserve: 56 \}\)/, "今日复习列表自适应分页");
+  assert.match(view, /pagerHtml\("data-home-page", slice\)/, "今日复习列表显示分页条");
+  assert.match(chip, /paginate\(rows, this\.pageState, results, metrics\)/, "题库列表自适应分页");
+  assert.match(chip, /pagerHtml\("data-lib-page", slice\)/, "题库列表显示分页条");
+  assert.doesNotMatch(chip, /显示更多|data-more|private limit/, "题库不再用固定 50 条显示更多");
+  assert.match(topicManager, /paginate\(group\.questions, this\.pageState, list, \{ row: 51, rowNarrow: 74, reserve: 64 \}\)/, "知识点管理右列表自适应分页");
+  assert.match(topicManager, /pagerHtml\("data-topic-page", slice\)/, "知识点管理显示分页条");
+  assert.doesNotMatch(topicManager, /显示更多/, "知识点管理不再用显示更多");
+  assert.match(topicManager, /addEventListener\("resize"/, "知识点管理弹窗随窗口高度重算条数并保留勾选");
+
+  assert.match(analysisCards, /data-weak-sort-toggle/, "薄弱知识点排序收为文字下拉");
+  assert.match(analysisCards, /role="menuitemradio"[\s\S]*?data-tag-metric="wrong"[\s\S]*?data-tag-metric="rate"/, "排序菜单使用 menuitemradio 且无箭头图标");
+  assert.match(analysisCards, /data-tag-search-toggle[\s\S]*?aria-expanded/, "薄弱知识点搜索改为图标展开");
+  assert.match(analysisCards, /parentPath\(item\.tag\)/, "薄弱行显示灰字上级路径");
+  assert.match(analysisCards, /class="mn-weak-practice"[\s\S]*?练 \$\{count\} 题/, "薄弱行给无框练 N 题入口");
+  assert.match(analysisCards, /selectedDay \|\| addDays\(today, 1 - days\)[\s\S]*?const end = selectedDay \|\| today/, "薄弱口径随近 7/30/90 或所选日期切换");
+  assert.match(analysisCards, /data-clear-analysis-day/, "当日口径标签可清除");
+  assert.match(analysisCards, /data-priority-tab="leech" data-tip="累计答错达到阈值的题"[\s\S]*?累计答错[\s\S]*?data-priority-tab="returned" data-tip="巩固中且到期该复习的题"[\s\S]*?巩固到期/, "优先复习页签悬停说明规则");
+  assert.match(analysisCards, /analysisItem\)[\s\S]*?actions\.practice\(itemsForRows\(state, \[row\]\)\)/, "优先复习点题目直接进入该题作答");
+  assert.doesNotMatch(analysisCards, /data-manage-topics|最近 5 次|mn-analysis-recent|练这题/, "分析页移除管理入口、最近 5 次明细与练这题按钮");
+  assert.match(analysisChart, /export interface TrendPick[\s\S]*?pickable: boolean/, "折线图提供日期点选回调");
+  assert.match(analysisChart, /onClick: \(event, _elements, chart\) => \{[\s\S]*?if \(!pick\?\.pickable \|\| !event\.native\) return;/, "只有可点区间响应日期点选");
+  assert.match(view, /const pickable = this\.analysisRange <= 30;/, "仅近 7/30 天可点日期，近 90 天不可点");
+  assert.match(view, /this\.selectedDay = null;[\s\S]*?this\.analysisCards\.resetTagPage\(\)/, "切换时间范围时清除当日口径并回到第一页");
+  assert.match(allCss, /\.mn-pager \{/, "缺少共享分页条样式");
+  assert.match(allCss, /\.mn-root button\.mn-weak-practice \{/, "缺少薄弱行无框练习按钮样式");
+  assert.match(allCss, /\.mn-root \.mn-analysis-tools button\.mn-seg-btn\[data-tip\]::after/, "缺少优先复习页签规则浮层样式");
 });

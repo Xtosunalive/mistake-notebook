@@ -20,6 +20,7 @@ import { TopicAnalysis } from "./adapters/topic-analysis";
 import { QuestionLibrary } from "./ui/question-library";
 import { QuestionEditor } from "./ui/question-editor";
 import { AnalysisCards } from "./ui/analysis-cards";
+import { pagerHtml, paginate, pagerStep, type PageState } from "./ui/paging";
 import { mountAnswerTrendChart, trendCaption, trendDescription, trendSummary, type TrendMetric } from "./ui/analysis-chart";
 import type { AnswerTrendChart } from "./ui/analysis-chart";
 import { MistakeNotebookStore } from "./adapters/store";
@@ -149,6 +150,10 @@ export class MistakeNotebookView extends ItemView {
   private lastRenderedDay = "";
   private analysisChart: AnswerTrendChart | null = null;
   private trendMetric: TrendMetric = "total";
+  private selectedDay: string | null = null;
+  private homePager: PageState = { page: 0, size: 0 };
+  private resizeObserver: ResizeObserver | null = null;
+  private relayoutTimer: number | null = null;
 
   constructor(leaf: WorkspaceLeaf, store: MistakeNotebookStore) {
     super(leaf);
@@ -189,6 +194,10 @@ export class MistakeNotebookView extends ItemView {
     this.applyThemePreset();
     this.loadCollapsedCards();
     this.buildShell();
+    if (this.bodyEl && typeof ResizeObserver !== "undefined") {
+      this.resizeObserver = new ResizeObserver(() => this.scheduleRelayout());
+      this.resizeObserver.observe(this.bodyEl);
+    }
     this.scope = new Scope(this.app.scope);
     this.registerReviewShortcuts();
     this.registerEvent(this.app.workspace.on("css-change", () => {
@@ -209,6 +218,10 @@ export class MistakeNotebookView extends ItemView {
   }
 
   async onClose(): Promise<void> {
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
+    if (this.relayoutTimer !== null) window.clearTimeout(this.relayoutTimer);
+    this.relayoutTimer = null;
     this.topicAnalysis.clear();
     this.destroyAnalysisChart();
     if (this.reviewSession) this.persistActiveSession();
@@ -377,7 +390,10 @@ export class MistakeNotebookView extends ItemView {
     `;
     this.bodyEl = this.rootEl.querySelector(".mn-body-inner");
     this.hydrateIcons(this.rootEl.querySelector<HTMLElement>(".mn-header"));
-    bindCollapsibleCards(this.bodyEl, this.collapsedCards, () => this.saveCollapsedCards());
+    bindCollapsibleCards(this.bodyEl, this.collapsedCards, () => {
+      this.saveCollapsedCards();
+      this.scheduleRelayout(460);
+    });
     this.rootEl.querySelectorAll<HTMLElement>("[data-tab]").forEach((button) => {
       button.addEventListener("click", () => this.requestTab(button.dataset.tab as MainTab));
     });
@@ -392,9 +408,25 @@ export class MistakeNotebookView extends ItemView {
         if (target && anchor?.contains(target)) return;
         this.closeFilterPop(pop);
       });
+      this.bodyEl?.querySelectorAll<HTMLElement>(".mn-weak-sort").forEach((wrap) => {
+        if (target && wrap.contains(target)) return;
+        wrap.querySelector<HTMLElement>("[data-weak-sort-menu]")?.setAttribute("hidden", "");
+        wrap.querySelector("[data-weak-sort-toggle]")?.setAttribute("aria-expanded", "false");
+        wrap.closest<HTMLElement>(".mn-card")?.classList.remove("is-dropdown-open");
+      });
     });
     this.registerDomEvent(document, "keydown", (event) => {
       if ((event as KeyboardEvent).key !== "Escape") return;
+      const openSort = this.bodyEl?.querySelector<HTMLElement>(".mn-weak-sort-menu:not([hidden])");
+      if (openSort) {
+        event.preventDefault();
+        const wrap = openSort.closest<HTMLElement>(".mn-weak-sort");
+        openSort.setAttribute("hidden", "");
+        wrap?.querySelector("[data-weak-sort-toggle]")?.setAttribute("aria-expanded", "false");
+        wrap?.closest<HTMLElement>(".mn-card")?.classList.remove("is-dropdown-open");
+        wrap?.querySelector<HTMLElement>("[data-weak-sort-toggle]")?.focus();
+        return;
+      }
       const openPop = this.bodyEl?.querySelector<HTMLElement>(".mn-filter-pop:not([hidden])");
       if (openPop) {
         event.preventDefault();
@@ -409,6 +441,22 @@ export class MistakeNotebookView extends ItemView {
   private closeFilterPop(pop: HTMLElement): void {
     pop.hidden = true;
     pop.closest<HTMLElement>("[data-filter-anchor]")?.querySelector<HTMLElement>("[data-filter-toggle]")?.setAttribute("aria-expanded", "false");
+  }
+
+  /** 容器尺寸或卡片折叠变化后重算当前页条数并保住页首锚点；防抖合并连续 resize。 */
+  private scheduleRelayout(delay = 120): void {
+    if (this.relayoutTimer !== null) window.clearTimeout(this.relayoutTimer);
+    this.relayoutTimer = window.setTimeout(() => {
+      this.relayoutTimer = null;
+      this.relayoutView();
+    }, delay);
+  }
+
+  private relayoutView(): void {
+    if (!this.rootEl || !this.bodyEl || this.loading || this.reviewSession || this.reviewSummary) return;
+    if (this.activeTab === "home") this.renderHome();
+    else if (this.activeTab === "notebook" && this.library.mode !== "mistakes") this.library.relayout();
+    else if (this.activeTab === "review") this.renderAnalysis(false);
   }
 
   /** 统一封装的自定义下拉：不依赖系统原生 select 弹层，列表宽度跟随内容自适应。 */
@@ -1394,6 +1442,7 @@ export class MistakeNotebookView extends ItemView {
     this.bindOne("[data-home-discard]", "click", () => this.confirmDiscardPausedSession());
     this.bind("[data-bank-tab]", "click", (element) => {
       this.bankStatus = (element.dataset.bankTab || "review") as QueueFilter;
+      this.homePager.page = 0;
       this.renderHome();
     });
 
@@ -1473,6 +1522,7 @@ export class MistakeNotebookView extends ItemView {
       const button = (event.target as HTMLElement).closest<HTMLElement>("[data-home-point]");
       if (!button) return;
       this.bankTag = button.dataset.homePoint || "all";
+      this.homePager.page = 0;
       setPopOpen(false);
       this.renderHome();
     });
@@ -1481,6 +1531,7 @@ export class MistakeNotebookView extends ItemView {
       if (!button) return;
       if (button.dataset.homeClear === "point") this.bankTag = "all";
       else this.bankQuery = "";
+      this.homePager.page = 0;
       this.renderHome();
     });
     queryInput.addEventListener("keydown", event => {
@@ -1505,7 +1556,8 @@ export class MistakeNotebookView extends ItemView {
       const listEmpty = narrowed
         ? emptyState("没有匹配的错题", "", actionButton({ label: "清空筛选", variant: "subtle", size: "sm", attrs: "data-home-search-clear" }))
         : `<div class="mn-side-empty mn-padded">${this.bankStatus === "mastered" ? "还没有已掌握的题。" : "没有符合条件的题目。"}</div>`;
-      list.innerHTML = rows.length ? rows.map(({ card, question }) => {
+      const slice = paginate(rows, this.homePager, list, { row: 75, rowNarrow: 98, reserve: 56 });
+      list.innerHTML = rows.length ? slice.items.map(({ card, question }) => {
         const links = index.links.get(card.qid) || [];
         const link = links[0];
         const paper = index.papers.get(link?.paper_id);
@@ -1518,10 +1570,17 @@ export class MistakeNotebookView extends ItemView {
           actions: `${iconButton({ icon: "history", label: "作答记录", size: "sm", attrs: `data-history="${card.qid}"` })}${iconButton({ icon: "notebook-pen", label: "去错题本", size: "sm", attrs: `data-go-notebook="${link?.paper_id || ""}|${card.qid}"` })}`,
           meta: `${escapeHtml(paper?.title || "暂无关联卷子")}，到期 ${escapeHtml(card.schedule.due_date)}`,
         });
-      }).join("") : listEmpty;
+      }).join("") + pagerHtml("data-home-page", slice) : listEmpty;
+      this.bind("[data-home-page]", "click", (_element, event) => {
+        const step = pagerStep(event, "data-home-page");
+        if (!step) return;
+        this.homePager.page += step;
+        updateList();
+      });
       this.bind("[data-home-search-clear]", "click", () => {
         this.bankTag = "all";
         this.bankQuery = "";
+        this.homePager.page = 0;
         this.renderHome();
       });
       this.bind("[data-question-detail]", "click", (element) => {
@@ -1541,9 +1600,14 @@ export class MistakeNotebookView extends ItemView {
       if (queueItems.length) this.startReviewSession(queueItems);
     });
     queryInput.addEventListener("input", event => {
-      if (!(event as InputEvent).isComposing) updateList();
+      if ((event as InputEvent).isComposing) return;
+      this.homePager.page = 0;
+      updateList();
     });
-    queryInput.addEventListener("compositionend", updateList);
+    queryInput.addEventListener("compositionend", () => {
+      this.homePager.page = 0;
+      updateList();
+    });
     updateList();
     this.hydrateIcons(this.bodyEl.querySelector<HTMLElement>(".mn-home-head"));
     this.hydrateIcons(anchor);
@@ -2129,7 +2193,7 @@ export class MistakeNotebookView extends ItemView {
       <div class="mn-chart-head" id="mn-trend-caption">${trendCaption(stats, this.trendMetric)}</div>
       <div class="mn-chart-wrap">
         <div class="mn-chart-stage">
-          <p class="mn-visually-hidden" id="mn-trend-description">${trendDescription(stats, this.trendMetric)}</p>
+          <p class="mn-visually-hidden" id="mn-trend-description">${trendDescription(stats, this.trendMetric)}${this.analysisRange <= 30 ? "可点击折线日期点查看当天薄弱知识点。" : ""}</p>
           <canvas class="mn-analysis-canvas" id="mn-analysis-chart" role="img" aria-labelledby="mn-trend-caption" aria-describedby="mn-trend-description"></canvas>
         </div>
       </div>` : `<div class="mn-chart-stage">${emptyOverlay}</div>`;
@@ -2144,7 +2208,6 @@ export class MistakeNotebookView extends ItemView {
   }
 
   private destroyAnalysisChart(): void {
-    this.analysisCards.destroy();
     this.analysisChart?.destroy();
     this.analysisChart = null;
   }
@@ -2153,7 +2216,17 @@ export class MistakeNotebookView extends ItemView {
     const canvas = this.bodyEl?.querySelector<HTMLCanvasElement>(".mn-analysis-canvas");
     if (!canvas || !this.rootEl || !stats.total) return;
     try {
-      this.analysisChart = mountAnswerTrendChart(canvas, this.rootEl, series, stats, animate, this.trendMetric);
+      const pickable = this.analysisRange <= 30;
+      this.analysisChart = mountAnswerTrendChart(canvas, this.rootEl, series, stats, animate, this.trendMetric, {
+        selectedDay: pickable ? this.selectedDay : null,
+        pickable,
+        onPick: (date) => {
+          if (!pickable) return;
+          this.selectedDay = this.selectedDay === date ? null : date;
+          this.analysisCards.resetTagPage();
+          this.renderAnalysis(false);
+        },
+      });
     } catch (error) {
       console.error("[mistake-notebook] 作答统计图表挂载失败", error);
     }
@@ -2173,10 +2246,14 @@ export class MistakeNotebookView extends ItemView {
       state: this.state,
       today,
       days: this.analysisRange,
+      selectedDay: this.analysisRange <= 30 ? this.selectedDay : null,
       collapsed: this.collapsedCards,
       practice: items => this.startReviewSubset(items),
-      detail: qid => this.openQuestionDetail(qid),
-      manage: () => this.manageTopics(),
+      clearDay: () => {
+        this.selectedDay = null;
+        this.analysisCards.resetTagPage();
+        this.renderAnalysis(false);
+      },
     });
     this.bind("[data-trend]", "click", (element) => {
       this.trendMetric = element.dataset.trend as TrendMetric;
@@ -2191,6 +2268,7 @@ export class MistakeNotebookView extends ItemView {
     });
     this.bind("[data-analysis-range]", "click", (element) => {
       this.analysisRange = Number(element.dataset.analysisRange) as 7 | 30 | 90;
+      this.selectedDay = null;
       this.analysisCards.resetTagPage();
       this.renderAnalysis(true);
     });

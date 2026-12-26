@@ -8,11 +8,14 @@ import { actionButton, appliedFilterTags, emptyState, filterPopover, iconButton 
 import { mountLibraryTopics } from "./library-topics";
 import { ManualTopicModal, TopicPicker, type SaveKnowledge } from "./topic-editor";
 import { TopicSuggestions } from "./topic-suggestions";
+import { pagerHtml, paginate, pagerStep, type PageMetrics, type PageState } from "./paging";
 
 const modes = { all: "全部题目", paper: "按卷子", topics: "按知识点", mistakes: "错题本" };
 const filters = { all: "全部", missing: "未分类", fresh: "未作答", wrong: "曾答错" };
 type Mode = keyof typeof modes;
 type Filter = keyof typeof filters;
+const ROW_METRICS: PageMetrics = { row: 73, rowNarrow: 112, reserve: 56 };
+const PAPER_METRICS: PageMetrics = { row: 255, rowNarrow: 390, reserve: 48 };
 
 interface LibraryActions {
   analysis: TopicAnalysis;
@@ -42,19 +45,28 @@ export class QuestionLibrary {
   private path = "";
   private query = "";
   private filter: Filter = "all";
-  private limit = 50;
   private popQuery = "";
+  private pageState: PageState = { page: 0, size: 0 };
+  private focusQid = "";
+  private redraw: (() => void) | null = null;
 
   open(mode: Mode, focusId = "", state?: NotebookState, paperId?: string): void {
     this.mode = mode;
     this.query = "";
     this.filter = "all";
     this.popQuery = "";
-    this.limit = 50;
+    this.pageState.page = 0;
+    this.focusQid = "";
     if (focusId && state) {
       const link = state.paper_links.find(item => item.paper_id === paperId && item.qid === focusId);
-      if (link) this.limit = Math.max(this.limit, link.order);
+      if (link) this.focusQid = focusId;
     }
+  }
+
+  /** 容器高度变化时只重画当前页，保留筛选、输入与勾选。 */
+  relayout(): void {
+    if (this.mode === "mistakes") return;
+    this.redraw?.();
   }
 
   render(app: App, root: HTMLElement, state: NotebookState, paper: Paper | undefined, actions: LibraryActions): void {
@@ -163,7 +175,7 @@ export class QuestionLibrary {
       if (kind === "filter") this.filter = "all";
       else if (kind === "point") this.path = "";
       else this.query = "";
-      this.limit = 50;
+      this.pageState.page = 0;
       actions.render();
     });
 
@@ -179,6 +191,17 @@ export class QuestionLibrary {
         results.innerHTML = emptyState(pool.length ? "没有匹配的题目" : "暂无题目", "");
         return;
       }
+      const metrics = byPaper ? PAPER_METRICS : ROW_METRICS;
+      let slice = paginate(rows, this.pageState, results, metrics);
+      if (this.focusQid) {
+        const index = rows.findIndex(q => q.qid === this.focusQid);
+        this.focusQid = "";
+        if (index >= 0) {
+          this.pageState.page = Math.floor(index / this.pageState.size);
+          slice = paginate(rows, this.pageState, results, metrics);
+        }
+      }
+      const start = slice.page * slice.size;
       const practice = rows.flatMap(({ qid }) => {
         if (selected.size && !selected.has(qid)) return [];
         const link = links.get(qid);
@@ -190,7 +213,8 @@ export class QuestionLibrary {
         ${selected.size ? actionButton({ label: "关联知识点", size: "sm", attrs: "data-batch" }) : ""}
         ${selected.size ? actionButton({ label: "手动标注知识点", size: "sm", attrs: "data-batch-manual" }) : ""}
         ${actionButton({ label: `练习 ${practice.length} 题`, variant: "primary", size: "sm", attrs: "data-practice" + (practice.length ? "" : " disabled") })}
-      </div>${rows.slice(0, this.limit).map((q, index) => {
+      </div>${slice.items.map((q, offset) => {
+        const index = start + offset;
         const names = topics(q.tags);
         const number = numberFor(q);
         const status = wrong.has(q.qid) ? "曾答错" : answered.has(q.qid) ? "已答对" : "未作答";
@@ -200,7 +224,7 @@ export class QuestionLibrary {
           <div class="mn-library-info"><span>${number}</span><span>${status}</span>
           <span class="mn-library-tag">${escapeHtml(names.join("、") || UNCLASSIFIED)}</span></div></div>
           ${iconButton({ label: "编辑题目", icon: "pencil", attrs: "data-edit" })}</div>`;
-      }).join("")}${rows.length > this.limit ? actionButton({ label: "显示更多", attrs: "data-more" }) : ""}`;
+      }).join("")}${pagerHtml("data-lib-page", slice)}`;
       const all = results.querySelector<HTMLInputElement>("[data-all]");
       all.checked = selected.size === rows.length;
       all.indeterminate = selected.size > 0 && !all.checked;
@@ -211,11 +235,13 @@ export class QuestionLibrary {
       };
       results.onclick = event => {
         const target = event.target as HTMLElement;
-        if (target.closest("[data-practice]")) actions.practice(practice);
-        if (target.closest("[data-more]")) {
-          this.limit += 50;
+        const step = pagerStep(event, "data-lib-page");
+        if (step) {
+          this.pageState.page += step;
           draw();
+          return;
         }
+        if (target.closest("[data-practice]")) actions.practice(practice);
         if (target.closest("[data-batch]")) {
           const qids = [...selected];
           new TopicPicker(app, catalog(state), path => {
@@ -303,7 +329,7 @@ export class QuestionLibrary {
       const filterButton = target.closest<HTMLElement>("[data-lib-filter]");
       if (filterButton) {
         this.filter = filterButton.dataset.libFilter as Filter;
-        this.limit = 50;
+        this.pageState.page = 0;
         setPopOpen(false);
         actions.render();
         return;
@@ -311,7 +337,7 @@ export class QuestionLibrary {
       const pointButton = target.closest<HTMLElement>("[data-lib-point]");
       if (pointButton) {
         this.path = pointButton.dataset.libPoint || "";
-        this.limit = 50;
+        this.pageState.page = 0;
         setPopOpen(false);
         actions.render();
       }
@@ -319,13 +345,13 @@ export class QuestionLibrary {
     queryInput.addEventListener("input", event => {
       if ((event as InputEvent).isComposing) return;
       this.query = queryInput.value;
-      this.limit = 50;
+      this.pageState.page = 0;
       selected.clear();
       draw();
     });
     queryInput.addEventListener("compositionend", () => {
       this.query = queryInput.value;
-      this.limit = 50;
+      this.pageState.page = 0;
       selected.clear();
       draw();
     });
@@ -364,6 +390,7 @@ export class QuestionLibrary {
       else this.path = key;
       actions.render();
     }).open();
+    this.redraw = draw;
     draw();
   }
 }
