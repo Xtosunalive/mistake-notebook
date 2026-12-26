@@ -17,11 +17,6 @@ export class MistakeNotebookSettingTab extends PluginSettingTab {
     const folders = { ...this.plugin.settings };
     containerEl.empty();
     new Setting(containerEl)
-      .setName("AI 整理知识点")
-      .setDesc("设置导入后是否自动分类。")
-      .addButton(button => button.setButtonText("模型设置").onClick(() => new TopicConnectionModal(this.app).open()));
-
-    new Setting(containerEl)
       .setName("数据目录")
       .setDesc("保存题库、作答记录和复习计划。")
       .addText((text) =>
@@ -99,5 +94,10 @@ export class MistakeNotebookSettingTab extends PluginSettingTab {
           await this.plugin.updateSettings({ ...this.plugin.settings, openOnStartup: value });
         }),
       );
+
+    new Setting(containerEl)
+      .setName("AI 整理知识点")
+      .setDesc("设置导入后是否自动分类。")
+      .addButton(button => button.setButtonText("模型设置").onClick(() => new TopicConnectionModal(this.app).open()));
   }
 }
