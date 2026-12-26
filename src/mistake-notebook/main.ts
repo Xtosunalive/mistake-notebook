@@ -1,6 +1,6 @@
 import { Notice, Plugin, TFile, WorkspaceLeaf } from "obsidian";
 import { MistakeNotebookStore } from "./adapters/store";
-import { DEFAULT_DATA_FOLDER, DEFAULT_SETTINGS, LEGACY_DATA_FOLDER, VIEW_TYPE_MISTAKE_NOTEBOOK } from "./settings";
+import { DEFAULT_DATA_FOLDER, DEFAULT_SETTINGS, LEGACY_DATA_FOLDER, VIEW_TYPE_MISTAKE_NOTEBOOK, normalizeThemePreset, setCurrentThemePreset } from "./settings";
 import { MistakeNotebookSettingTab } from "./settings-tab";
 import type { MistakeNotebookSettings } from "./types";
 import { ConfirmActionModal } from "./ui/modals";
@@ -69,6 +69,8 @@ export default class MistakeNotebookPlugin extends Plugin {
     const saved = (await this.loadData()) || {};
     const usesLegacyDataFolder = saved.dataFolder === LEGACY_DATA_FOLDER;
     this.settings = Object.assign({}, DEFAULT_SETTINGS, saved, usesLegacyDataFolder ? { dataFolder: DEFAULT_DATA_FOLDER } : {});
+    // 旧数据可能缺 themePreset 或存了非法值，加载时统一校验回落。
+    this.settings.themePreset = setCurrentThemePreset(this.settings.themePreset);
     if (usesLegacyDataFolder) {
       await this.migrateLegacyDataFolder();
       await this.saveData(this.settings);
@@ -101,10 +103,19 @@ export default class MistakeNotebookPlugin extends Plugin {
 
   async updateSettings(next: MistakeNotebookSettings): Promise<void> {
     const dataFolderChanged = next.dataFolder !== this.settings.dataFolder;
+    const themePreset = normalizeThemePreset(next.themePreset);
+    const themeChanged = themePreset !== this.settings.themePreset;
+    next = { ...next, themePreset };
     await this.store.changeSettings(async () => {
       await this.saveData(next);
       this.settings = { ...next };
     });
+    setCurrentThemePreset(themePreset);
+    if (themeChanged) {
+      for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_MISTAKE_NOTEBOOK)) {
+        if (leaf.view instanceof MistakeNotebookView) leaf.view.applyThemePreset();
+      }
+    }
     if (dataFolderChanged) {
       for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_MISTAKE_NOTEBOOK)) {
         if (leaf.view instanceof MistakeNotebookView) await leaf.view.reload();

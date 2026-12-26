@@ -6,6 +6,7 @@ import type { NotebookState, Question } from "../types";
 import { escapeHtml, formatTime, questionDisplayTitle, todayString } from "../utils";
 import { displayAnswer } from "../adapters/markdown";
 import { TABLE_LABELS, actionButton, dataTable, resultStatus, statusPill } from "./components";
+import { getCurrentThemePreset } from "../settings";
 
 export type AppModalSize = "sm" | "md" | "lg";
 
@@ -37,6 +38,8 @@ export class AppModal extends Modal {
   protected setFrame(frame: AppModalFrame): void {
     this.contentEl.empty();
     this.contentEl.addClass("mn-modal", "mn-app-modal", `mn-app-modal--${this.frameSize}`);
+    // 弹窗与主视图共用同一外观主题预设，accent 隔离区保持一致。
+    this.contentEl.dataset.theme = getCurrentThemePreset();
     this.frameClasses
       .split(/\s+/)
       .filter(Boolean)

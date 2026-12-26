@@ -744,21 +744,21 @@
 
 .mn-root button.mn-button.mn-primary,
 .mn-modal button.mn-button.mn-primary {
-  color: var(--mn-on-accent);
-  background: var(--mn-accent);
+  color: var(--mn-primary-fg);
+  background: var(--mn-primary-bg);
   box-shadow: var(--mn-shadow);
 }
 
 .mn-root button.mn-button.mn-primary:hover,
 .mn-modal button.mn-button.mn-primary:hover {
-  background: var(--mn-accent-hover);
+  background: var(--mn-primary-bg-hover);
 }
 
 .mn-root button.mn-button.mn-subtle,
 .mn-modal button.mn-button.mn-subtle {
   border-color: transparent;
   color: var(--mn-text);
-  background: var(--mn-surface-alt);
+  background: var(--mn-subtle);
 }
 
 .mn-root button.mn-button.mn-danger-button,
@@ -862,6 +862,13 @@
 .mn-modal button [data-icon] svg {
   width: 14px;
   height: 14px;
+}
+
+/* 独立图标按钮：36×36 命中区（令牌）+ 18px 图标；带文字按钮内前置图标保持 14px。 */
+.mn-root button.mn-link-button.mn-icon-link [data-icon] svg,
+.mn-modal button.mn-link-button.mn-icon-link [data-icon] svg {
+  width: 18px;
+  height: 18px;
 }
 
 /* ghost 图标按钮（如“数据文件”）：只留 lucide 图标 + 无障碍名称。 */

@@ -1,8 +1,10 @@
 /*
- * Mistake Notebook 错题本主题令牌
+ * Mistake Notebook 错题本主题令牌（Mose-Isolate v1.0）
  *
- * 原则：完全跟随 Obsidian 宿主主题（浅色/暗色、强调色、边框、字体都由宿主提供），
- * 不自带背景图案、不写死颜色；只统一尺度（字号 12/14/16/18、圆角 10/6、间距节奏）。
+ * 骨架零色偏锁死：画布/卡片纯白、边框与文字中性灰阶、主按钮炭黑，
+ * 不随外观主题变色；深浅跟随 Obsidian 原生（.theme-dark 切深色骨架）。
+ * accent 只进隔离区（激活线、徽标、高亮、图表），由根元素
+ * data-theme="00".."09" 切换，每组只定义 5 个 --accent-*。
  * --sh-* 是语义层（shadcn 命名习惯），--mn-* 是业务别名，业务样式只读 --mn-*。
  */
 .mistake-notebook-container {
@@ -17,23 +19,31 @@
 
 .mn-root,
 .mn-modal {
-  /* ---- 语义令牌：全部映射宿主变量 ---- */
-  --sh-background: var(--background-primary);
-  --sh-foreground: var(--text-normal);
-  --sh-card: var(--background-primary);
-  --sh-card-foreground: var(--text-normal);
-  --sh-muted: var(--background-secondary);
-  --sh-muted-foreground: var(--text-muted);
-  --sh-border: var(--background-modifier-border);
-  --sh-border-strong: var(--background-modifier-border-hover);
-  --sh-primary: var(--interactive-accent);
-  --sh-primary-hover: var(--interactive-accent-hover, var(--interactive-accent));
-  --sh-primary-foreground: var(--text-on-accent);
-  --sh-ring: var(--interactive-accent);
+  /* ---- 骨架令牌：零色偏锁死（浅色），不随 data-theme 变色 ---- */
+  --bg-canvas: #ffffff;
+  --bg-sidebar: #fafafa;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f4f4f5;
+  --bg-inverse: #111113;
+  --border-default: #e4e4e7;
+  --text-primary: #18181b;
+  --sh-background: var(--bg-canvas);
+  --sh-foreground: var(--text-primary);
+  --sh-card: var(--bg-surface);
+  --sh-card-foreground: var(--text-primary);
+  --sh-muted: var(--bg-sidebar);
+  --sh-muted-foreground: #71717a;
+  --sh-subtle: var(--bg-subtle);
+  --sh-border: var(--border-default);
+  --sh-border-strong: #d4d4d8;
+  --sh-hover: var(--bg-subtle);
+  /* 主按钮是骨架色：炭黑底白字，不吃 accent。 */
+  --sh-primary: #18181b;
+  --sh-primary-hover: var(--bg-inverse);
+  --sh-primary-foreground: #ffffff;
   --sh-destructive: var(--text-error, var(--color-red));
   --sh-success: var(--color-green);
   --sh-warning: var(--color-orange);
-  --sh-hover: var(--background-modifier-hover);
   --sh-shadow: none;
   /* 白底卡片用极轻双层阴影，靠柔光而不是重边框拉层次。 */
   --sh-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.025), 0 4px 14px rgba(0, 0, 0, 0.03);
@@ -47,10 +57,20 @@
   --sh-cover-track: rgba(8, 12, 22, 0.34);
   --sh-cover-progress: rgba(255, 255, 255, 0.94);
 
+  /* ---- accent 隔离区：默认 00 黑白原版，data-theme 只换这 5 个 ---- */
+  --accent-primary: #18181b;
+  --accent-secondary: #71717a;
+  --accent-glow: #d4d4d8;
+  --accent-soft-bg: #f4f4f5;
+  --accent-soft-fg: #18181b;
+
   /* ---- 业务别名：所有 --mn-* 只映射语义令牌 ---- */
-  --mn-accent: var(--sh-primary);
-  --mn-accent-hover: var(--sh-primary-hover);
-  --mn-accent-soft: color-mix(in srgb, var(--mn-accent) 12%, transparent);
+  --mn-accent: var(--accent-primary);
+  --mn-accent-hover: var(--accent-primary);
+  --mn-accent-secondary: var(--accent-secondary);
+  --mn-accent-glow: var(--accent-glow);
+  --mn-accent-soft: var(--accent-soft-bg);
+  --mn-accent-soft-fg: var(--accent-soft-fg);
   --mn-accent-soft-strong: color-mix(in srgb, var(--mn-accent) 28%, transparent);
   --mn-warning-soft: color-mix(in srgb, var(--sh-warning) 14%, transparent);
   --mn-danger-soft: color-mix(in srgb, var(--sh-destructive) 9%, transparent);
@@ -58,9 +78,13 @@
   --mn-success: var(--sh-success);
   --mn-warning: var(--sh-warning);
   --mn-danger: var(--sh-destructive);
-  --mn-on-accent: var(--sh-primary-foreground);
+  --mn-on-accent: #ffffff;
+  --mn-primary-bg: var(--sh-primary);
+  --mn-primary-bg-hover: var(--sh-primary-hover);
+  --mn-primary-fg: var(--sh-primary-foreground);
   --mn-surface: var(--sh-card);
   --mn-surface-alt: var(--sh-muted);
+  --mn-subtle: var(--sh-subtle);
   --mn-canvas: var(--sh-muted);
   --mn-hover: var(--sh-hover);
   --mn-border: var(--sh-border);
@@ -118,8 +142,8 @@
   --mn-control-height-sm: 32px;
   --mn-button-height: 32px;
   --mn-button-height-sm: 32px;
-  --mn-icon-button-size: 32px;
-  --mn-icon-button-size-sm: 32px;
+  --mn-icon-button-size: 36px;
+  --mn-icon-button-size-sm: 36px;
   --mn-table-cell-x: 16px;
   --mn-table-cell-y: 11px;
   --mn-duration-fast: 160ms;
@@ -149,3 +173,114 @@
   font-size: var(--mn-font-sm);
   line-height: 1.65;
 }
+
+/* ---- 深色骨架：跟随 Obsidian 原生 .theme-dark，accent 不变 ---- */
+.theme-dark .mn-root,
+.theme-dark .mn-modal {
+  --bg-canvas: #161618;
+  --bg-sidebar: #1c1c1f;
+  --bg-surface: #1c1c1f;
+  --bg-subtle: #27272a;
+  --bg-inverse: #f4f4f5;
+  --border-default: #2e2e33;
+  --text-primary: #f4f4f5;
+  --sh-muted-foreground: #a1a1aa;
+  --sh-border-strong: #3f3f46;
+  --sh-primary: #f4f4f5;
+  --sh-primary-hover: #ffffff;
+  --sh-primary-foreground: #18181b;
+  --sh-card-shadow: none;
+  --sh-card-shadow-hover: none;
+}
+
+/* ---- 外观主题预设：只换 accent 隔离区 5 个变量，骨架不动 ---- */
+/* 01 烟灰珊瑚 */
+.mn-root[data-theme="01"],
+.mn-modal[data-theme="01"] {
+  --accent-primary: #e86d74;
+  --accent-secondary: #7a747c;
+  --accent-glow: #f5f3ee;
+  --accent-soft-bg: #fdf2f2;
+  --accent-soft-fg: #c94b53;
+}
+
+/* 02 紫雾莓果 */
+.mn-root[data-theme="02"],
+.mn-modal[data-theme="02"] {
+  --accent-primary: #e5536b;
+  --accent-secondary: #142d29;
+  --accent-glow: #dfd2df;
+  --accent-soft-bg: #fdf2f4;
+  --accent-soft-fg: #be344c;
+}
+
+/* 03 松墨灰紫 */
+.mn-root[data-theme="03"],
+.mn-modal[data-theme="03"] {
+  --accent-primary: #142d29;
+  --accent-secondary: #7a747c;
+  --accent-glow: #dfd2df;
+  --accent-soft-bg: #f1f5f4;
+  --accent-soft-fg: #142d29;
+}
+
+/* 04 松烟栗棕 */
+.mn-root[data-theme="04"],
+.mn-modal[data-theme="04"] {
+  --accent-primary: #142d29;
+  --accent-secondary: #ae7c67;
+  --accent-glow: #dfd2df;
+  --accent-soft-bg: #f7f3f1;
+  --accent-soft-fg: #8c5d4a;
+}
+
+/* 05 暮色藤紫 */
+.mn-root[data-theme="05"],
+.mn-modal[data-theme="05"] {
+  --accent-primary: #7a747c;
+  --accent-secondary: #b69eb6;
+  --accent-glow: #f5f3ee;
+  --accent-soft-bg: #f6f3f6;
+  --accent-soft-fg: #5e5760;
+}
+
+/* 06 杏橙焙茶 */
+.mn-root[data-theme="06"],
+.mn-modal[data-theme="06"] {
+  --accent-primary: #ae7c67;
+  --accent-secondary: #142d29;
+  --accent-glow: #f7b981;
+  --accent-soft-bg: #fdf6ef;
+  --accent-soft-fg: #946046;
+}
+
+/* 07 米白莓红 */
+.mn-root[data-theme="07"],
+.mn-modal[data-theme="07"] {
+  --accent-primary: #e5536b;
+  --accent-secondary: #c6c7ce;
+  --accent-glow: #f5f3ee;
+  --accent-soft-bg: #fdf2f4;
+  --accent-soft-fg: #be344c;
+}
+
+/* 08 松绿绯樱 */
+.mn-root[data-theme="08"],
+.mn-modal[data-theme="08"] {
+  --accent-primary: #142d29;
+  --accent-secondary: #e86d74;
+  --accent-glow: #dfd2df;
+  --accent-soft-bg: #fdf2f2;
+  --accent-soft-fg: #c94b53;
+}
+
+/* 09 银灰陶土 */
+.mn-root[data-theme="09"],
+.mn-modal[data-theme="09"] {
+  --accent-primary: #ae7c67;
+  --accent-secondary: #c6c7ce;
+  --accent-glow: #f5f3ee;
+  --accent-soft-bg: #f7f3f1;
+  --accent-soft-fg: #8c5d4a;
+}
+
