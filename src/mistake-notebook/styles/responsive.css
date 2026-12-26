@@ -18,10 +18,6 @@
     display: none;
   }
 
-  .mn-stat-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .mn-options {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -41,10 +37,6 @@
   .mn-root .mn-card-head-actions button.mn-seg-btn,
   .mn-root .mn-analysis-tools button.mn-seg-btn {
     padding: 0 6px;
-  }
-
-  .mn-stat-grid {
-    gap: 8px;
   }
 }
 
@@ -106,7 +98,6 @@
   .mn-card-toolbar,
   .mn-notebook-toolbar,
   .mn-policy-bar,
-  .mn-filter-bar,
   .mn-judge-row,
   .mn-bank-row {
     align-items: stretch;
@@ -116,10 +107,13 @@
   .mn-session-actions,
   .mn-notebook-toolbar,
   .mn-policy-bar,
-  .mn-filter-bar,
   .mn-judge-row,
   .mn-bank-row {
     flex-direction: column;
+  }
+
+  .mn-filter-bar {
+    flex-wrap: wrap;
   }
 
   .mn-nav {

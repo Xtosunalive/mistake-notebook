@@ -128,3 +128,58 @@ export class TopicEditor extends AppModal {
     };
   }
 }
+
+/** 批量手动标注：只从已有知识点里选，不在这里新建（新建只在管理知识点页顶部）。 */
+export class ManualTopicModal extends AppModal {
+  private selected: string[];
+
+  constructor(app: App, private state: NotebookState, private questions: Question[], private save: SaveKnowledge) {
+    super(app, { size: "md", className: "mn-topic-editor" });
+    const union = new Set<string>();
+    this.questions.forEach(question => topics(question.tags).forEach(name => union.add(name)));
+    this.selected = [...union];
+  }
+
+  onOpen(): void {
+    const names = catalog(this.state);
+    this.setFrame({
+      header: `<h2 class="mn-app-modal-title">手动标注知识点</h2>`,
+      body: `<p class="mn-topic-stem">已选 ${this.questions.length} 题，保存后都标成下面选中的知识点。</p>
+        <div class="mn-topic-choices" data-topics></div>
+        <p class="mn-topic-hint">只使用已有知识点；需要新分类请到「管理知识点」新增。</p>`,
+      footer: actionButton({ label: "取消", attrs: "data-cancel" }) + actionButton({ label: "保存", variant: "primary", attrs: "data-save" }),
+    });
+    const box = this.contentEl.querySelector<HTMLElement>("[data-topics]");
+    const renderChoices = () => {
+      box.innerHTML = names.length
+        ? names.map(name => actionButton({
+            label: escapeHtml(name),
+            attrs: `data-topic-choice="${escapeHtml(name)}" aria-pressed="${this.selected.includes(name)}"`,
+          })).join("")
+        : '<span class="mn-topic-hint">还没有知识点，先到「管理知识点」新增。</span>';
+    };
+    renderChoices();
+    box.onclick = event => {
+      const button = (event.target as Element).closest("button");
+      if (!button) return;
+      const name = button.dataset.topicChoice || "";
+      this.selected = this.selected.includes(name) ? this.selected.filter(value => value !== name) : [...this.selected, name];
+      button.setAttribute("aria-pressed", String(this.selected.includes(name)));
+    };
+    this.contentEl.querySelector<HTMLButtonElement>("[data-cancel]").onclick = () => this.close();
+    const submit = this.contentEl.querySelector<HTMLButtonElement>("[data-save]");
+    submit.onclick = async () => {
+      submit.disabled = true;
+      try {
+        for (const question of this.questions) {
+          await this.save({ kind: "edit", qid: question.qid, tags: [...this.selected], previous: question.tags });
+        }
+        this.close();
+      } catch (error) {
+        new Notice(error.message);
+      } finally {
+        submit.disabled = false;
+      }
+    };
+  }
+}

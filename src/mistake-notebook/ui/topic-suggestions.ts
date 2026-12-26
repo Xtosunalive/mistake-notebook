@@ -59,7 +59,7 @@ export class TopicSuggestions extends AppModal {
         <p class="mn-topic-hint">题目标识、题干、选项、标准答案、解析、知识点目录${review ? "和已有分类" : ""}<br>${escapeHtml(connection.endpoint)}</p>
       </details>`;
     this.setFrame({
-      header: `<div class="mn-app-modal-title-row"><h2 class="mn-app-modal-title">AI 整理知识点</h2>
+      header: `<div class="mn-app-modal-title-row"><h2 class="mn-app-modal-title">AI 给题目分类</h2>
         ${actionButton({ label: configured ? "模型设置" : "连接模型", attrs: "data-settings", size: "sm" })}</div>`,
       body: `<div class="mn-ai-setup">${scope}${manual ? paste : model}
         <div class="mn-ai-feedback"><span role="status" data-model-status></span></div></div>`,

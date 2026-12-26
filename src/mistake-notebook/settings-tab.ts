@@ -106,8 +106,8 @@ export class MistakeNotebookSettingTab extends PluginSettingTab {
       });
 
     new Setting(containerEl)
-      .setName("AI 整理知识点")
-      .setDesc("设置导入后是否自动分类。")
+      .setName("导入后自动分类")
+      .setDesc("用模型给新导入的题目分类；模型在「AI 给题目分类」里设置。")
       .addButton(button => button.setButtonText("模型设置").onClick(() => new TopicConnectionModal(this.app).open()));
   }
 }

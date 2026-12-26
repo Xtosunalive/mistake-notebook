@@ -2,8 +2,9 @@ import { ItemView, Notice, Scope, TAbstractFile, TFile, WorkspaceLeaf, setIcon }
 import {
   TABLE_LABELS,
   actionButton,
+  appliedFilterTags,
   bindCollapsibleCards,
-  collapsibleCard, iconButton, linkButton, searchBox, taskRow,
+  collapsibleCard, filterPopover, iconButton, linkButton, searchBox, taskRow,
   dataTable,
   emptyState,
   paperListItem,
@@ -14,7 +15,7 @@ import { Preferences } from "./ui/preferences";
 import { ConfirmActionModal, PaperPicker, QuestionDetailModal, QuestionHistoryModal } from "./ui/modals";
 import { TopicManager } from "./ui/topic-manager";
 import { TopicEditor, annotationRow } from "./ui/topic-editor";
-import { importPrompt, topics, UNCLASSIFIED, type KnowledgeChange } from "./domain/knowledge";
+import { belongsTo, importPrompt, topics, UNCLASSIFIED, type KnowledgeChange } from "./domain/knowledge";
 import { TopicAnalysis } from "./adapters/topic-analysis";
 import { QuestionLibrary } from "./ui/question-library";
 import { QuestionEditor } from "./ui/question-editor";
@@ -126,6 +127,7 @@ export class MistakeNotebookView extends ItemView {
   private bankStatus: QueueFilter = "review";
   private bankTag = "all";
   private bankQuery = "";
+  private bankPopQuery = "";
   private answerOpenQids = new Set<string>();
   private notebookMistakes = new Map<string, string>();
   private collapsedCards = new Set<string>(["notebook-cleared"]);
@@ -385,10 +387,28 @@ export class MistakeNotebookView extends ItemView {
         if (target && root.contains(target)) return;
         this.setDropdownOpen(root, false);
       });
+      this.bodyEl?.querySelectorAll<HTMLElement>(".mn-filter-pop:not([hidden])").forEach((pop) => {
+        const anchor = pop.closest<HTMLElement>("[data-filter-anchor]");
+        if (target && anchor?.contains(target)) return;
+        this.closeFilterPop(pop);
+      });
     });
     this.registerDomEvent(document, "keydown", (event) => {
-      if ((event as KeyboardEvent).key === "Escape") this.closeDropdowns();
+      if ((event as KeyboardEvent).key !== "Escape") return;
+      const openPop = this.bodyEl?.querySelector<HTMLElement>(".mn-filter-pop:not([hidden])");
+      if (openPop) {
+        event.preventDefault();
+        this.closeFilterPop(openPop);
+        openPop.closest<HTMLElement>("[data-filter-anchor]")?.querySelector<HTMLElement>("[data-filter-toggle]")?.focus();
+        return;
+      }
+      this.closeDropdowns();
     });
+  }
+
+  private closeFilterPop(pop: HTMLElement): void {
+    pop.hidden = true;
+    pop.closest<HTMLElement>("[data-filter-anchor]")?.querySelector<HTMLElement>("[data-filter-toggle]")?.setAttribute("aria-expanded", "false");
   }
 
   /** 统一封装的自定义下拉：不依赖系统原生 select 弹层，列表宽度跟随内容自适应。 */
@@ -406,7 +426,6 @@ export class MistakeNotebookView extends ItemView {
     return `<div class="mn-dropdown ${config.className}${config.align === "right" ? " is-right" : ""}">
       <button class="mn-dropdown-trigger ${config.triggerClass || ""}" type="button" id="${config.id}" data-dropdown-toggle aria-haspopup="listbox" aria-expanded="false" aria-label="${escapeHtml(config.label)}" title="${escapeHtml(config.label)}">
         <span class="mn-dropdown-value">${escapeHtml(selected?.label || "")}</span>
-        <span class="mn-dropdown-chevron" data-icon="chevron-down" aria-hidden="true"></span>
       </button>
       <div class="mn-dropdown-panel${config.searchable ? " has-search" : ""}" role="listbox" aria-label="${escapeHtml(config.label)}" hidden>
         ${config.searchable ? `<div class="mn-dropdown-header">${searchBox({ attrs: "data-dropdown-search", placeholder: `搜索${config.label}`, ariaLabel: `搜索${config.label}` })}</div>` : ""}
@@ -1308,14 +1327,24 @@ export class MistakeNotebookView extends ItemView {
     this.renderScanError();
   }
 
-  /** 今日复习：4 张状态筛选卡 + 题干搜索 + 标签筛选 + 开始复习 + 待复习列表。 */
+  /** 今日复习：标题行开始复习 + 下划线状态页签 + 筛选弹层（知识点树与题干搜索）+ 待复习列表。 */
   private renderHome(): void {
     if (!this.bodyEl) return;
     const today = todayString();
     const index = queueIndex(this.state);
     const counts = queueCounts(this.state, index);
-    const tags = [...new Set(this.state.questions.flatMap((question) => question.tags))].sort((a, b) => a.localeCompare(b, "zh-CN"));
-    if (this.bankTag !== "all" && !tags.includes(this.bankTag)) this.bankTag = "all";
+    const statusTabs: Array<{ key: QueueFilter; label: string; count: number }> = [
+      { key: "review", label: "待复习", count: counts.review },
+      { key: "scheduled", label: "巩固中", count: counts.scheduled },
+      { key: "leech", label: "多次答错", count: counts.leech },
+      { key: "mastered", label: "已掌握", count: counts.mastered },
+    ];
+    const activeTab = statusTabs.find(tab => tab.key === this.bankStatus) || statusTabs[0];
+    const queueQuestions = index.rows.map(row => row.question);
+    const tagList = [...new Set(queueQuestions.flatMap(question => topics(question.tags)))].sort((a, b) => a.localeCompare(b, "zh-CN"));
+    const hasUnclassified = queueQuestions.some(question => !topics(question.tags).length);
+    if (this.bankTag !== "all" && this.bankTag !== UNCLASSIFIED && !tagList.includes(this.bankTag)) this.bankTag = "all";
+    if (this.bankTag === UNCLASSIFIED && !hasUnclassified) this.bankTag = "all";
     const paused = this.pausedSession;
     const pausedSummary = paused ? sessionSummary(paused) : null;
     const resumeCard = paused && pausedSummary
@@ -1327,64 +1356,154 @@ export class MistakeNotebookView extends ItemView {
           body: `<div class="mn-resume-body"><p class="mn-resume-copy">答对 ${pausedSummary.correct} 题，答错 ${pausedSummary.wrong} 题，跳过 ${pausedSummary.skipped} 题</p><div class="mn-resume-actions">${actionButton({ label: `继续复习（第 ${paused.index + 1} / ${paused.items.length} 题）`, variant: "primary", attrs: "data-home-resume" })}${actionButton({ label: "放弃本轮", variant: "subtle", attrs: "data-home-discard" })}</div></div>`,
         })
       : "";
+    const initialTags = (this.bankTag !== "all" ? 1 : 0) + (this.bankQuery.trim() ? 1 : 0);
 
     this.bodyEl.innerHTML = `
       <div class="mn-home">
-        <div class="mn-stat-grid">
-          <button class="mn-stat-btn ${this.bankStatus === "review" ? "is-active" : ""}" type="button" data-bank-card="review"><span class="mn-stat-content"><strong>${counts.review}</strong><span class="mn-stat-label">待复习</span></span></button>
-          <button class="mn-stat-btn ${this.bankStatus === "scheduled" ? "is-active" : ""}" type="button" data-bank-card="scheduled"><span class="mn-stat-content"><strong>${counts.scheduled}</strong><span class="mn-stat-label">巩固中</span></span></button>
-          <button class="mn-stat-btn ${this.bankStatus === "leech" ? "is-active" : ""}" type="button" data-bank-card="leech"><span class="mn-stat-content"><strong>${counts.leech}</strong><span class="mn-stat-label">多次答错</span></span></button>
-          <button class="mn-stat-btn ${this.bankStatus === "mastered" ? "is-active" : ""}" type="button" data-bank-card="mastered"><span class="mn-stat-content"><strong>${counts.mastered}</strong><span class="mn-stat-label">已掌握</span></span></button>
+        <div class="mn-home-head">
+          <h2 class="mn-home-title">今日复习</h2>
+          <div class="mn-home-actions">${actionButton({ label: "开始复习", variant: this.pausedSession ? "subtle" : "primary", attrs: "data-home-primary disabled" })}</div>
         </div>
         ${resumeCard}
+        <div class="mn-filter-bar">
+          <div class="mn-text-seg" role="group" aria-label="按状态筛选">
+            ${statusTabs.map(tab => `<button class="mn-text-seg-btn${tab.key === this.bankStatus ? " is-active" : ""}" type="button" aria-pressed="${tab.key === this.bankStatus}" data-bank-tab="${tab.key}">${tab.label}<span class="mn-text-seg-count">${tab.count}</span></button>`).join("")}
+          </div>
+          ${filterPopover({
+            id: "mn-home-filter",
+            placeholder: "输入搜知识点…",
+            searchLabel: "搜索知识点",
+            queryLabel: "搜题目",
+            queryPlaceholder: "搜题干、卷子名…",
+            queryAriaLabel: "搜索题目",
+            queryValue: this.bankQuery,
+            count: initialTags,
+          })}
+        </div>
+        <div class="mn-applied-tags" data-home-applied></div>
         ${collapsibleCard({
           id: "home-bank",
-          title: "复习列表",
+          title: `${activeTab.label}<span class="mn-home-count" data-home-count></span>`,
           collapsed: this.collapsedCards.has("home-bank"),
           className: "mn-bank-list-card",
-          actions: `${this.dropdownHtml({
-            id: "mn-bank-tag",
-            label: "按标签筛选",
-            value: this.bankTag,
-            options: [{ value: "all", label: "全部标签" }, ...tags.map((tag) => ({ value: tag, label: tag }))],
-            className: "mn-tag-dropdown",
-            align: "right",
-            searchable: true,
-          })}${actionButton({ label: "开始复习", variant: this.pausedSession ? "subtle" : "primary", size: "sm", icon: "play", attrs: "data-home-primary disabled" })}`,
-          body: `<div class="mn-bank-search-row">${searchBox({
-            attrs: "data-home-search",
-            value: this.bankQuery,
-            placeholder: "搜索题干",
-            ariaLabel: "搜索待复习题目",
-            className: "mn-bank-search",
-          })}</div><div class="mn-bank-list mn-task-list"></div>`,
+          body: `<div class="mn-bank-list mn-task-list"></div>`,
         })}
       </div>
     `;
     this.bindOne("[data-home-resume]", "click", () => this.resumeReviewSession());
     this.bindOne("[data-home-discard]", "click", () => this.confirmDiscardPausedSession());
-    this.bind("[data-bank-card]", "click", (element) => {
-      this.bankStatus = (element.dataset.bankCard || "review") as QueueFilter;
+    this.bind("[data-bank-tab]", "click", (element) => {
+      this.bankStatus = (element.dataset.bankTab || "review") as QueueFilter;
       this.renderHome();
     });
-    this.bindDropdown("mn-bank-tag", (value) => {
-      this.bankTag = value;
-      this.renderHome();
-    });
+
+    const anchor = this.bodyEl.querySelector<HTMLElement>('[data-filter-anchor="mn-home-filter"]');
+    const pop = anchor?.querySelector<HTMLElement>("[data-filter-pop]");
+    const toggle = anchor?.querySelector<HTMLButtonElement>("[data-filter-toggle]");
+    const popSearch = anchor?.querySelector<HTMLInputElement>("[data-filter-search]");
+    const popList = anchor?.querySelector<HTMLElement>("[data-filter-list]");
+    const queryInput = anchor?.querySelector<HTMLInputElement>("[data-query]");
+    const appliedEl = this.bodyEl.querySelector<HTMLElement>("[data-home-applied]");
     const list = this.bodyEl.querySelector<HTMLElement>(".mn-bank-list");
-    const search = this.bodyEl.querySelector<HTMLInputElement>("[data-home-search]");
     const start = this.bodyEl.querySelector<HTMLButtonElement>("[data-home-primary]");
+    const headCount = this.bodyEl.querySelector<HTMLElement>("[data-home-count]");
+    if (!anchor || !pop || !toggle || !popSearch || !popList || !queryInput || !appliedEl || !list || !start) return;
+
+    const pointMatches = (question: Question) => this.bankTag === "all"
+      || (this.bankTag === UNCLASSIFIED ? !topics(question.tags).length : question.tags.some(tag => belongsTo(tag, this.bankTag)));
+    const currentTags = () => {
+      const tags: Array<{ kind: string; label: string }> = [];
+      if (this.bankTag !== "all") tags.push({ kind: "point", label: this.bankTag === UNCLASSIFIED ? UNCLASSIFIED : this.bankTag.split("/").join(" / ") });
+      if (this.bankQuery.trim()) tags.push({ kind: "search", label: "搜：" + this.bankQuery.trim() });
+      return tags;
+    };
+    const renderApplied = () => {
+      const tags = currentTags();
+      const countEl = toggle.querySelector<HTMLElement>("[data-filter-count]");
+      if (countEl) countEl.textContent = tags.length ? ` ${tags.length}` : "";
+      toggle.classList.toggle("has-count", tags.length > 0);
+      appliedEl.innerHTML = appliedFilterTags(tags, "data-home-clear");
+      this.hydrateIcons(appliedEl);
+    };
+    const baseRows = () => filterQueueRows(this.state, this.bankStatus, "all", this.bankQuery, index);
+    const drawPointList = () => {
+      const keyword = this.bankPopQuery.trim().toLowerCase();
+      const rows = baseRows();
+      const nodes = [...tagList, ...(hasUnclassified ? [UNCLASSIFIED] : [])];
+      const visible = nodes.filter(node => !keyword || node.toLowerCase().includes(keyword)
+        || nodes.some(other => other !== node && belongsTo(other, node) && other.toLowerCase().includes(keyword)));
+      let html = "";
+      if (!keyword || "全部知识点".includes(keyword)) {
+        const on = this.bankTag === "all";
+        html += `<button class="mn-pop-row${on ? " is-active" : ""}" type="button" data-home-point="" aria-pressed="${on}"><span class="mn-pop-name">全部知识点</span><span class="mn-pop-count">${rows.length}</span><span class="mn-pop-check">${on ? '<span data-icon="check" aria-hidden="true"></span>' : ""}</span></button>`;
+      }
+      html += visible.map(node => {
+        const on = this.bankTag === node;
+        const depth = node === UNCLASSIFIED ? 1 : node.split("/").length;
+        const leaf = node === UNCLASSIFIED ? node : node.split("/").pop() || node;
+        const count = rows.filter(({ question }) => node === UNCLASSIFIED ? !topics(question.tags).length : question.tags.some(tag => belongsTo(tag, node))).length;
+        return `<button class="mn-pop-row${on ? " is-active" : ""}" type="button" data-home-point="${escapeHtml(node)}" aria-pressed="${on}" style="padding-left:${10 + (depth - 1) * 18}px" title="完整路径：${escapeHtml(node.split("/").join(" / "))}"><span class="mn-pop-name">${escapeHtml(leaf)}</span><span class="mn-pop-count">${count}</span><span class="mn-pop-check">${on ? '<span data-icon="check" aria-hidden="true"></span>' : ""}</span></button>`;
+      }).join("");
+      popList.innerHTML = html || `<div class="mn-pop-empty">没有这个知识点</div>`;
+      this.hydrateIcons(popList);
+    };
+    const setPopOpen = (open: boolean) => {
+      pop.hidden = !open;
+      toggle.setAttribute("aria-expanded", String(open));
+      if (!open) return;
+      popSearch.value = this.bankPopQuery;
+      drawPointList();
+      window.setTimeout(() => popSearch.focus(), 30);
+    };
+    toggle.addEventListener("click", event => {
+      event.stopPropagation();
+      setPopOpen(pop.hidden);
+    });
+    popSearch.addEventListener("input", event => {
+      if (!(event as InputEvent).isComposing) {
+        this.bankPopQuery = popSearch.value;
+        drawPointList();
+      }
+    });
+    popSearch.addEventListener("compositionend", () => {
+      this.bankPopQuery = popSearch.value;
+      drawPointList();
+    });
+    popList.addEventListener("click", event => {
+      const button = (event.target as HTMLElement).closest<HTMLElement>("[data-home-point]");
+      if (!button) return;
+      this.bankTag = button.dataset.homePoint || "all";
+      setPopOpen(false);
+      this.renderHome();
+    });
+    appliedEl.addEventListener("click", event => {
+      const button = (event.target as HTMLElement).closest<HTMLElement>("[data-home-clear]");
+      if (!button) return;
+      if (button.dataset.homeClear === "point") this.bankTag = "all";
+      else this.bankQuery = "";
+      this.renderHome();
+    });
+    queryInput.addEventListener("keydown", event => {
+      if (event.key === "Enter" && !event.isComposing) {
+        event.preventDefault();
+        setPopOpen(false);
+      }
+    });
+
     let queueItems: ReviewSessionItem[] = [];
     const updateList = () => {
-      this.bankQuery = search.value;
-      const rows = filterQueueRows(this.state, this.bankStatus, this.bankTag, this.bankQuery, index);
+      this.bankQuery = queryInput.value;
+      const rows = baseRows().filter(({ question }) => pointMatches(question));
       queueItems = this.bankStatus === "mastered" ? [] : itemsForRows(this.state, rows, index);
       const startCount = queueItems.length;
       start.disabled = startCount === 0;
       start.hidden = this.bankStatus === "mastered";
       start.querySelector("span:last-child").textContent = startCount ? `开始复习（${startCount} 题）` : "开始复习";
-      const listEmpty = this.bankQuery.trim()
-        ? emptyState("没有匹配的错题", "", actionButton({ label: "清空搜索", variant: "subtle", size: "sm", attrs: "data-home-search-clear" }))
+      if (headCount) headCount.textContent = `${rows.length} 题`;
+      renderApplied();
+      const narrowed = Boolean(this.bankQuery.trim()) || this.bankTag !== "all";
+      const listEmpty = narrowed
+        ? emptyState("没有匹配的错题", "", actionButton({ label: "清空筛选", variant: "subtle", size: "sm", attrs: "data-home-search-clear" }))
         : `<div class="mn-side-empty mn-padded">${this.bankStatus === "mastered" ? "还没有已掌握的题。" : "没有符合条件的题目。"}</div>`;
       list.innerHTML = rows.length ? rows.map(({ card, question }) => {
         const links = index.links.get(card.qid) || [];
@@ -1401,9 +1520,9 @@ export class MistakeNotebookView extends ItemView {
         });
       }).join("") : listEmpty;
       this.bind("[data-home-search-clear]", "click", () => {
-        search.value = "";
-        updateList();
-        search.focus();
+        this.bankTag = "all";
+        this.bankQuery = "";
+        this.renderHome();
       });
       this.bind("[data-question-detail]", "click", (element) => {
         this.openQuestionDetail(element.dataset.questionDetail || "");
@@ -1421,13 +1540,14 @@ export class MistakeNotebookView extends ItemView {
     start.addEventListener("click", () => {
       if (queueItems.length) this.startReviewSession(queueItems);
     });
-    search.addEventListener("input", event => {
+    queryInput.addEventListener("input", event => {
       if (!(event as InputEvent).isComposing) updateList();
     });
-    search.addEventListener("compositionend", updateList);
+    queryInput.addEventListener("compositionend", updateList);
     updateList();
+    this.hydrateIcons(this.bodyEl.querySelector<HTMLElement>(".mn-home-head"));
+    this.hydrateIcons(anchor);
     this.hydrateIcons(this.bodyEl.querySelector<HTMLElement>(".mn-bank-list-card .mn-card-head"));
-    this.hydrateIcons(this.bodyEl.querySelector<HTMLElement>(".mn-bank-search-row"));
     this.hydrateIcons(this.bodyEl.querySelector<HTMLElement>(".mn-resume-card"));
     this.renderScanError();
   }
@@ -1686,7 +1806,7 @@ export class MistakeNotebookView extends ItemView {
           <label class="mn-import-format-hint" for="mn-import-raw">${escapeHtml(formatHint)}</label>
         </div>
         <div class="mn-button-row">
-          ${actionButton({ label: "复制 AI 整理提示词", size: "sm", attrs: 'id="mn-copy-prompt" title="包含格式要求和已有知识点目录"' })}
+          ${actionButton({ label: "复制分类提示词", size: "sm", attrs: 'id="mn-copy-prompt" title="包含格式要求和已有知识点目录"' })}
           ${actionButton({ label: "填入示例", variant: "subtle", size: "sm", attrs: 'id="mn-sample-fill"' })}
           ${actionButton({ label: "清空内容", variant: "subtle", size: "sm", attrs: 'id="mn-import-clear"' })}
         </div>
@@ -1875,7 +1995,6 @@ export class MistakeNotebookView extends ItemView {
       choosePaper: id => { this.selectedPaperId = id; },
       manage: () => this.manageTopics(),
       save: this.knowledgeSaver(),
-      annotate: id => this.editTopics(id),
       detail: (id, paperId) => this.openQuestionDetail(id, paperId),
       practice: items => this.startReviewSubset(items),
       edit: question => new QuestionEditor(this.app, async input => {

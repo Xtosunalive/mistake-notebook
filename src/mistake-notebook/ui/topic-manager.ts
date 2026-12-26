@@ -3,7 +3,7 @@ import { belongsTo, catalog, topicIndex, topicPath, topics, UNCLASSIFIED, type K
 import { buildReviewQueue, type ReviewSessionItem } from "../domain/review-queue";
 import type { NotebookState, Question } from "../types";
 import { escapeHtml, questionDisplayTitle } from "../utils";
-import { actionButton, searchBox } from "./components";
+import { actionButton, linkButton, searchBox } from "./components";
 import { AppModal, ConfirmActionModal } from "./modals";
 import { TopicEditor, TopicPicker, type SaveKnowledge } from "./topic-editor";
 
@@ -14,7 +14,7 @@ class PathEditor extends AppModal {
 
   onOpen(): void {
     this.setFrame({
-      header: `<h2 class="mn-app-modal-title">${this.original ? "重命名或移动" : "新建知识点"}</h2>`,
+      header: `<h2 class="mn-app-modal-title">${this.original ? "改名字或位置" : "新建知识点"}</h2>`,
       body: `<label>知识点名称<input class="mn-topic-input" type="text" placeholder="英语/语法/时态" value="${escapeHtml(this.original)}"></label>
         <p class="mn-topic-hint">用 / 分隔层级。${this.original ? "子知识点和关联题目会一起移动。" : ""}</p>`,
       footer: actionButton({ label: "取消", attrs: "data-cancel" }) + actionButton({ label: "保存", variant: "primary", attrs: "data-save" }),
@@ -68,7 +68,7 @@ export class TopicManager extends AppModal {
     };
     this.contentEl.querySelector<HTMLButtonElement>("[data-link]").onclick = () => {
       const qids = [...this.selected];
-      new TopicPicker(this.app, catalog(this.state), path => this.commit({ kind: "add", path, qids }, path)).open();
+      new TopicPicker(this.app, catalog(this.state), path => this.commit({ kind: "add", path, qids }, path), false).open();
     };
     this.contentEl.querySelector<HTMLButtonElement>("[data-unlink]").onclick = () => {
       const path = this.path;
@@ -146,24 +146,29 @@ export class TopicManager extends AppModal {
     }
   }
 
+  private rename(from: string): void {
+    new PathEditor(this.app, from, to => this.apply({ kind: "move", from, to }, to)).open();
+  }
+
+  private merge(from: string): void {
+    const targets = [...this.groups.keys()].filter(path => path && path !== UNCLASSIFIED && !belongsTo(path, from));
+    if (!targets.length) {
+      new Notice("没有可合并的其他知识点");
+      return;
+    }
+    new TopicPicker(this.app, targets, to => {
+      new ConfirmActionModal(this.app, "合并知识点？", `「${from}」的 ${this.groups.get(from).questions.length} 道题将归入「${to}」，子知识点也会移入。`,
+        "合并", () => this.commit({ kind: "merge", from, to }, to)).open();
+    }, false).open();
+  }
+
   private menu(from: string, event: MouseEvent): void {
     event.preventDefault();
     const targets = [...this.groups.keys()].filter(path => path && path !== UNCLASSIFIED && !belongsTo(path, from));
     const menu = new Menu().setUseNativeMenu(false);
-    menu.addItem(item => item.setTitle("重命名或移动").setIcon("pencil").onClick(() => {
-      new PathEditor(this.app, from, to => this.apply({ kind: "move", from, to }, to)).open();
-    }));
-    menu.addItem(item => item.setTitle("合并到其他知识点").setIcon("merge").setDisabled(!targets.length).onClick(() => {
-      new TopicPicker(this.app, targets, to => {
-        new ConfirmActionModal(this.app, "合并知识点？", `「${from}」的 ${this.groups.get(from).questions.length} 道题将归入「${to}」，子知识点也会移入。`,
-          "合并", () => this.commit({ kind: "merge", from, to }, to)).open();
-      }, false).open();
-    }));
-    if (event.type === "contextmenu") menu.showAtMouseEvent(event);
-    else {
-      const button = (event.currentTarget as HTMLElement).getBoundingClientRect();
-      menu.showAtPosition({ x: button.left, y: button.bottom }, this.contentEl.ownerDocument);
-    }
+    menu.addItem(item => item.setTitle("改名字或位置").setIcon("pencil").onClick(() => this.rename(from)));
+    menu.addItem(item => item.setTitle("合并到…").setIcon("merge").setDisabled(!targets.length).onClick(() => this.merge(from)));
+    menu.showAtMouseEvent(event);
   }
 
   private select(path: string): void {
@@ -178,13 +183,15 @@ export class TopicManager extends AppModal {
     const pane = this.contentEl.querySelector<HTMLElement>(".mn-topic-questions");
     pane.innerHTML = `<div class="mn-topic-heading">
       <strong>${escapeHtml(path || "全部题目")}</strong>
-      ${path && path !== UNCLASSIFIED ? actionButton({ label: "更多操作", size: "sm", attrs: 'data-topic-menu aria-haspopup="menu"' }) : ""}
+      ${path && path !== UNCLASSIFIED ? linkButton({ label: "改名字或位置", attrs: "data-topic-rename" }) + linkButton({ label: "合并到…", attrs: "data-topic-merge" }) : ""}
       ${actionButton({ label: items.length ? `练习 ${items.length} 题` : "暂无待复习题", attrs: "data-practice-topic" + (items.length ? "" : " disabled") })}
     </div>
     <label class="mn-topic-all"><input type="checkbox" data-select-all ${ids.size ? "" : "disabled"}>${ids.size ? `全选 ${ids.size} 题` : "全选"}${rate}</label>
     <div class="mn-topic-list"></div>`;
-    const menu = pane.querySelector<HTMLButtonElement>("[data-topic-menu]");
-    if (menu) menu.onclick = event => this.menu(path, event);
+    const rename = pane.querySelector<HTMLButtonElement>("[data-topic-rename]");
+    if (rename) rename.onclick = () => this.rename(path);
+    const merge = pane.querySelector<HTMLButtonElement>("[data-topic-merge]");
+    if (merge) merge.onclick = () => this.merge(path);
     pane.querySelector<HTMLButtonElement>("[data-practice-topic]").onclick = () => {
       if (this.state !== this.latest() || this.saving) {
         new Notice("题库正在更新，请重新打开知识点管理");
