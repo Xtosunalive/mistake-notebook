@@ -243,14 +243,14 @@ export function mountAnswerTrendChart(
 }
 
 /** 每行有独立的标签和按钮，长标签可以换行。各行使用同一量程，翻页与筛选时保持可比。 */
-export function mountTagBar(canvas: HTMLCanvasElement, value: number, max: number) {
+export function mountTagBar(canvas: HTMLCanvasElement, rate: number) {
   const style = getComputedStyle(canvas);
   return new Chart(canvas, {
     type: "bar",
     data: {
       labels: [""],
       datasets: [{
-        data: [value],
+        data: [rate],
         backgroundColor: style.color,
         borderSkipped: false,
         borderRadius: Number.parseFloat(style.getPropertyValue("--mn-radius-sm")),
@@ -265,7 +265,7 @@ export function mountTagBar(canvas: HTMLCanvasElement, value: number, max: numbe
       animation: false,
       events: [],
       plugins: { tooltip: { enabled: false }, legend: { display: false } },
-      scales: { x: { min: 0, max, display: false }, y: { display: false } },
+      scales: { x: { min: 0, max: 1, display: false }, y: { display: false } },
     },
   });
 }

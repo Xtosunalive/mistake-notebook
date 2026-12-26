@@ -322,6 +322,32 @@ try {
       click('[data-priority-practice]');
       if (selected.join() !== 'test-6') throw new Error('巩固到期练习队列错误');
       click('[data-priority-tab="leech"]');
+      // 同一知识点下重复答题，答错次数最多的知识点错误率只有 50%。
+      const timestamp = new Date().toISOString();
+      state.questions[0].tags = ['语法/时态'];
+      state.questions[1].tags = ['语法/时态'];
+      state.questions[5].tags = ['词汇/时态'];
+      state.attempts = [
+        {qid: 'test-0', timestamp, is_correct: false},
+        {qid: 'test-0', timestamp, is_correct: false},
+        {qid: 'test-0', timestamp, is_correct: true},
+        {qid: 'test-1', timestamp, is_correct: true},
+        ...[true, true, false, true, true, true].map(is_correct => ({qid: 'test-5', timestamp, is_correct})),
+      ];
+      view.renderAnalysis(false);
+      const top = root.querySelector('.mn-analysis-tag-row');
+      if (top.querySelector('.mn-analysis-tag-name').textContent !== '语法/时态' ||
+          top.querySelector('.mn-analysis-sample').textContent !== '2 道题共答 4 次' ||
+          top.querySelector('.mn-analysis-tag-value strong').textContent !== '50%') {
+        throw new Error('同名知识点、不同题数或重复作答统计错误');
+      }
+      const bar = view.analysisCards.bars[0];
+      if (bar.data.datasets[0].data[0] !== 0.5 || bar.options.scales.x.max !== 1) throw new Error('错误率图误用答错次数排名');
+      const recent = root.querySelectorAll('[data-analysis-item="test-5"] .mn-analysis-recent [data-icon]');
+      if (Array.from(recent, icon => icon.dataset.icon).join() !== 'check,x,check,check,check') throw new Error('最近五次作答顺序或数量错误');
+      state.cards = state.cards.filter(card => !card.is_leech);
+      view.renderAnalysis(false);
+      if (!root.querySelector('[data-priority-tab="returned"][aria-pressed="true"]')) throw new Error('只有巩固题时应直接展示可复习的题目');
       state.cards = [];
       view.renderAnalysis(false);
       if (!root.querySelector('[data-priority-practice]').disabled || !root.querySelector('[data-analysis-tag-practice]').disabled) {

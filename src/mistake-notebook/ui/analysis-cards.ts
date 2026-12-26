@@ -1,6 +1,6 @@
 import { topics } from "../domain/knowledge";
 import { setIcon } from "obsidian";
-import { compareTagStats, tagStats, type TagMetric, type TagStat } from "../domain/review";
+import { attemptsForQuestion, compareTagStats, tagStats, type TagMetric, type TagStat } from "../domain/review";
 import {
   filterQueueRows, priorityQueueItems, priorityRows, tagQueueItems,
   type PriorityBucket, type QueueRow, type ReviewSessionItem,
@@ -36,30 +36,43 @@ function pager(total: number, page: number, kind: "tag" | "priority"): string {
   return `<div class="mn-analysis-pager"><span aria-live="polite">${range}共 ${total} ${unit}</span>${controls}</div>`;
 }
 
-function tagRow(item: TagStat, count: number, metric: TagMetric): string {
+function topicName(path: string): string {
+  return path.substring(path.lastIndexOf("/") + 1) || path;
+}
+
+function tagRow(item: TagStat, name: string, count: number): string {
   const tag = escapeHtml(item.tag);
-  const value = metric === "rate"
-    ? `<strong>${item.rate}%</strong>　${item.attempts} 次中错 ${item.wrong} 次`
-    : `共 ${item.attempts} 次，<strong>错 ${item.wrong} 次</strong>`;
-  const practice = actionButton({
-    label: count ? `练习 ${count} 题` : "暂无待复习题",
-    variant: "subtle", size: "sm",
-    attrs: `data-analysis-tag-practice="${tag}"${count ? "" : " disabled"}`,
-  });
+  const practice = count ? linkButton({
+    label: `练 ${count} 题`, icon: "arrow-right",
+    attrs: `data-analysis-tag-practice="${tag}" aria-label="练习${tag}的 ${count} 道待复习题"`,
+  }) : linkButton({ label: "暂无", attrs: `data-analysis-tag-practice="${tag}" disabled aria-label="${tag}暂无待复习题"` });
   return `<div class="mn-analysis-tag-row">
-    <div class="mn-analysis-tag-data">
-      <div class="mn-analysis-tag-info">
-        <span class="mn-analysis-tag-name">${tag}</span><span class="mn-analysis-tag-value">${value}</span>
-      </div>
+    <div class="mn-analysis-topic" title="${tag}">
+      <span class="mn-analysis-tag-name">${escapeHtml(name)}</span>
+      <span class="mn-analysis-sample">${item.questions} 道题共答 ${item.attempts} 次</span>
+    </div>
+    <span class="mn-analysis-wrong"><span class="mn-visually-hidden">答错</span>${item.wrong} 次</span>
+    <div class="mn-analysis-tag-value">
+      <span class="mn-visually-hidden">错误率</span><strong>${item.rate}%</strong>
       <div class="mn-analysis-tag-bar"><canvas aria-hidden="true"></canvas></div>
     </div>
     ${practice}
   </div>`;
 }
 
-function priorityRow({ card, question }: QueueRow, bucket: PriorityBucket, today: string): string {
+function recentResults(state: NotebookState, qid: string): string {
+  const recent = attemptsForQuestion(state.attempts, qid).slice(-5);
+  if (!recent.length) return "";
+  const results = recent.map(attempt => attempt.is_correct ? "答对" : "答错");
+  const icons = recent.map(attempt =>
+    `<span data-icon="${attempt.is_correct ? "check" : "x"}" aria-hidden="true"></span>`).join("");
+  return `<span class="mn-analysis-recent" title="从左到右由早到晚">最近 ${recent.length} 次
+    <span class="mn-visually-hidden">从早到晚，${results.join("、")}</span>${icons}</span>`;
+}
+
+function priorityRow({ card, question }: QueueRow, bucket: PriorityBucket, today: string, state: NotebookState): string {
   const overdue = diffDays(today, card.schedule.due_date);
-  const due = overdue > 0 ? `逾期 ${overdue} 天` : "今天到期";
+  const due = overdue > 0 ? `逾期 ${overdue} 天` : overdue === 0 ? "今天到期" : `到期日 ${escapeHtml(card.schedule.due_date)}`;
   const reason = bucket === "leech" ? `累计错 ${card.schedule.lapses} 次` : due;
   const tag = topics(question.tags)[0];
   const title = escapeHtml(questionDisplayTitle(question.stem));
@@ -67,9 +80,10 @@ function priorityRow({ card, question }: QueueRow, bucket: PriorityBucket, today
     tag: "button",
     className: "mn-analysis-action-row",
     attrs: `data-analysis-item="${escapeHtml(card.qid)}" title="${title}"`,
-    leading: `<span class="mn-task-index">${question.question_no}</span><span class="mn-analysis-detail" data-icon="chevron-right" aria-hidden="true"></span>`,
+    leading: '<span class="mn-analysis-detail" data-icon="chevron-right" aria-hidden="true"></span>',
     title: `<strong>${title}</strong>`,
-    meta: `<span class="mn-analysis-reason">${reason}</span>${escapeHtml(tag || "")}`,
+    meta: `<span class="mn-analysis-source">第 ${question.question_no} 题${tag ? `<span title="${escapeHtml(tag)}">${escapeHtml(topicName(tag))}</span>` : ""}</span>
+      <span class="mn-analysis-evidence"><span class="mn-analysis-reason">${reason}</span>${recentResults(state, card.qid)}</span>`,
   });
 }
 
@@ -116,7 +130,12 @@ export class AnalysisCards {
     }
     const start = addDays(today, 1 - days);
     const tags = tagStats(state, start, today, this.metric);
-    const maxWrong = tags.reduce((max, tag) => Math.max(max, tag.wrong), 1);
+    // 同名知识点即使分在不同页，也要显示完整路径。
+    const nameCounts = new Map<string, number>();
+    for (const { tag } of tags) {
+      const name = topicName(tag);
+      nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
+    }
     const search = searchBox({ attrs: "data-analysis-tag-search", value: this.query, placeholder: "搜索知识点", ariaLabel: "搜索薄弱知识点" });
     root.insertAdjacentHTML("beforeend", collapsibleCard({
       id: "analysis-tags",
@@ -125,16 +144,16 @@ export class AnalysisCards {
       collapsed: collapsed.has("analysis-tags"),
       className: "mn-analysis-tag-card",
       actions: tags.length > PAGE_SIZE || this.query ? search : "",
-      body: `<div class="mn-analysis-tools">
-        <div class="mn-seg" role="group" aria-label="知识点排序">
-          <button type="button" class="mn-seg-btn" data-tag-metric="wrong">答错次数</button>
-          <button type="button" class="mn-seg-btn" data-tag-metric="rate">错误率</button>
-        </div>
+      body: `<div class="mn-analysis-columns" role="group" aria-label="知识点排序" ${tags.length ? "" : "hidden"}>
+        <span>知识点</span>
+        <button type="button" class="mn-sort" data-tag-metric="wrong" aria-label="按答错次数从多到少排序">答错次数<span data-icon="arrow-down" aria-hidden="true"></span></button>
+        <button type="button" class="mn-sort" data-tag-metric="rate" aria-label="按错误率从高到低排序">错误率<span data-icon="arrow-down" aria-hidden="true"></span></button>
+        <span>待复习</span>
       </div><div class="mn-analysis-results"></div>`,
     }));
     const card = root.querySelector<HTMLElement>(".mn-analysis-tag-card");
     const input = card.querySelector<HTMLInputElement>("[data-analysis-tag-search]");
-    if (input) setIcon(card.querySelector<HTMLElement>(".mn-search-box-icon"), "search");
+    card.querySelectorAll<HTMLElement>("[data-icon]").forEach(icon => setIcon(icon, icon.dataset.icon));
     const results = card.querySelector<HTMLElement>(".mn-analysis-results");
     const render = () => {
       this.destroy();
@@ -143,16 +162,18 @@ export class AnalysisCards {
       this.tagPage = Math.min(this.tagPage, Math.max(0, Math.ceil(filtered.length / PAGE_SIZE) - 1));
       const offset = this.tagPage * PAGE_SIZE;
       const page = filtered.slice(offset, offset + PAGE_SIZE);
-      const list = page.map(item => tagRow(item, counts.get(item.tag) ?? 0, this.metric)).join("");
-      const empty = tags.length ? "没有匹配的知识点。" : "暂无已分类的错题";
+      const list = page.map(item => {
+        const name = topicName(item.tag);
+        return tagRow(item, nameCounts.get(name) > 1 ? item.tag : name, counts.get(item.tag) ?? 0);
+      }).join("");
+      const empty = tags.length ? "没有匹配的知识点" : `近 ${days} 天暂无已分类的错题`;
       const footer = `<div class="mn-analysis-tag-footer">${pager(filtered.length, this.tagPage, "tag")}
         ${linkButton({ label: "管理知识点", attrs: "data-manage-topics" })}</div>`;
       renderList(results, (list || `<div class="mn-side-empty">${empty}</div>`) + footer);
       results.querySelectorAll<HTMLCanvasElement>("canvas").forEach((canvas, i) => {
         const item = page[i];
-        const byRate = this.metric === "rate";
         try {
-          this.bars.push(mountTagBar(canvas, byRate ? item.wrong / item.attempts : item.wrong, byRate ? 1 : maxWrong));
+          this.bars.push(mountTagBar(canvas, item.wrong / item.attempts));
         } catch (error) {
           console.error("[mistake-notebook] 知识点条形图挂载失败", error);
         }
@@ -186,14 +207,16 @@ export class AnalysisCards {
       }
     });
     const updateMetric = () => {
-      selectSegment(card, "tagMetric", this.metric);
+      card.querySelectorAll<HTMLButtonElement>("[data-tag-metric]").forEach(button => {
+        button.setAttribute("aria-pressed", String(button.dataset.tagMetric === this.metric));
+      });
       render();
     };
     updateMetric();
   }
 
   private priorityOrder(): string {
-    return this.bucket === "leech" ? "答错次数多的在前" : "到期早的在前";
+    return this.bucket === "leech" ? "按累计答错次数排序" : "按到期时间排序";
   }
 
   private mountPriority(root: HTMLElement, rows: QueueRow[], actions: CardContext): void {
@@ -202,6 +225,11 @@ export class AnalysisCards {
       leech: priorityRows(rows, "leech", today),
       returned: priorityRows(rows, "returned", today),
     };
+    const alternative = this.bucket === "leech" ? "returned" : "leech";
+    if (!groups[this.bucket].length && groups[alternative].length) {
+      this.bucket = alternative;
+      this.priorityPage = 0;
+    }
     root.insertAdjacentHTML("beforeend", collapsibleCard({
       id: "analysis-priority",
       title: "优先复习",
@@ -213,8 +241,7 @@ export class AnalysisCards {
           <button type="button" class="mn-seg-btn" data-priority-tab="leech">多次答错 <b>${groups.leech.length}</b></button>
           <button type="button" class="mn-seg-btn" data-priority-tab="returned">巩固到期 <b>${groups.returned.length}</b></button>
         </div>
-        <span class="mn-analysis-start"></span>
-      </div><div class="mn-analysis-results"></div>`,
+      </div><div class="mn-analysis-results"></div><div class="mn-analysis-start"></div>`,
     }));
     const card = root.querySelector<HTMLElement>(".mn-analysis-action-card");
     const results = card.querySelector<HTMLElement>(".mn-analysis-results");
@@ -223,18 +250,25 @@ export class AnalysisCards {
       this.priorityPage = Math.min(this.priorityPage, Math.max(0, Math.ceil(group.length / PAGE_SIZE) - 1));
       const offset = this.priorityPage * PAGE_SIZE;
       const page = group.slice(offset, offset + PAGE_SIZE);
-      const list = page.map(row => priorityRow(row, this.bucket, today)).join("");
+      const list = page.map(row => priorityRow(row, this.bucket, today, state)).join("");
       const empty = this.bucket === "leech" ? "暂无多次答错的题目" : "暂无到期的巩固题";
       renderList(results, list ? list + pager(group.length, this.priorityPage, "priority") : `<div class="mn-side-empty">${empty}</div>`);
     };
     const updateBucket = () => {
-      card.querySelector(".mn-card-head-sub").textContent = this.priorityOrder();
-      selectSegment(card, "priorityTab", this.bucket);
       const count = groups[this.bucket].length;
-      card.querySelector(".mn-analysis-start").innerHTML = actionButton({
-        label: count ? `练习 ${count} 题` : "开始练习", variant: "primary", size: "sm",
+      card.querySelector(".mn-card-head-sub").textContent = count ? this.priorityOrder() : "";
+      card.querySelectorAll<HTMLButtonElement>("[data-priority-tab]").forEach(button => {
+        const active = button.dataset.priorityTab === this.bucket;
+        button.classList.toggle("is-active", active);
+        button.setAttribute("aria-pressed", String(active));
+      });
+      const start = card.querySelector<HTMLElement>(".mn-analysis-start");
+      start.hidden = !count;
+      start.innerHTML = actionButton({
+        label: count > PAGE_SIZE ? `复习全部 ${count} 题` : `开始复习 ${count} 题`, variant: "primary", icon: "arrow-right",
         attrs: `data-priority-practice="${this.bucket}"${count ? "" : " disabled"}`,
       });
+      setIcon(start.querySelector("[data-icon]"), "arrow-right");
       render();
     };
     card.addEventListener("click", event => {
@@ -255,12 +289,4 @@ export class AnalysisCards {
     });
     updateBucket();
   }
-}
-
-function selectSegment(card: HTMLElement, key: string, value: string): void {
-  card.querySelectorAll<HTMLButtonElement>(".mn-seg-btn").forEach(button => {
-    const active = button.dataset[key] === value;
-    button.classList.toggle("is-active", active);
-    button.setAttribute("aria-pressed", String(active));
-  });
 }
