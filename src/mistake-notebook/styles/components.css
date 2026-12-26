@@ -397,8 +397,8 @@
 }
 
 .mn-import-source-actions {
-  display: grid;
-  grid-template-columns: auto auto;
+  display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   align-items: center;
   justify-content: start;

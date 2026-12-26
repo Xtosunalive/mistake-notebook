@@ -1,4 +1,4 @@
-import type { Attempt, NotebookState } from "../types";
+import type { NotebookState } from "../types";
 import { addDays, todayString } from "../utils";
 
 export interface DayPoint {
@@ -37,6 +37,7 @@ export function dailySeries(state: NotebookState, today: string, days: number): 
 export interface RangeStats {
   days: number;
   total: number;
+  dailyAverage: number;
   correct: number;
   wrong: number;
   accuracy: number;
@@ -83,6 +84,7 @@ export function rangeStats(series: DayPoint[], prevSeries: DayPoint[]): RangeSta
   return {
     days: series.length,
     total,
+    dailyAverage: series.length ? Number((total / series.length).toFixed(1)) : 0,
     correct,
     wrong,
     accuracy: total ? Math.round((correct / total) * 100) : 0,

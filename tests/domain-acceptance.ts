@@ -4,7 +4,7 @@ import { choiceOptions, gradeAnswer } from "../src/mistake-notebook/domain/gradi
 import { parseBatchInput } from "../src/mistake-notebook/domain/parser";
 import { errorDistribution, reviewMetrics, tagStats } from "../src/mistake-notebook/domain/review";
 import { dailySeries, previousSeries, rangeStats } from "../src/mistake-notebook/domain/analysis";
-import { buildReviewQueue, filterQueueRows, itemsForRows, priorityQueueItems, queueCounts, reviewItemForQuestion, tagQueueItems } from "../src/mistake-notebook/domain/review-queue";
+import { buildReviewQueue, filterQueueRows, itemsForRows, priorityQueueItems, queueCounts, queueIndex, reviewItemForQuestion, tagQueueItems } from "../src/mistake-notebook/domain/review-queue";
 import {
   createReviewSession,
   restoreReviewSession,
@@ -116,6 +116,8 @@ test("规范化判分：单选、多答案填空、拼写", () => {
   };
   for (const candidate of ["B", "b", "B.", "（B）", " b. "]) assert.equal(gradeAnswer(choice, candidate).ok, true);
   assert.equal(gradeAnswer(choice, "A").ok, false);
+  assert.equal(gradeAnswer(choice, "B. two").ok, true);
+  assert.equal(gradeAnswer(choice, "banana").ok, false, "未匹配的单词不能按首字母判对");
   const fill: Question = { ...choice, qid: "q2", type: "fill_blank", options: [], answer: "to|towards" };
   assert.equal(gradeAnswer(fill, "towards").ok, true);
   assert.equal(gradeAnswer(fill, " TO ").ok, true);
@@ -395,6 +397,8 @@ test("学习分析按真实日期聚合：空白日也算，概览与明细同�
 
   const stats = rangeStats(series, previousSeries(state, today, 7));
   assert.equal(stats.total, 3);
+  assert.equal(stats.dailyAverage, 0.4, "均值按全部 7 天计算，包括未作答的日期");
+  assert.equal(rangeStats([], []).dailyAverage, 0);
   assert.equal(stats.correct, 1);
   assert.equal(stats.wrong, 2);
   assert.equal(stats.accuracy, 33);
@@ -508,6 +512,11 @@ test("首页队列口径：默认列表、状态筛选、标签/搜索交集与�
   assert.deepEqual(queue.map((item) => item.paperId), ["p1", "p2", "p1"]);
   assert.deepEqual(queueCounts(state), { review: 3, scheduled: 1, leech: 1, mastered: 1 });
 
+  state.paper_links.push({ paper_id: "p2", qid: "q1", order: 4, local_block_id: "b5" });
+  const index = queueIndex(state);
+  assert.deepEqual(queueCounts(state, index), queueCounts(state));
+  const filtered = filterQueueRows(state, "review", "语法/时态", "完成", index);
+  assert.deepEqual(itemsForRows(state, filtered, index), [queue[0], queue[2]], "筛选开练仍按原顺序取首次挂载的卷子");
   const reviewRows = filterQueueRows(state, "review", "all", "");
   assert.deepEqual(itemsForRows(state, reviewRows), queue, "首页默认列表与开始复习队列顺序必须一致");
   assert.deepEqual(filterQueueRows(state, "scheduled", "all", "").map((row) => row.card.qid), ["q2"]);

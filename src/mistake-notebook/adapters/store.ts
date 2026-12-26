@@ -365,8 +365,9 @@ export class MistakeNotebookStore {
     });
   }
 
-  async removeDeletedPaper(path: string): Promise<void> {
+  async removeDeletedPaper(path: string, paperId: string): Promise<void> {
     return this.serialize(async () => {
+      if (!this.state.papers.some(paper => paper.id === paperId && paper.path === path)) return;
       if (await this.app.vault.adapter.exists(path)) return;
       const next = { ...this.state };
       const result = reconcileMissingPapers(next, (_, source) => source !== path);

@@ -634,9 +634,9 @@ test("首页入口一致与直达练习：默认待复习、搜索、设置收�
   const homeStart = view.indexOf("private renderHome");
   const home = view.slice(homeStart, view.indexOf("private setImportStep"));
   assert.match(view, /private bankStatus: QueueFilter = "review"/, "首页默认筛选必须是待复习队列");
-  assert.match(home, /queueCounts\(this\.state\)/, "首页状态卡必须走统一队列计数");
-  assert.match(home, /filterQueueRows\(this\.state, this\.bankStatus, this\.bankTag, this\.bankQuery\)/, "首页列表必须走统一队列筛选");
-  assert.match(home, /itemsForRows\(this\.state, rows\)/, "首页开始复习必须使用当前可见列表");
+  assert.match(home, /queueCounts\(this\.state, index\)/, "首页状态卡必须走统一队列计数");
+  assert.match(home, /filterQueueRows\(this\.state, this\.bankStatus, this\.bankTag, this\.bankQuery, index\)/, "首页列表必须走统一队列筛选");
+  assert.match(home, /itemsForRows\(this\.state, rows, index\)/, "首页开始复习必须使用当前可见列表");
   assert.match(home, /开始复习（\$\{startCount\} 题）/, "首页主按钮必须标明当前题数");
   assert.match(home, /data-home-search/, "首页缺少题干搜索");
   assert.match(home, /data-home-search-clear/, "搜索无结果缺少清空入口");
@@ -679,7 +679,8 @@ test("会话控制与完成闭环：跳过、暂停续播、完成汇总与手�
   // S2 暂停与续播：封面暂停、切页签自动暂停、首页续播卡片与降级主按钮。
   assert.match(session, /data-session-pause>暂停</, "封面缺少暂停按钮");
   assert.match(view, /private persistActiveSession\(\): boolean/, "缺少会话快照持久化");
-  assert.match(view, /localStorage\.setItem\(REVIEW_SESSION_STORAGE_KEY/, "会话快照需要写入约定存储键");
+  assert.match(view, /REVIEW_SESSION_STORAGE_KEY \+ ":" \+ store\.dataFolder/, "快照按数据目录隔离");
+  assert.match(view, /preferences\.write\(this\.sessionKey, toReviewSessionSnapshot\(/, "会话快照需要写入当前库的存储键");
   assert.match(view, /private loadPausedSession\(\): void/, "缺少暂停快照恢复");
   assert.match(view, /private resumeReviewSession\(\): void/, "缺少续播入口");
   const requestTabStart = view.indexOf("private requestTab(tab: MainTab): void {");

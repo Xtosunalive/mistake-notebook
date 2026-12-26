@@ -1,4 +1,4 @@
-import { App, Modal, setIcon } from "obsidian";
+import { App, FuzzySuggestModal, Modal, TFile, setIcon } from "obsidian";
 import { choiceKey, choiceOptions } from "../domain/grading";
 import { attemptsForQuestion } from "../domain/review";
 import { liveStatus } from "../domain/scheduler";
@@ -258,5 +258,24 @@ export class ConfirmActionModal extends AppModal {
       this.close();
       this.onConfirm();
     });
+  }
+}
+
+export class PaperPicker extends FuzzySuggestModal<TFile> {
+  constructor(app: App, private choose: (file: TFile) => void) {
+    super(app);
+    this.setPlaceholder("搜索原卷文件名或路径");
+  }
+
+  getItems(): TFile[] {
+    return this.app.vault.getMarkdownFiles();
+  }
+
+  getItemText(file: TFile): string {
+    return file.path;
+  }
+
+  onChooseItem(file: TFile): void {
+    this.choose(file);
   }
 }

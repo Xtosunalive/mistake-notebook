@@ -12,8 +12,8 @@ export function normalizeText(value: unknown): string {
 
 export function normalizeChoice(value: unknown): string {
   const normalized = normalizeText(value).replace(/[().[\]{}。、，,:;：；]/g, "").trim();
-  const match = normalized.match(/^([a-z])/i);
-  return match ? match[1].toUpperCase() : normalized.toUpperCase();
+  const labeled = normalizeText(value).match(/^([a-z])[.、:)]\s*\S/);
+  return (labeled?.[1] ?? normalized).toUpperCase();
 }
 
 export function stripNumberPrefix(stem: string): string {

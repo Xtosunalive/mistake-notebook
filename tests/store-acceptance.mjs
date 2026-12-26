@@ -175,10 +175,12 @@ test("改名和整目录移动后按新地址写随卷笔记，确认删除时�
   assert.equal(await adapter.exists(paper.nb_path), false);
   assert.match(await adapter.read("new/重命名.md"), /new\/卷一/);
   await reopened.importPaper("卷二", [question]);
-  await reopened.removeDeletedPaper("new/卷一.md");
+  await reopened.removeDeletedPaper("new/卷一.md", paper.id);
   assert.equal(reopened.snapshot.papers.length, 2);
   await adapter.remove("new/卷一.md");
-  await reopened.removeDeletedPaper("new/卷一.md");
+  await reopened.removeDeletedPaper("new/卷一.md", "已过期的确认");
+  assert.equal(reopened.snapshot.papers.length, 2);
+  await reopened.removeDeletedPaper("new/卷一.md", paper.id);
   const { snapshot } = await open();
   assert.equal(snapshot.papers.length, 1);
   assert.equal(snapshot.cards.length, 1);
