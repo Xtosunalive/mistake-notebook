@@ -93,6 +93,8 @@ export interface Attempt {
   is_correct: boolean;
   action_taken: string;
   due_after: string | null;
+  /** 作答时的题目标签快照：题目删除后仍按最后已知标签计入历史统计。 */
+  tags: string[];
 }
 
 export interface DailyRecord {

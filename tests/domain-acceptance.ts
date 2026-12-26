@@ -29,7 +29,7 @@ import {
 import { displayAnswer, generateNotebookMarkdown, generatePaperMarkdown, questionHeading } from "../src/mistake-notebook/adapters/markdown";
 import { DEFAULT_REVIEW_CONFIG } from "../src/mistake-notebook/settings";
 import type { Attempt, NotebookState, Question, RoundLog } from "../src/mistake-notebook/types";
-import { addDays, emptyState, hash16, joinPath, reconcileMissingPapers, safeFileName, stemKey, stripBom } from "../src/mistake-notebook/utils";
+import { addDays, emptyState, hash16, joinPath, pruneOrphanAttempts, rebuildDailyLog, reconcileMissingPapers, safeFileName, stemKey, stripBom } from "../src/mistake-notebook/utils";
 
 let passed = 0;
 function test(name: string, run: () => void): void {
@@ -181,11 +181,11 @@ test("轮次统计与普通完成记录解耦", () => {
   const attempts: Attempt[] = [
     {
       attempt_id: "a1", qid: "q1", timestamp: "2026-12-24T10:00:00.000Z", scene: "notebook_review", judge_mode: "auto",
-      paper_id: "p", source_ref: "p#^q1", student_answer: "C", is_correct: true, action_taken: "", due_after: "2026-12-29",
+      paper_id: "p", source_ref: "p#^q1", student_answer: "C", is_correct: true, action_taken: "", due_after: "2026-12-29", tags: [],
     },
     {
       attempt_id: "a2", qid: "q1", timestamp: "2026-12-24T10:01:00.000Z", scene: "notebook_review", judge_mode: "manual_mark",
-      paper_id: "p", source_ref: "p#^q1", student_answer: "[独立勾错]", is_correct: false, action_taken: "", due_after: "2026-12-26",
+      paper_id: "p", source_ref: "p#^q1", student_answer: "[独立勾错]", is_correct: false, action_taken: "", due_after: "2026-12-26", tags: [],
     },
   ];
   const rounds: RoundLog[] = [{ round_id: "r1", timestamp: "2026-12-24T10:02:00.000Z", answered: 2, correct: 1, wrong: 1 }];
@@ -211,7 +211,7 @@ test("指标、错误分布与 Markdown 双向链接", () => {
     attempts: [
       {
         attempt_id: "a", qid: q.qid, timestamp: "2026-12-24T10:00:00.000Z", scene: "first_attempt", judge_mode: "auto",
-        paper_id: paper.id, source_ref: "ref", student_answer: "A", is_correct: false, action_taken: "novel", due_after: addDays(today, 2),
+        paper_id: paper.id, source_ref: "ref", student_answer: "A", is_correct: false, action_taken: "novel", due_after: addDays(today, 2), tags: ["语法/时态"],
       },
     ],
     daily_log: { [today]: { attempts: 1, correct: 0, wrong: 1 } },
@@ -371,7 +371,7 @@ test("PIPE 容错：注释忽略、短行跳过、缺标答保留并提示", () 
   assert.deepEqual(blank, { items: [], format: "empty", error: null, warnings: [] });
 });
 
-function attemptOf(qid: string, timestamp: string, correct: boolean): Attempt {
+function attemptOf(qid: string, timestamp: string, correct: boolean, tags: string[] = []): Attempt {
   return {
     attempt_id: `${qid}-${timestamp}`,
     qid,
@@ -384,6 +384,7 @@ function attemptOf(qid: string, timestamp: string, correct: boolean): Attempt {
     is_correct: correct,
     action_taken: "",
     due_after: null,
+    tags,
   };
 }
 
@@ -468,6 +469,46 @@ test("原卷源文件缺失时同步清理卷子、关联与孤立题目卡片",
   assert.deepEqual(state.questions.map((question) => question.qid), ["q2"]);
   assert.deepEqual(state.cards.map((card) => card.qid), ["q2"]);
   assert.deepEqual(state.paper_links.map((link) => link.paper_id), ["p2"]);
+});
+
+test("每日统计可由流水重建，孤儿清理移除无题作答与逐次错因", () => {
+  const state = emptyState();
+  state.questions = [
+    { qid: "q1", question_no: 1, title: "t", type: "fill_blank", stem: "s1", stem_key: "k1", options: [], answer: "a", explain: "", tags: ["语法"] },
+  ];
+  state.attempts = [
+    attemptOf("q1", "2026-12-23T09:00:00.000Z", true),
+    attemptOf("q9", "2026-12-23T10:00:00.000Z", false),
+    attemptOf("q9", "2026-12-24T10:00:00.000Z", false),
+  ];
+  state.daily_log = { "2026-01-01": { attempts: 9, correct: 9, wrong: 0 } };
+  state.knowledge = { paths: [], causes: { "q9-2026-12-23T10:00:00.000Z": ["时态混淆"], "q1-2026-12-23T09:00:00.000Z": ["拼写"] } };
+  assert.deepEqual(rebuildDailyLog(state.attempts), {
+    "2026-12-23": { attempts: 2, correct: 1, wrong: 1 },
+    "2026-12-24": { attempts: 1, correct: 0, wrong: 1 },
+  });
+  const result = pruneOrphanAttempts(state);
+  assert.equal(result.removedCount, 2);
+  assert.deepEqual(state.attempts.map((attempt) => attempt.qid), ["q1"]);
+  assert.deepEqual(state.daily_log, { "2026-12-23": { attempts: 1, correct: 1, wrong: 0 } });
+  assert.deepEqual(Object.keys(state.knowledge.causes), ["q1-2026-12-23T09:00:00.000Z"]);
+  assert.equal(pruneOrphanAttempts(state).removedCount, 0);
+});
+
+test("作答按标签快照统计：题目删除后薄弱知识点与错因仍保留，题目在时跟随最新标签", () => {
+  const state = emptyState();
+  state.attempts = [
+    { ...attemptOf("q1", "2026-12-23T09:00:00.000Z", false, ["英语/语法/时态"]), attempt_id: "a1" },
+    { ...attemptOf("q1", "2026-12-24T09:00:00.000Z", true, ["英语/语法/时态"]), attempt_id: "a2" },
+  ];
+  const stats = tagStats(state, "2026-12-20", "2026-12-24");
+  assert.deepEqual(stats.map((item) => [item.tag, item.attempts, item.wrong, item.questions]), [["英语/语法/时态", 2, 1, 1]]);
+  assert.deepEqual(errorDistribution(state), [{ tag: "英语/语法/时态", count: 1 }]);
+  state.questions = [
+    { qid: "q1", question_no: 1, title: "t", type: "fill_blank", stem: "s1", stem_key: "k1", options: [], answer: "a", explain: "", tags: ["英语/语法/新标签"] },
+  ];
+  assert.equal(tagStats(state, "2026-12-20", "2026-12-24")[0].tag, "英语/语法/新标签");
+  assert.equal(errorDistribution(state)[0].tag, "英语/语法/新标签");
 });
 
 test("Windows 路径归一化、保留设备名与非法文件名清洗", () => {
