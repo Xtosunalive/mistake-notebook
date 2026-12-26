@@ -3,6 +3,23 @@
 本文件记录 `mistake-notebook`（错题本）插件的迭代与变更记录。
 新增功能时请在顶部追加一条。
 
+## [2.2.0](https://github.com/Xtosunalive/mistake-notebook/compare/v2.1.0...v2.2.0) (2026-12-26)
+
+
+### Features
+
+* **analysis:** 作答统计改用 Chart.js 折线图 ([#21](https://github.com/Xtosunalive/mistake-notebook/issues/21)) ([7980f44](https://github.com/Xtosunalive/mistake-notebook/commit/7980f44dd911d840aa769a6b681a428617b5b99132fc75e0d651c0216e230143))
+* 升级薄弱知识点排行和优先处理题单 ([#27](https://github.com/Xtosunalive/mistake-notebook/issues/27)) ([#28](https://github.com/Xtosunalive/mistake-notebook/issues/28)) ([6f19f2d](https://github.com/Xtosunalive/mistake-notebook/commit/6f19f2d013b64785c97d1e9ee444e8051292e959d08c577b86fb3537bdb6ad6d))
+* 题库、知识点自动整理与人工复核、逐次错因和自主练习 ([#29](https://github.com/Xtosunalive/mistake-notebook/issues/29), [#31](https://github.com/Xtosunalive/mistake-notebook/issues/31), [#32](https://github.com/Xtosunalive/mistake-notebook/issues/32)) ([#30](https://github.com/Xtosunalive/mistake-notebook/issues/30)) ([d1f22f8](https://github.com/Xtosunalive/mistake-notebook/commit/d1f22f80221c67c534ef5b972bb74f35a5d8bae9065e54bc5e7764dca14f6b89))
+
+
+### Bug Fixes
+
+* 保护原卷与作答记录，统一判分并优化搜索和学习分析 ([#26](https://github.com/Xtosunalive/mistake-notebook/issues/26)) ([342b61c](https://github.com/Xtosunalive/mistake-notebook/commit/342b61c8c592c59d7d61535779081de7b367a899d7358725928609efff233aed))
+* 对齐薄弱知识点的题数与错误率，展示优先复习的最近作答 ([#33](https://github.com/Xtosunalive/mistake-notebook/issues/33)) ([#36](https://github.com/Xtosunalive/mistake-notebook/issues/36)) ([8a395c6](https://github.com/Xtosunalive/mistake-notebook/commit/8a395c672d196e066b0fdf9b23efd829a11b1410224ca2e113f83fd270b961c3))
+* 精简界面文案、调整 AI 整理弹窗和学习分析首屏 ([#33](https://github.com/Xtosunalive/mistake-notebook/issues/33)) ([#34](https://github.com/Xtosunalive/mistake-notebook/issues/34)) ([80521ce](https://github.com/Xtosunalive/mistake-notebook/commit/80521ce1d30f6f6d4f45cc51003706cd35452ad3a7513548b7e3f2504e427832))
+* 精简题库和学习分析操作，支持 AI 失败后直接重试 ([#33](https://github.com/Xtosunalive/mistake-notebook/issues/33)) ([#35](https://github.com/Xtosunalive/mistake-notebook/issues/35)) ([4ddbe38](https://github.com/Xtosunalive/mistake-notebook/commit/4ddbe385a13cb91237a557e4ac0ebd1978339aded97f8fb9e8e963a3dfad02fd))
+
 ## [2.1.0](https://github.com/Xtosunalive/mistake-notebook/compare/v2.0.0...v2.1.0) (2026-12-25)
 
 
