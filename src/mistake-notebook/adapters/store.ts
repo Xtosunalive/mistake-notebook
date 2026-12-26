@@ -341,10 +341,10 @@ export class MistakeNotebookStore {
           await this.replaceUnchanged(file, original, content);
           await this.renderTemplate(file, content);
         } else if (!current.includes(paper.import_key || paper.id)) {
-          this.notify("原卷已变动，保留磁盘内容。请核对 " + paper.path);
+          this.notify("原卷已修改，已保留你的版本。请核对 " + paper.path);
         }
       } else {
-        this.notify("原卷已移动，保留登记。请核对 " + paper.path);
+        this.notify("原卷已移动，请核对路径 " + paper.path);
       }
     }
     for (const id of pending.notebooks) await this.syncNotebook(id);
@@ -369,7 +369,7 @@ export class MistakeNotebookStore {
     );
     if (!changed.length) return false;
     const paths = papers.flatMap(paper => [paper.path, paper.nb_path]);
-    if (new Set(paths).size !== paths.length) throw new Error("目标路径已登记，请核对卷子路径");
+    if (new Set(paths).size !== paths.length) throw new Error("已有卷子使用此路径，请换一个位置");
     const ids = changed
       .filter(paper => this.app.vault.getAbstractFileByPath(paper.nb_path) instanceof TFile)
       .map(paper => paper.id);
@@ -505,14 +505,14 @@ export class MistakeNotebookStore {
 
   private async importBatch(title: string, items: ParsedQuestion[], sourcePath = "", expectedSource?: string): Promise<ImportResult> {
     if (!items.length) throw new Error("没有可导入的题目");
-    if (items.some((item) => !item.answer.trim())) throw new Error("存在缺少标答的题目，请补齐后再导入");
+    if (items.some((item) => !item.answer.trim())) throw new Error("请补齐标准答案后再导入");
     const date = todayString();
     const timestamp = nowIso();
     const paperTitle = safeFileName(title.trim() || `新建卷-${date}`);
     const { accepted, skipped, wrong, added, reused } = planImport(this.state.questions, items);
     const importKey = stemKey(`${paperTitle}\n${accepted.map(row => row.key).join("\n")}`);
     const existingPaper = this.state.papers.find((entry) => entry.import_key === importKey);
-    if (existingPaper) throw new Error(`该批次已导入过：${existingPaper.title}。如需重导，请先修改卷子标题或内容`);
+    if (existingPaper) throw new Error(`「${existingPaper.title}」已导入过。如需再次导入，请先修改标题或内容`);
     const rawSourcePath = sourcePath.trim();
     const normalizedSourcePath = rawSourcePath ? normalizePath(rawSourcePath) : "";
     if (normalizedSourcePath && !(await this.app.vault.adapter.exists(normalizedSourcePath))) {
@@ -530,7 +530,7 @@ export class MistakeNotebookStore {
     const paperTemplate = await this.readTemplate(PAPER_TEMPLATE_FILE, DEFAULT_PAPER_TEMPLATE);
     const paths = normalizedSourcePath ? this.paperPaths(paperTitle, normalizedSourcePath) : await this.allocatePaperPaths(paperTitle);
     if (this.state.papers.some(item => [item.path, item.nb_path].some(path => path === paths.path || path === paths.nb_path))) {
-      throw new Error("目标文件已登记，请核对卷子路径");
+      throw new Error("该文件已关联卷子，请选择其他文件");
     }
     if (await this.app.vault.adapter.exists(paths.nb_path)) {
       throw new Error(`目标错题本已存在：${paths.nb_path}。请先确认是否重复导入`);
@@ -655,7 +655,7 @@ export class MistakeNotebookStore {
       const paper = this.state.papers.find((entry) => entry.id === paperId);
       const link = this.state.paper_links.find((entry) => entry.paper_id === paperId && entry.qid === qid);
       const question = this.state.questions.find((entry) => entry.qid === qid);
-      if (!paper || !link || !question) throw new Error("题目、卷子或挂载关系不存在，请刷新后重试");
+      if (!paper || !link || !question) throw new Error("找不到这道题或关联卷子，请刷新后重试");
       const date = todayString();
       const timestamp = nowIso();
       const transition = schedulePractice(cards, qid, isCorrect, studentAnswer, this.state.config, date, timestamp);
@@ -707,7 +707,7 @@ export class MistakeNotebookStore {
     return this.serialize(async () => {
       const cards = this.state.cards.map(entry => entry.qid === qid ? structuredClone(entry) : entry);
       const card = cards.find(entry => entry.qid === qid);
-      if (!card) throw new Error("题目卡片不存在，请刷新后重试");
+      if (!card) throw new Error("找不到复习记录，请刷新后重试");
       if (card.status === "mastered") return;
       applyManualMastered(card, nowIso());
       await this.persist({ ...this.state, cards }, [qid]);

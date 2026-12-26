@@ -148,14 +148,14 @@ export class QuestionDetailModal extends AppModal {
             <strong class="mn-detail-answer-key">${escapeHtml(displayAnswer(question.answer))}</strong>
             ${answerText ? `<span class="mn-detail-answer-text">${escapeHtml(answerText)}</span>` : ""}
           </div>
-          <p class="mn-detail-explain">${escapeHtml(question.explain || "暂无解析")}</p>
+          ${question.explain ? `<p class="mn-detail-explain">${escapeHtml(question.explain)}</p>` : ""}
         </section>
         <section class="mn-detail-section mn-detail-related">
           <div class="mn-detail-section-heading">关联卷子 <span class="mn-detail-count">${links.length}</span></div>
           ${links.length
             ? `<div class="mn-detail-paper-list">${links.map((link) => {
               const paper = this.state.papers.find((item) => item.id === link.paper_id);
-              return `<button class="mn-detail-paper" type="button" data-detail-jump="${escapeHtml(link.paper_id)}"><span class="mn-detail-paper-info"><strong>${escapeHtml(paper?.title || "未知卷子")}</strong><small>第 ${link.order} 题，打开卷子视图</small></span><span class="mn-detail-arrow">打开</span></button>`;
+              return `<button class="mn-detail-paper" type="button" data-detail-jump="${escapeHtml(link.paper_id)}"><span class="mn-detail-paper-info"><strong>${escapeHtml(paper?.title || "未知卷子")}</strong><small>第 ${link.order} 题</small></span><span class="mn-detail-arrow">打开</span></button>`;
             }).join("")}</div>`
             : '<div class="mn-side-empty">暂无关联卷子</div>'}
         </section>
@@ -223,8 +223,8 @@ export class QuestionHistoryModal extends AppModal {
           rows: attempts.map((attempt, index) => ({
             order: String(index + 1),
             time: escapeHtml(formatTime(attempt.timestamp)),
-            scene: `${attempt.scene === "first_attempt" ? "首做" : "重做"} / ${attempt.judge_mode === "manual_mark" ? "勾判" : "自动"}`,
-            responded: escapeHtml(displayAnswer(attempt.student_answer)),
+            scene: `${attempt.scene === "first_attempt" ? "导入" : "练习"} / ${attempt.judge_mode === "manual_mark" ? "手动" : "自动"}`,
+            responded: attempt.judge_mode === "manual_mark" && /^\[独立勾[对错]\]$/.test(attempt.student_answer) ? "—" : escapeHtml(displayAnswer(attempt.student_answer)),
             result: resultStatus(attempt.is_correct),
             causes: attempt.is_correct || !attempt.attempt_id ? "—" : actionButton({
               label: escapeHtml(this.state.knowledge.causes[attempt.attempt_id]?.join("、") || "标注错因"),
@@ -232,9 +232,8 @@ export class QuestionHistoryModal extends AppModal {
             }),
             due: escapeHtml(attempt.due_after || "—"),
           })),
-          empty: "暂无作答流水",
+          empty: "暂无作答记录",
         })}
-        ${attempts.length ? `<div class="mn-last-action"><strong>最近一次状态变更</strong><p>${escapeHtml(attempts[attempts.length - 1].action_taken)}</p></div>` : ""}
       `,
     });
     this.contentEl.querySelectorAll<HTMLElement>("[data-edit-cause]").forEach(button => {

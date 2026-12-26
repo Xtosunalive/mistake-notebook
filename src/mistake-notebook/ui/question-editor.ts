@@ -17,10 +17,10 @@ export class QuestionEditor extends AppModal {
       `<label class="mn-library-field">${title}<textarea name="${name}" rows="${rows}">${escapeHtml(value)}</textarea></label>`;
     this.setFrame({
       header: `<h2 class="mn-app-modal-title">${q ? "编辑题目 #" + q.question_no : "新增题目"}</h2>`,
-      body: `<p class="mn-topic-hint">${q ? "修改会同步到所有关联卷子的题库视图和随卷错题本。原卷和历史判分保留。" : "自动生成一份单题原卷，方便追溯和练习。"}</p>
+      body: `<p class="mn-topic-hint">${q ? "修改会同步到所有关联卷子的错题本。原卷和历史成绩保留。" : "保存时会创建一份单题卷。"}</p>
         ${field("stem", "题干", q?.stem, 2)}
-        ${field("options", "选择题选项，每行一个，其他题型留空", q?.options.join("\n"), 3)}
-        ${field("answer", "标答", q?.answer)}
+        ${field("options", "选项（每行一个，非选择题留空）", q?.options.join("\n"), 3)}
+        ${field("answer", "标准答案", q?.answer)}
         ${field("explain", "解析", q?.explain, 2)}
         ${field("tags", "知识点，用 / 分层，多个用逗号分隔", topics(q?.tags ?? []).join("，"))}`,
       footer: actionButton({ label: "取消", attrs: "data-cancel" }) + actionButton({ label: "保存", variant: "primary", attrs: "data-save" }),

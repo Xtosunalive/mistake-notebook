@@ -335,18 +335,6 @@
   margin-bottom: 12px;
 }
 
-.mn-last-action {
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: var(--mn-line);
-  font-size: var(--mn-font-xs);
-}
-
-.mn-last-action p {
-  margin: 4px 0 0;
-  color: var(--mn-muted);
-}
-
 .mn-confirm-detail {
   margin: 0;
   color: var(--mn-muted);

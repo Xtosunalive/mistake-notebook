@@ -26,7 +26,7 @@ import {
   liveStatus,
   scanDueCards,
 } from "../src/mistake-notebook/domain/scheduler";
-import { generateNotebookMarkdown, generatePaperMarkdown, questionHeading } from "../src/mistake-notebook/adapters/markdown";
+import { displayAnswer, generateNotebookMarkdown, generatePaperMarkdown, questionHeading } from "../src/mistake-notebook/adapters/markdown";
 import { DEFAULT_REVIEW_CONFIG } from "../src/mistake-notebook/settings";
 import type { Attempt, NotebookState, Question, RoundLog } from "../src/mistake-notebook/types";
 import { addDays, emptyState, hash16, joinPath, reconcileMissingPapers, safeFileName, stemKey, stripBom } from "../src/mistake-notebook/utils";
@@ -285,8 +285,8 @@ test("指标、错误分布与 Markdown 双向链接", () => {
   // 答对消除后，原卷的链接仍要能落到错题本的标题锚点上。
   applyCorrect(c.card, "B", DEFAULT_REVIEW_CONFIG, today, "2026-12-24T10:05:00.000Z");
   const clearedMd = generateNotebookMarkdown(state, paper);
-  assert.ok(clearedMd.includes("已消除 / 巩固中"));
-  assert.ok(clearedMd.includes("巩固中"));
+  assert.ok(clearedMd.includes("## 巩固中（"));
+  assert.ok(clearedMd.includes("多次答错"));
   assert.ok(clearedMd.includes("- [ ] [[04-项目/英语/试卷/周测#^q01-0001|Q1 现在完成时]]"));
 });
 
@@ -386,6 +386,35 @@ function attemptOf(qid: string, timestamp: string, correct: boolean): Attempt {
     due_after: null,
   };
 }
+
+test("导入 JSON 格式错误时提示如何修正", () => {
+  assert.match(parseBatchInput('[{"stem": "unfinished"').error, /JSON 格式有误.*括号/);
+});
+
+test("手动判分历史显示可读文字", () => {
+  assert.equal(displayAnswer("[独立勾对]"), "手动标记答对");
+  assert.equal(displayAnswer("[独立勾错]"), "手动标记答错");
+  assert.equal(displayAnswer("B"), "B");
+});
+
+test("相邻区间对比次数和正确率百分点，无作答时跳过正确率对比", () => {
+  const state = emptyState();
+  state.attempts = [
+    attemptOf("q1", addDays(today, -7), false),
+    attemptOf("q2", addDays(today, -7), false),
+    attemptOf("q1", today, true),
+    attemptOf("q2", today, false),
+    attemptOf("q3", today, true),
+  ];
+  const current = dailySeries(state, today, 7);
+  const previous = previousSeries(state, today, 7);
+  const stats = rangeStats(current, previous);
+  assert.equal(stats.totalDelta, 1);
+  assert.equal(stats.wrongDelta, -1);
+  assert.equal(stats.accuracyDelta, 67);
+  assert.equal(rangeStats(current, []).accuracyDelta, null);
+  assert.equal(rangeStats([], previous).accuracyDelta, null);
+});
 
 test("学习分析按真实日期聚合：空白日也算，概览与明细同口径", () => {
   const state = emptyState();

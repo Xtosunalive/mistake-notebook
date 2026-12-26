@@ -57,8 +57,8 @@ export class TopicEditor extends AppModal {
     this.setFrame({
       header: `<h2 class="mn-app-modal-title">${this.attemptId ? "编辑知识点与本次错因" : "编辑知识点"}</h2>`,
       body: `<p class="mn-topic-stem">${escapeHtml(questionDisplayTitle(this.question.stem))}</p>
-        <h3>知识点</h3><div class="mn-topic-choices" data-topics></div>
-        <p class="mn-topic-hint">同一题关联的所有卷子和历史统计会一起更新。</p>
+        ${this.attemptId ? "<h3>知识点</h3>" : ""}<div class="mn-topic-choices" data-topics></div>
+        <p class="mn-topic-hint">修改知识点会更新关联卷子和历史统计。</p>
         ${this.attemptId ? `<h3>本次错因</h3><div class="mn-topic-choices" data-causes></div>
           <input type="text" class="mn-topic-input" data-custom-cause placeholder="其他错因，按回车添加" aria-label="其他错因">` : ""}`,
       footer: actionButton({ label: "取消", attrs: "data-cancel" }) + actionButton({ label: "保存", variant: "primary", attrs: "data-save" }),

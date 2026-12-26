@@ -70,13 +70,13 @@ source_hash: "{{source_hash}}"
 
 # {{title}} 错题本
 
-原卷：{{paper_link}} | 待重做 **{{active_count}}** | 巩固 **{{cleared_count}}** | 已掌握 **{{mastered_count}}** | 顽固 **{{leech_count}}**
+原卷：{{paper_link}} | 待重做 **{{active_count}}** | 巩固 **{{cleared_count}}** | 已掌握 **{{mastered_count}}** | 多次答错 **{{leech_count}}**
 
 ## 待重做（{{active_count}}）
 
 {{active_entries}}
 
-## 已消除 / 巩固中（{{cleared_count}}）
+## 巩固中（{{cleared_count}}）
 
 {{cleared_entries}}
 
@@ -214,10 +214,12 @@ export function fillTemplate(template: string, vars: Record<string, string>): st
   return template.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (match, key: string) => (key in vars ? vars[key] : match));
 }
 
-/** 去掉勾判占位符的中括号，让笔记里显示为“独立勾错”而不是“[独立勾错]” */
+/** 把旧的手动评分标记转换成用户可读的作答说明而不是“[独立勾错]” */
 export function displayAnswer(value: string): string {
   const text = oneLine(value);
   if (!text) return "—";
+  if (text === "[独立勾对]") return "手动标记答对";
+  if (text === "[独立勾错]") return "手动标记答错";
   return text.replace(/^\[([^\]]*)\]$/, "$1") || text;
 }
 
@@ -414,7 +416,7 @@ export function generateNotebookMarkdown(
     mastered_count: String(mastered.length),
     leech_count: String(active.filter(({ card }) => card?.is_leech).length),
     active_entries: activeBlocks.length ? activeBlocks.join("\n\n") : "本卷当前没有待重做错题。",
-    cleared_entries: clearedBlocks.length ? clearedBlocks.join("\n\n") : "暂无已消除题目。",
+    cleared_entries: clearedBlocks.length ? clearedBlocks.join("\n\n") : "暂无巩固中的题目。",
     mastered_entries: masteredBlocks.length ? masteredBlocks.join("\n\n") : "暂无已掌握题目。",
   });
   return `${content.trimEnd()}\n`;

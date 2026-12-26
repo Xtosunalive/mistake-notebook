@@ -9,11 +9,11 @@ export type QuestionInput = Pick<Question, "stem" | "answer" | "options" | "expl
 export function prepareQuestion(input: QuestionInput, previous?: Question): ParsedQuestion {
   const stem = input.stem.trim();
   const answer = input.answer.trim();
-  if (!stem || !answer) throw new Error("请填写题干和标答");
+  if (!stem || !answer) throw new Error("请填写题干和标准答案");
   const options = input.options.map(text => text.trim()).filter(Boolean);
   if (options.length === 1 || options.length > 26) throw new Error("选择题需填写 2 到 26 个选项");
   if (options.length && !choiceOptions(options).some(option => option.key === choiceKey(options, answer))) {
-    throw new Error("请填写与选项匹配的标答");
+    throw new Error("请填写与选项匹配的标准答案");
   }
   const current = topics(previous?.tags ?? []);
   const tags = new Set(input.tags.map(tag => current.includes(tag) ? tag : topicPath(tag)));

@@ -321,7 +321,7 @@ test("三张表的列名来自同一常量且不手写表头", () => {
     return match[1];
   };
   assert.equal(label("result"), "判分", "判对错列必须统一叫「判分」");
-  assert.equal(label("due"), "下次", "排程列必须统一叫「下次」");
+  assert.equal(label("due"), "下次复习", "排程列必须统一叫「下次复习」");
   assert.equal(label("responded"), "作答", "学生作答列必须统一叫「作答」");
   assert.doesNotMatch(view + modals, /"结果"/, "旧列名「结果」不得回流");
 
@@ -341,11 +341,10 @@ test("学习分析只保留成效、诊断与行动，复盘错题库只放错�
   assert.match(analysis, /mn-analysis-tag-card/, "学习分析缺少知识点诊断");
   assert.match(analysis, /collapsibleCard\(\{\s*id: "analysis-overview",\s*title: "作答统计",[\s\S]*?actions: headActions/, "作答统计应使用统一可折叠卡片标头");
   assert.match(analysis, /const headActions = `[\s\S]*?mn-analysis-head-actions[\s\S]*?mn-seg[\s\S]*?data-analysis-range="\$\{days\}"/, "时间筛选器应放在作答统计标头右侧");
-  assert.match(analysis, /mn-chart-head[\s\S]*?mn-area-legend[\s\S]*?mn-analysis-canvas/, "图表图例应放在图表左上方");
+  assert.match(analysis, /trendSummary[\s\S]*?mn-chart-head[\s\S]*?mn-analysis-canvas/, "指标选择应放在图表上方");
   assert.match(analysis, /aria-pressed="\$\{this\.analysisRange === days\}"/, "分段胶囊需要暴露选中状态");
-  assert.doesNotMatch(analysis, /mn-kpi-grid|mn-kpi-value|作答总数|正确率|学习活跃|连续打卡|待优先处理/, "作答统计不再堆 KPI 卡片");
+  assert.doesNotMatch(analysis, /mn-kpi-grid|mn-kpi-value|作答总数|学习活跃|连续打卡|待优先处理/, "作答统计不再堆 KPI 卡片");
   assert.doesNotMatch(analysis, /data-analysis-jump|data-analysis-start-review/, "分析页不再放待优先处理 KPI 或全量开始复习主入口");
-  assert.match(analysis, /mn-area-mean[\s\S]*均值/, "趋势图应保留均值图例");
   assert.match(analysis, /mountAnswerTrendChart\(/, "作答统计应挂载 Chart.js 折线图");
   assert.match(analysis, /mn-chart-empty[\s\S]*还没有作答记录[\s\S]*data-analysis-home/, "无数据时应显示引导浮层与回今日复习的次引导");
   assert.match(analysis, /去导入卷子[\s\S]*?data-analysis-import/, "题库为空时应引导导入第一份卷子");
@@ -372,7 +371,7 @@ test("学习分析只保留成效、诊断与行动，复盘错题库只放错�
   assert.doesNotMatch(home, /本轮概览|最近轮次|轮次完成记录/, "今日复习回潮了轮次/概览，应放到学习分析");
   assert.doesNotMatch(home, /mn-policy-fields/, "复习策略属于学习分析，不应留在今日复习");
   assert.match(home, /mn-stat-grid/, "今日复习应合并原错题队列的 4 张状态筛选卡");
-  assert.match(home, /collapsibleCard\(\{\s*id: "home-bank",\s*title: "待复习列表"/, "今日复习待复习列表应使用统一可折叠卡片标头");
+  assert.match(home, /collapsibleCard\(\{\s*id: "home-bank",\s*title: "复习列表"/, "今日复习待复习列表应使用统一可折叠卡片标头");
 
   // 脉冲与行动卡片的样式必须在样式目录里落地，不允许只写结构。
   assert.match(allCss, /\.mn-analysis-action-card/, "下一步复习卡片缺少样式");
@@ -415,6 +414,23 @@ test("全卷已分类时仍可复核，导入成功后触发自动整理", () =>
   assert.match(settingsTab, /new TopicConnectionModal/);
 });
 
+test("AI 整理只展示当前操作，核对时禁止空选保存", () => {
+  const dialog = readFileSync(join(sourceRoot, "ui/topic-suggestions.ts"), "utf8");
+  assert.match(dialog, /manual = this\.manual \|\| !configured/);
+  assert.match(dialog, /manual \? paste : model/);
+  assert.match(dialog, /this\.drafts\[this\.mode\] = raw\.value/);
+  assert.match(dialog, /preview\.disabled = !raw\.value\.trim\(\)/);
+  assert.match(dialog, /submit\.disabled = count === 0/);
+});
+
+test("界面和模板使用用户能理解的名称", () => {
+  const templates = ["原卷模板.md", "随卷错题本模板.md"].map(file =>
+    readFileSync(join(root, "obsidian-sample-vault/07-模板/错题本", file), "utf8"));
+  const chart = readFileSync(join(sourceRoot, "ui/analysis-chart.ts"), "utf8");
+  const visible = [uiTextSource, chart, ...templates].join("\n").replace(/<!--[^]*?-->|^\s*(?:\/\/|\/\*|\*|console\.).*$/gm, "");
+  assert.doesNotMatch(visible, /保鲜|漂移|试查|存档摘录|防腐化|落盘|题目池|待消除|已消除|独立勾判|实时待办|作答流水|真源文件|到期重现|检查解析|反复错|标答/);
+});
+
 test("知识点管理、导入提示和错因编辑入口贯通", () => {
   assert.match(analysisCards, /data-manage-topics/);
   assert.match(topicManager, /data-find-topic/);
@@ -434,7 +450,7 @@ test("学习分析骨架对齐成效、诊断与行动", () => {
   for (const marker of ["data-analysis-range", "mn-analysis-canvas", "mn-analysis-tag-card", "mn-analysis-action-card", "data-analysis-tag-practice", "data-priority-practice"]) {
     assert.match(analysis, new RegExp(marker), `学习分析缺少 ${marker}`);
   }
-  assert.doesNotMatch(analysis, /mn-kpi-grid|mn-kpi-value|作答总数|正确率|学习活跃|连续打卡/, "学习分析不再放 KPI 卡片");
+  assert.doesNotMatch(analysis, /mn-kpi-grid|mn-kpi-value|作答总数|学习活跃|连续打卡/, "学习分析不再放 KPI 卡片");
   assert.match(analysis, /\[7, 30, 90\]/, "区间控件必须固定为 7/30/90 三档");
   assert.doesNotMatch(analysis, /dataTable\(/, "学习分析不得用表格承载图表");
 
@@ -455,7 +471,10 @@ test("学习分析骨架对齐成效、诊断与行动", () => {
   assert.match(chart, /tension: 0\.4/, "折线图应启用平滑曲线");
   assert.match(chart, /borderDash: \[5, 4\]/, "折线图应保留均值虚线");
   assert.match(chart, /"每日作答"|label: "每日作答"/, "折线图缺少每日作答系列");
-  assert.match(chart, /label: "错题"/, "折线图缺少错题系列");
+  assert.match(chart, /"每日答错"/, "折线图缺少每日答错系列");
+  assert.match(chart, /"每日正确率"/, "折线图缺少每日正确率系列");
+  assert.match(chart, /mn-area-mean[\s\S]*日均/, "趋势图应标明日均值");
+  assert.match(chart, /作答次数[\s\S]*答错次数[\s\S]*正确率[\s\S]*data-trend=[\s\S]*aria-pressed/, "作答统计需要三个可选指标");
   assert.doesNotMatch(analysis, /mn-pulse|mn-day-detail|mn-curve|forgettingCurve|mn-policy-fields|mn-round-list/, "学习分析不应回到热力图、当天明细、理论曲线、策略编辑或轮次日志");
   assert.doesNotMatch(analysis, /统计至/, "量值实时现算且跨天自动重算，分析页不应再显示统计截止日期文案");
 });
@@ -526,7 +545,7 @@ test("今日复习合并错题队列，只保留主入口和文件契约", () =>
   assert.match(readFileSync(join(sourceRoot, "adapters/store.ts"), "utf8"), /reconcileMissingPapers/, "确认删除后应同步清理题库索引");
   assert.match(view, /isTrackedPaperFile|allowTrackedPaper/, "原卷文件删除或移走时应触发重新核对");
   assert.match(view, /needsPaper && this\.state\.papers\.length \? this\.dropdownHtml/, "数据文件页没有卷子时不应渲染空白卷子下拉框");
-  assert.match(view.slice(view.indexOf("private async renderVaultContent"), view.indexOf("function trendLabel")), /this\.hydrateIcons\(\);/, "数据文件页异步渲染后需要补水合图标");
+  assert.match(view.slice(view.indexOf("private async renderVaultContent")), /this\.hydrateIcons\(\);/, "数据文件页异步渲染后需要补水合图标");
   assert.match(readFileSync(join(sourceRoot, "domain/parser.ts"), "utf8"), /format: "MARKDOWN"/, "解析器缺少 Markdown 输入格式");
   assert.match(readFileSync(join(sourceRoot, "adapters/store.ts"), "utf8"), /const rawSourcePath = sourcePath\.trim\(\);\s*const normalizedSourcePath = rawSourcePath \? normalizePath\(rawSourcePath\) : ""/, "空导入来源不应被 normalizePath 成根路径");
 });
@@ -667,7 +686,7 @@ test("首页入口一致与直达练习：默认待复习、搜索、设置收�
   assert.match(home, /开始复习（\$\{startCount\} 题）/, "首页主按钮必须标明当前题数");
   assert.match(home, /data-home-search/, "首页缺少题干搜索");
   assert.match(home, /data-home-search-clear/, "搜索无结果缺少清空入口");
-  assert.match(home, /待复习[\s\S]*巩固中[\s\S]*反复错[\s\S]*已掌握/, "首页状态卡文案未统一为短名词");
+  assert.match(home, /待复习[\s\S]*巩固中[\s\S]*多次答错[\s\S]*已掌握/, "首页状态卡文案未统一为短名词");
 
   assert.doesNotMatch(view, /data-tab="vault"/, "数据文件不得继续占用顶栏");
   assert.match(settingsTab, /打开数据文件/, "插件设置页缺少数据文件入口");
@@ -677,7 +696,7 @@ test("首页入口一致与直达练习：默认待复习、搜索、设置收�
   assert.match(view, /onStartPractice:/, "题目详情未接入练这题");
   assert.match(modalTs, /data-detail-practice/, "详情弹窗缺少练这题按钮");
   assert.match(modalTs, /该题未关联卷子/, "无关联卷子时缺少禁用提示");
-  assert.match(view, /结束当前复习并开始？/, "已有会话时切换练习范围缺少确认");
+  assert.match(view, /开始新练习？[\s\S]*将结束当前复习，保留已提交的作答/, "已有会话时切换练习范围缺少确认");
   assert.match(analysisCards, /actions\.practice\(tagQueueItems\(state, analysisTagPractice\)/, "薄弱知识点未按标签子集开练");
   assert.match(analysisCards, /actions\.practice\(priorityQueueItems\(state, this\.bucket, today\)/, "优先处理分组未按子集开练");
 });
@@ -729,7 +748,7 @@ test("会话控制与完成闭环：跳过、暂停续播、完成汇总与手�
   assert.match(view, /private async commitFinishedSession\(/, "缺少统一完成落点");
   assert.match(view, /const wrongItems = wrongRetryItems\(this\.state, session\);/, "完成汇总需要计算错题重练子集");
   assert.match(view, /if \(summary\.processed > 0\) \{\s*this\.reviewSummary = \{ summary, wrongItems \};/, "有处理结果才进入汇总");
-  assert.match(view, /const round = await this\.store\.completeRound\(\);/, "有作答时沿用现有 completeRound 写轮次");
+  assert.match(view, /await this\.store\.completeRound\(\);/, "有作答时沿用现有 completeRound 写轮次");
   assert.match(view, /private renderReviewSummary\(\): void/, "缺少完成汇总页面");
   assert.match(view, /id: "review-summary"[\s\S]*?className: "mn-summary-card"/, "完成汇总需要复用统一可折叠卡片");
   assert.match(view, /data-summary-retry/, "汇总缺少错题再练按钮");

@@ -67,7 +67,7 @@ export async function askModel(app: App, connection: TopicConnection, prompt: st
   });
   try {
     const response = await Promise.race([request, timeout]);
-    if (response.status === 401 || response.status === 403) throw new Error("模型鉴权失败，请检查密钥和权限");
+    if (response.status === 401 || response.status === 403) throw new Error("模型验证失败，请检查密钥和权限");
     if (response.status === 429) throw new Error("模型请求受限，请检查额度或稍后重试");
     if (response.status < 200 || response.status >= 300) throw new Error(`模型请求失败（HTTP ${response.status}），请检查接口与模型名称`);
     let content: unknown;

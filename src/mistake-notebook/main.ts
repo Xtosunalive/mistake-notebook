@@ -23,7 +23,7 @@ export default class MistakeNotebookPlugin extends Plugin {
       if (!paper) return;
       const folder = this.store.dataFolder;
       new ConfirmActionModal(this.app, "清理已删除的原卷？",
-        "找不到「" + paper.title + "」。清理将移除卷子和仅属于这份卷子的题卡。若正在同步或移动，请取消。",
+        "找不到「" + paper.title + "」。清理将移除卷子和仅属于这份卷子的题目。若正在同步或移动，请取消。",
         "清理卷子", () => {
           if (this.store.dataFolder !== folder) return;
           void this.store.removeDeletedPaper(path, paper.id).catch(error => new Notice(String(error)));

@@ -14,10 +14,10 @@ export function planImport(questions: Question[], items: ParsedQuestion[]) {
     const skipped = seen.has(key);
     seen.add(key);
     if (skipped) {
-      warnings.push("第 " + item.order + " 题与本批前面的题目重复，已跳过");
+      warnings.push("第 " + item.order + " 题重复，已跳过");
     } else if (existing && (existing.answer !== item.answer || existing.type !== item.type ||
       JSON.stringify(existing.options) !== JSON.stringify(item.options))) {
-      warnings.push("第 " + item.order + " 题与题库的标答或选项不同，沿用题库选项和标答「" + existing.answer + "」，本次标答为「" + item.answer + "」");
+      warnings.push("第 " + item.order + " 题的答案或选项与题库不同。将沿用题库选项和答案「" + existing.answer + "」，本次提供的答案是「" + item.answer + "」");
     }
     const result = !skipped && item.student_answer ? gradeAnswer(existing ?? item, item.student_answer) : null;
     const { labels, causes } = importLabels(item.tags, result?.ok === false);

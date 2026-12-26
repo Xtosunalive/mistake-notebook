@@ -275,12 +275,19 @@ try {
       state.attempts = [{qid: 'test-0', timestamp: new Date().toISOString(), is_correct: false}];
       for (const days of [90, 30, 7]) {
         root.querySelector('[data-analysis-range="' + days + '"]').click();
-        const chart = view.analysisChart;
-        const [daily, wrong, mean] = chart.data.datasets;
+        const [daily, mean] = view.analysisChart.data.datasets;
         const average = Number((1 / days).toFixed(1));
-        if (daily.data.length !== days || daily.data.at(-1) !== 1 || wrong.data.at(-1) !== 1 || mean.data.some(n => n !== average)) {
+        if (daily.data.length !== days || daily.data.at(-1) !== 1 || mean.data.some(n => n !== average)) {
           throw new Error('区间作答或均值错误');
         }
+        root.querySelector('[data-trend="wrong"]').click();
+        const [wrong] = view.analysisChart.data.datasets;
+        if (wrong.label !== '每日答错' || wrong.data.at(-1) !== 1) throw new Error('答错趋势错误');
+        root.querySelector('[data-trend="accuracy"]').click();
+        const [rate] = view.analysisChart.data.datasets;
+        if (rate.data.at(-1) !== 0 || rate.data.at(-2) !== null) throw new Error('正确率应区分答错和未作答');
+        root.querySelector('[data-trend="total"]').click();
+        const chart = view.analysisChart;
         const input = root.querySelector('[data-analysis-tag-search]');
         root.querySelector('[data-tag-metric="rate"]').click();
         if (!root.querySelector('.mn-analysis-tag-value').textContent.includes('100%')) throw new Error('错误率显示不正确');
@@ -315,7 +322,7 @@ try {
       }
       state.attempts = [];
       view.renderAnalysis(false);
-      if (view.analysisChart || root.querySelector('canvas,.mn-area-legend') || !root.querySelector('[data-analysis-home]')) throw new Error('空态异常');
+      if (view.analysisChart || root.querySelector('canvas,.mn-trend-summary') || !root.querySelector('[data-analysis-home]')) throw new Error('空态异常');
     } finally {
       view.startReviewSubset = startReview;
       Object.assign(state, original);

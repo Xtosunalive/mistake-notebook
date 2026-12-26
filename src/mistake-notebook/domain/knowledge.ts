@@ -189,9 +189,9 @@ export function changeKnowledge(state: NotebookState, change: KnowledgeChange): 
 export function importPrompt(state: NotebookState, format: "text" | "json"): string {
   const structure = format === "json"
     ? '仅输出 JSON 数组。每题含 stem、options（字符串数组）、answer、student_answer、explain、tags（知识点路径数组）。'
-    : '每行一题，严格输出六列　题干 | 选项 | 标答 | 学生作答 | 解析 | 标签。选项用分号、标签用逗号分隔。字段内禁止使用竖线和换行，空列保留分隔符。';
+    : '每行一题，严格输出六列　题干 | 选项 | 标准答案 | 学生作答 | 解析 | 标签。选项用分号、标签用逗号分隔。字段内禁止使用竖线和换行，空列保留分隔符。';
   return [
-    "请将随后提供的英语试卷按原顺序整理成错题本导入格式。保留题干、空格、选项标号和原有作答。缺少的学生作答或无法确定的标答留空，勿编造。",
+    "请将随后提供的英语试卷按原顺序整理成错题本导入格式。保留题干、空格、选项标号和原有作答。缺少的学生作答或无法确定的标准答案留空，勿编造。",
     structure,
     "根据题干、标准答案和解析提取具体考点，优先复用目录中的完整名称。新考点用 / 分层，例如英语/语法/时态/现在完成时。无法判断时留空。不要猜测学生错因。",
     "已有知识点目录（仅作名称参考）" + JSON.stringify(catalog(state)),

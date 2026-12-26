@@ -1,6 +1,6 @@
 .mn-library-panel {
   display: grid;
-  gap: 16px;
+  gap: 12px;
   grid-template-columns: minmax(0, 1fr);
 }
 
@@ -40,14 +40,13 @@
 }
 
 .mn-library-coverage {
-  padding: 16px;
-  border-radius: var(--mn-radius);
-  background: var(--mn-accent-soft);
+  padding-bottom: 12px;
+  border-bottom: var(--mn-line);
   font-size: var(--mn-font-sm);
 }
 
 .mn-library-coverage > div {
-  flex: 1 1 220px;
+  flex: 1 1 96px;
 }
 
 .mn-library-coverage .mn-topic-hint {
@@ -145,21 +144,6 @@
   overflow-wrap: anywhere;
 }
 
-.mn-modal.mn-topic-suggestions summary {
-  cursor: pointer;
-  font-size: var(--mn-font-sm);
-  color: var(--mn-muted);
-}
-
-.mn-modal.mn-topic-suggestions details {
-  padding-top: 12px;
-  border-top: var(--mn-line);
-}
-
-.mn-modal.mn-topic-suggestions details button.mn-button {
-  margin-top: 12px;
-}
-
 .mn-modal.mn-topic-suggestions .mn-topic-hint,
 .mn-library-coverage .mn-topic-hint {
   overflow-wrap: anywhere;
@@ -172,4 +156,65 @@
 
 .mn-modal.mn-topic-connection .setting-item-control {
   max-width: 100%;
+}
+
+.mn-ai-setup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  font-size: var(--mn-font-sm);
+}
+
+.mn-ai-options,
+.mn-ai-options label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.mn-ai-options label {
+  cursor: pointer;
+  padding: 8px 10px;
+  border: var(--mn-line);
+  border-radius: var(--mn-radius-sm);
+  flex: 1 1 auto;
+}
+
+.mn-ai-options label:has(:checked) {
+  border-color: var(--mn-accent);
+  background: var(--mn-accent-soft);
+}
+
+.mn-ai-setup summary {
+  cursor: pointer;
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+}
+
+.mn-ai-setup textarea {
+  width: 100%;
+  resize: vertical;
+}
+
+.mn-ai-setup [role="status"]:empty,
+.mn-topic-connection [role="status"]:empty,
+.mn-root button.mn-button[hidden] {
+  display: none;
+}
+
+.mn-modal button.mn-button.mn-ai-secondary {
+  margin-right: auto;
+  color: var(--mn-accent);
+  background: transparent;
+  padding: 0 4px;
+}
+
+.mn-modal.mn-topic-suggestions .mn-app-modal-foot {
+  flex-wrap: wrap;
+}
+
+.mn-modal.mn-topic-suggestions .mn-app-modal-head {
+  padding-top: 6px;
+  padding-bottom: 6px;
 }
