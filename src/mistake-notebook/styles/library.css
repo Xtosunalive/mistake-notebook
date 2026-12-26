@@ -6,6 +6,9 @@
 
 .mn-library-bar,
 .mn-library-coverage,
+.mn-library-actions,
+.mn-ai-feedback,
+.mn-ai-error,
 .mn-library-info,
 .mn-library-tabs {
   display: flex;
@@ -45,8 +48,63 @@
   font-size: var(--mn-font-sm);
 }
 
-.mn-library-coverage > div {
+.mn-library-count {
   flex: 1 1 96px;
+}
+
+.mn-library-actions {
+  gap: 4px;
+}
+
+.mn-ai-feedback,
+.mn-ai-error {
+  font-size: var(--mn-font-sm);
+  overflow-wrap: anywhere;
+}
+
+.mn-ai-feedback > span,
+.mn-ai-error > span {
+  flex: 1 1 164px;
+}
+
+.mn-ai-error {
+  flex-basis: 100%;
+  padding: 10px 12px;
+  border-radius: var(--mn-radius-sm);
+  background: var(--mn-danger-soft);
+}
+
+.mn-ai-error .mn-button-row {
+  margin-left: auto;
+}
+
+.mn-topic-connection .mn-ai-feedback {
+  margin-top: 12px;
+}
+
+@container mn (max-width: 520px) {
+  .mn-body:has(.mn-library-panel) {
+    padding: 16px 12px 24px;
+  }
+
+  .mn-library-panel {
+    padding: 12px;
+  }
+
+  .mn-library-coverage:has([data-scope]) .mn-library-actions,
+  .mn-library-coverage .mn-ai-error > span {
+    flex-basis: 100%;
+  }
+
+  .mn-library-tabs {
+    width: 100%;
+  }
+
+  .mn-root .mn-library-tabs button.mn-button {
+    flex: 1 1 auto;
+    padding: 0 4px;
+    font-size: var(--mn-font-xs);
+  }
 }
 
 .mn-library-coverage .mn-topic-hint {
@@ -118,6 +176,56 @@
   font-size: var(--mn-font-sm);
   margin-top: 14px;
   overflow-wrap: anywhere;
+}
+
+.mn-modal .mn-suggestion-list {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.mn-modal .mn-suggestion-row {
+  padding: 12px 0;
+  border-top: var(--mn-line);
+}
+
+.mn-modal .mn-suggestion-row:first-child {
+  border-top: 0;
+}
+
+.mn-modal .mn-suggestion-question {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+}
+
+.mn-modal .mn-suggestion-question input {
+  margin-top: 2px;
+}
+
+.mn-suggestion-number {
+  color: var(--mn-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.mn-suggestion-stem {
+  min-width: 0;
+  color: var(--mn-text);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.mn-modal .mn-suggestion-current {
+  padding-left: 24px;
+}
+
+.mn-modal .mn-suggestion-summary {
+  margin-bottom: 2px;
 }
 
 .mn-modal .mn-library-field textarea {
@@ -197,8 +305,7 @@
   resize: vertical;
 }
 
-.mn-ai-setup [role="status"]:empty,
-.mn-topic-connection [role="status"]:empty,
+.mn-ai-feedback:has(> span:only-child:empty),
 .mn-root button.mn-button[hidden] {
   display: none;
 }

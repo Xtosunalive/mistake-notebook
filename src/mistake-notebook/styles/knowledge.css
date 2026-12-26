@@ -41,20 +41,15 @@
   margin: 8px 0 0;
 }
 
-.mn-root .mn-annotation button.mn-button,
-.mn-root .mn-analysis-tag-card button.mn-button[data-manage-topics] {
+.mn-root .mn-annotation button.mn-button {
   color: var(--mn-accent);
   background: transparent;
   font-size: var(--mn-font-xs);
   padding: 0 6px;
-}
-
-.mn-root .mn-annotation button.mn-button {
   margin-left: auto;
 }
 
-.mn-root .mn-annotation button.mn-button:hover,
-.mn-root .mn-analysis-tag-card button.mn-button[data-manage-topics]:hover {
+.mn-root .mn-annotation button.mn-button:hover {
   background: var(--mn-hover);
 }
 
@@ -150,8 +145,7 @@
 }
 
 .mn-modal button.mn-topic-node,
-.mn-modal button.mn-topic-question,
-.mn-modal button.mn-icon-link[data-topic-menu] {
+.mn-modal button.mn-topic-question {
   display: flex;
   width: 100%;
   height: auto;
@@ -178,13 +172,8 @@
 }
 
 .mn-modal button.mn-topic-node:hover,
-.mn-modal button.mn-topic-question:hover,
-.mn-modal button.mn-icon-link[data-topic-menu]:hover {
+.mn-modal button.mn-topic-question:hover {
   background: var(--mn-hover);
-}
-
-.mn-modal button.mn-icon-link[data-topic-menu] {
-  width: var(--mn-icon-button-size);
 }
 
 .mn-topic-heading,
@@ -195,8 +184,12 @@
   gap: 8px;
 }
 
+.mn-topic-heading {
+  flex-wrap: wrap;
+}
+
 .mn-topic-heading strong {
-  flex: 1;
+  flex: 1 1 112px;
   min-width: 0;
   font-size: var(--mn-font-md);
   overflow-wrap: anywhere;
@@ -227,17 +220,15 @@
   margin-right: auto;
 }
 
-@container mn (max-width: 440px) {
-  .mn-analysis-tag-card .mn-card-head-actions .mn-search-box {
-    width: 112px;
-  }
-}
-
 @media (max-width: 620px) {
   .mn-topic-manager .mn-app-modal-body {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: 35% 65%;
     height: 60vh;
+  }
+
+  .mn-topic-heading strong {
+    flex-basis: 100%;
   }
 
   .mn-topic-nav {

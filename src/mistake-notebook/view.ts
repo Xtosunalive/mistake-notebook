@@ -19,7 +19,7 @@ import { TopicAnalysis } from "./adapters/topic-analysis";
 import { QuestionLibrary } from "./ui/question-library";
 import { QuestionEditor } from "./ui/question-editor";
 import { AnalysisCards } from "./ui/analysis-cards";
-import { mountAnswerTrendChart, trendCaption, trendSummary, type TrendMetric } from "./ui/analysis-chart";
+import { mountAnswerTrendChart, trendCaption, trendDescription, trendSummary, type TrendMetric } from "./ui/analysis-chart";
 import type { AnswerTrendChart } from "./ui/analysis-chart";
 import { MistakeNotebookStore } from "./adapters/store";
 import {
@@ -2004,7 +2004,8 @@ export class MistakeNotebookView extends ItemView {
       <div class="mn-chart-head" id="mn-trend-caption">${trendCaption(stats, this.trendMetric)}</div>
       <div class="mn-chart-wrap">
         <div class="mn-chart-stage">
-          <canvas class="mn-analysis-canvas" id="mn-analysis-chart" role="img" aria-labelledby="mn-trend-caption"></canvas>
+          <p class="mn-visually-hidden" id="mn-trend-description">${trendDescription(stats, this.trendMetric)}</p>
+          <canvas class="mn-analysis-canvas" id="mn-analysis-chart" role="img" aria-labelledby="mn-trend-caption" aria-describedby="mn-trend-description"></canvas>
         </div>
       </div>` : `<div class="mn-chart-stage">${emptyOverlay}</div>`;
     return collapsibleCard({
@@ -2058,6 +2059,8 @@ export class MistakeNotebookView extends ItemView {
         option.setAttribute("aria-pressed", String(option === element));
       });
       this.bodyEl.querySelector(".mn-chart-head").innerHTML = trendCaption(stats, this.trendMetric);
+      const description = this.bodyEl.querySelector<HTMLElement>("#mn-trend-description");
+      if (description) description.textContent = trendDescription(stats, this.trendMetric);
       this.analysisChart?.destroy();
       this.mountAnalysisChart(series, stats, false);
     });

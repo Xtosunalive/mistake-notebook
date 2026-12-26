@@ -500,6 +500,18 @@ test("自动整理分别提示需要核对的建议和未返回分类的题目",
   assert.equal(notices[0], "1 题待核对，2 题需手动标注");
 });
 
+test("模型服务暂时不可用时提示重试，成功后清除错误", async () => {
+  const { store, paper, analysis } = await aiFixture();
+  setResponder(() => ({ status: 503 }));
+  await analysis.start(paper.id);
+  assert.match(analysis.status(paper.id, []).error, /暂时不可用.*503.*重试/);
+  setResponder(req => modelResponse(req, () => ({ tags: ["语法"], confident: false })));
+  await analysis.start(paper.id, true);
+  const job = analysis.status(paper.id, store.snapshot.questions);
+  assert.equal(job.error, undefined);
+  assert.equal(job.suggestions.length, 3);
+});
+
 test("自动整理默认关闭，后续批次失败不写入部分结果，可重试，失效请求停止", async () => {
   const { store, paper, analysis, notices, connection } = await aiFixture(21);
   const before = structuredClone(store.snapshot);

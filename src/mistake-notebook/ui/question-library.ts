@@ -5,6 +5,7 @@ import type { ReviewSessionItem } from "../domain/review-queue";
 import type { NotebookState, Paper, Question } from "../types";
 import { escapeHtml, questionDisplayTitle } from "../utils";
 import { actionButton, emptyState, iconButton, linkButton, searchBox } from "./components";
+import { mountLibraryTopics } from "./library-topics";
 import { TopicPicker, type SaveKnowledge } from "./topic-editor";
 import { TopicSuggestions } from "./topic-suggestions";
 
@@ -101,32 +102,12 @@ export class QuestionLibrary {
     const wrong = new Set(state.attempts.filter(attempt => !attempt.is_correct).map(attempt => attempt.qid));
     const pending = pool.filter(q => !topics(q.tags).length);
     const job = byPaper && paper ? actions.analysis.status(paper.id, pending) : null;
-    const coverage = pending.length ? `${pending.length} 题未分类` : `已分类 ${pool.length} 题`;
-    const hint = job?.running ? "AI 正在分析…" : job?.error && pending.length ? job.error : "";
     const panel = root.createDiv({ cls: "mn-card mn-library-panel" });
-    const scopeName = byPaper ? paper?.title || "暂无卷子" : selectedPath;
-    panel.innerHTML = `<div class="mn-library-coverage">
-      ${this.mode === "all" ? "" : actionButton({ label: escapeHtml(scopeName), icon: "chevrons-up-down", attrs: "data-scope" })}
-      <div><strong>${pool.length ? coverage : ""}</strong>
-      ${hint ? `<div class="mn-topic-hint" role="status">${escapeHtml(hint)}</div>` : ""}</div>
-      ${linkButton({ label: "管理知识点", attrs: "data-manage-topics" })}
-      ${pending.length ? actionButton({ label: "手动标注", size: "sm", attrs: "data-manual" }) : ""}
-      ${job?.error && pending.length ? actionButton({ label: "重试", size: "sm", attrs: "data-ai-retry" }) : ""}
-      ${job?.suggestions.length ? actionButton({ label: `核对 ${job.suggestions.length} 题`, variant: "primary", size: "sm", attrs: "data-review-ai" }) : ""}
-      ${actionButton({ label: "AI 整理知识点", icon: "sparkles", size: "sm", attrs: "data-ai" + (!pool.length || job?.running ? " disabled" : "") })}
-    </div>
+    panel.innerHTML = `<div class="mn-library-coverage"></div>
     <div class="mn-library-bar">
       ${searchBox({ placeholder: "搜索题干、题号、知识点", ariaLabel: "搜索题目", value: this.query, attrs: "data-query" })}
       <div class="mn-library-tabs">${Object.entries(filters).map(([key, label]) => actionButton({ label, size: "sm", attrs: `data-filter="${key}"` })).join("")}</div>
     </div><div data-results></div>`;
-    const scope = panel.querySelector<HTMLButtonElement>("[data-scope]");
-    if (scope) scope.onclick = () => new ScopePicker(app, scopes, key => {
-      this.open(this.mode);
-      if (byPaper) actions.choosePaper(key);
-      else this.path = key;
-      actions.render();
-    }).open();
-    panel.querySelector<HTMLButtonElement>("[data-manage-topics]").onclick = actions.manage;
     const input = panel.querySelector<HTMLInputElement>("[data-query]");
     const results = panel.querySelector<HTMLElement>("[data-results]");
     const selected = new Set<string>();
@@ -208,23 +189,32 @@ export class QuestionLibrary {
     input.oninput = event => { if (!(event as InputEvent).isComposing) filter(this.filter); };
     input.addEventListener("compositionend", () => filter(this.filter));
     panel.querySelectorAll<HTMLElement>("[data-filter]").forEach(button => button.onclick = () => filter(button.dataset.filter as Filter));
-    if (pending.length) {
-      panel.querySelector<HTMLButtonElement>("[data-manual]").onclick = () => {
+    mountLibraryTopics(app, panel.querySelector(".mn-library-coverage"), {
+      scope: byPaper ? paper?.title || "暂无卷子" : byTopic ? selectedPath : "",
+      total: pool.length,
+      pending: pending.length,
+      job,
+      manage: actions.manage,
+      refresh: actions.render,
+      annotate: () => {
         input.value = "";
         filter("missing");
         if (pending.length === 1) actions.annotate(pending[0].qid);
-      };
-    }
-    panel.querySelector<HTMLButtonElement>("[data-ai]").onclick = () => {
-      new TopicSuggestions(app, pool, catalog(state), actions.save, numberFor).open();
-    };
-    const retry = panel.querySelector<HTMLButtonElement>("[data-ai-retry]");
-    if (retry) retry.onclick = () => {
-      void actions.analysis.start(paper.id, true);
+      },
+      analyze: () => new TopicSuggestions(app, pool, catalog(state), actions.save, numberFor).open(),
+      review: () => new TopicSuggestions(app, pool, catalog(state), actions.save, numberFor, job.suggestions).open(),
+      retry: () => {
+        void actions.analysis.start(paper.id, true);
+        actions.render();
+      },
+    });
+    const scope = panel.querySelector<HTMLButtonElement>("[data-scope]");
+    if (scope) scope.onclick = () => new ScopePicker(app, scopes, key => {
+      this.open(this.mode);
+      if (byPaper) actions.choosePaper(key);
+      else this.path = key;
       actions.render();
-    };
-    const review = panel.querySelector<HTMLButtonElement>("[data-review-ai]");
-    if (review) review.onclick = () => new TopicSuggestions(app, pool, catalog(state), actions.save, numberFor, job.suggestions).open();
+    }).open();
     draw();
   }
 }
