@@ -1,4 +1,5 @@
-import { App, Modal, setIcon } from "obsidian";
+import { App, FuzzySuggestModal, Modal, TFile, setIcon } from "obsidian";
+import { choiceKey, choiceOptions } from "../domain/grading";
 import { attemptsForQuestion } from "../domain/review";
 import { liveStatus } from "../domain/scheduler";
 import type { NotebookState, Question } from "../types";
@@ -72,25 +73,6 @@ function questionTypeLabel(question: Question): string {
   return "拼写";
 }
 
-interface DetailOption {
-  key: string;
-  text: string;
-}
-
-function parseOptions(options: string[]): DetailOption[] {
-  return options.map((option, index) => {
-    const matched = option.match(/^([A-Da-d])[.、．:：)]\s*(.*)$/);
-    if (matched) return { key: matched[1].toUpperCase(), text: matched[2] };
-    return { key: String.fromCharCode(65 + index), text: option };
-  });
-}
-
-function answerOptionKey(answer: string): string {
-  const matched = answer.trim().match(/^([A-Da-d])(?:[.、．:：)\s]|$)/);
-  return matched ? matched[1].toUpperCase() : "";
-}
-
-/** 标签统一渲染为独立胶囊；知识点用浅灰，错因用浅琥珀，按层级淡化前缀。 */
 function renderDetailTags(tags: string[]): string {
   if (!tags.length) return "";
   return `<div class="mn-detail-tags">${tags.map((tag) => {
@@ -104,8 +86,8 @@ function renderDetailTags(tags: string[]): string {
 
 function renderOptions(question: Question): string {
   if (!question.options.length) return "";
-  const correctKey = answerOptionKey(question.answer);
-  const options = parseOptions(question.options);
+  const correctKey = choiceKey(question.options, question.answer);
+  const options = choiceOptions(question.options);
   return `<ul class="mn-detail-options">${options.map((option) => {
     const isAnswer = correctKey ? option.key === correctKey : option.text.trim() === question.answer.trim();
     return `<li class="mn-detail-option${isAnswer ? " is-answer" : ""}"><span class="mn-option-key">${escapeHtml(option.key)}</span><span class="mn-option-text">${escapeHtml(option.text)}</span>${isAnswer ? '<span class="mn-option-mark">正确答案</span>' : ""}</li>`;
@@ -113,9 +95,9 @@ function renderOptions(question: Question): string {
 }
 
 function answerOneline(question: Question): string {
-  const key = answerOptionKey(question.answer);
+  const key = choiceKey(question.options, question.answer);
   if (!key) return "";
-  const option = parseOptions(question.options).find((item) => item.key === key);
+  const option = choiceOptions(question.options).find((item) => item.key === key);
   return option ? option.text : "";
 }
 
@@ -276,5 +258,24 @@ export class ConfirmActionModal extends AppModal {
       this.close();
       this.onConfirm();
     });
+  }
+}
+
+export class PaperPicker extends FuzzySuggestModal<TFile> {
+  constructor(app: App, private choose: (file: TFile) => void) {
+    super(app);
+    this.setPlaceholder("搜索原卷文件名或路径");
+  }
+
+  getItems(): TFile[] {
+    return this.app.vault.getMarkdownFiles();
+  }
+
+  getItemText(file: TFile): string {
+    return file.path;
+  }
+
+  onChooseItem(file: TFile): void {
+    this.choose(file);
   }
 }

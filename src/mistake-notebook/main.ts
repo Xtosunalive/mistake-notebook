@@ -1,8 +1,9 @@
-import { Plugin, WorkspaceLeaf } from "obsidian";
+import { Notice, Plugin, TFile, WorkspaceLeaf } from "obsidian";
 import { MistakeNotebookStore } from "./adapters/store";
 import { DEFAULT_DATA_FOLDER, DEFAULT_SETTINGS, LEGACY_DATA_FOLDER, VIEW_TYPE_MISTAKE_NOTEBOOK } from "./settings";
 import { MistakeNotebookSettingTab } from "./settings-tab";
 import type { MistakeNotebookSettings } from "./types";
+import { ConfirmActionModal } from "./ui/modals";
 import { MistakeNotebookView } from "./view";
 
 export default class MistakeNotebookPlugin extends Plugin {
@@ -11,7 +12,23 @@ export default class MistakeNotebookPlugin extends Plugin {
 
   async onload(): Promise<void> {
     await this.loadSettings();
-    this.store = new MistakeNotebookStore(this.app, () => this.settings);
+    this.store = new MistakeNotebookStore(this.app, () => this.settings, message => new Notice(message, 9000));
+    this.registerEvent(this.app.vault.on("rename", (file, oldPath) => {
+      if (file instanceof TFile && !oldPath.toLowerCase().endsWith(".md")) return;
+      void this.store.renamePaperPath(oldPath, file.path).catch(error => new Notice(String(error)));
+    }));
+    this.registerEvent(this.app.vault.on("delete", file => {
+      const path = file.path;
+      const paper = this.store.snapshot.papers.find(item => item.path === path);
+      if (!paper) return;
+      const folder = this.store.dataFolder;
+      new ConfirmActionModal(this.app, "清理已删除的原卷？",
+        "找不到「" + paper.title + "」。清理将移除卷子和仅属于这份卷子的题卡。若正在同步或移动，请取消。",
+        "清理卷子", () => {
+          if (this.store.dataFolder !== folder) return;
+          void this.store.removeDeletedPaper(path, paper.id).catch(error => new Notice(String(error)));
+        }, true).open();
+    }));
     this.registerView(VIEW_TYPE_MISTAKE_NOTEBOOK, (leaf) => new MistakeNotebookView(leaf, this.store));
 
     this.addRibbonIcon("book-open-check", "打开错题本", () => void this.activateView());
@@ -84,8 +101,10 @@ export default class MistakeNotebookPlugin extends Plugin {
 
   async updateSettings(next: MistakeNotebookSettings): Promise<void> {
     const dataFolderChanged = next.dataFolder !== this.settings.dataFolder;
-    this.settings = { ...next };
-    await this.saveData(this.settings);
+    await this.store.changeSettings(async () => {
+      await this.saveData(next);
+      this.settings = { ...next };
+    });
     if (dataFolderChanged) {
       for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_MISTAKE_NOTEBOOK)) {
         if (leaf.view instanceof MistakeNotebookView) await leaf.view.reload();

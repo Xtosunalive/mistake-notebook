@@ -496,7 +496,7 @@ test("今日复习合并错题队列，只保留主入口和文件契约", () =>
   assert.match(importView, /const importControls = this\.importStep === 1 \? `[\s\S]*?mn-card-toolbar[\s\S]*?mn-import-markdown-source[\s\S]*?` : ""/, "第 2 步起需要隐藏导入控件");
   assert.doesNotMatch(importView, /mn-import-md-path|mn-import-path|读取路径|填写 Vault 内的 Markdown 路径/, "导入页不应再显示 Markdown 路径输入");
   assert.doesNotMatch(view, /mn-cover-dots|mn-cover-dot|data-cover-id/, "复习封面不应再渲染预设小圆点");
-  assert.match(readFileSync(join(sourceRoot, "adapters/store.ts"), "utf8"), /reconcileMissingPapers/, "载入时应按原卷文件存在性同步清理题库索引");
+  assert.match(readFileSync(join(sourceRoot, "adapters/store.ts"), "utf8"), /reconcileMissingPapers/, "确认删除后应同步清理题库索引");
   assert.match(view, /isTrackedPaperFile|allowTrackedPaper/, "原卷文件删除或移走时应触发重新核对");
   assert.match(view, /needsPaper && this\.state\.papers\.length \? this\.dropdownHtml/, "数据文件页没有卷子时不应渲染空白卷子下拉框");
   assert.match(view.slice(view.indexOf("private async renderVaultContent"), view.indexOf("function trendLabel")), /this\.hydrateIcons\(\);/, "数据文件页异步渲染后需要补水合图标");
@@ -634,9 +634,9 @@ test("首页入口一致与直达练习：默认待复习、搜索、设置收�
   const homeStart = view.indexOf("private renderHome");
   const home = view.slice(homeStart, view.indexOf("private setImportStep"));
   assert.match(view, /private bankStatus: QueueFilter = "review"/, "首页默认筛选必须是待复习队列");
-  assert.match(home, /queueCounts\(this\.state\)/, "首页状态卡必须走统一队列计数");
-  assert.match(home, /filterQueueRows\(this\.state, this\.bankStatus, this\.bankTag, this\.bankQuery\)/, "首页列表必须走统一队列筛选");
-  assert.match(home, /itemsForRows\(this\.state, rows\)/, "首页开始复习必须使用当前可见列表");
+  assert.match(home, /queueCounts\(this\.state, index\)/, "首页状态卡必须走统一队列计数");
+  assert.match(home, /filterQueueRows\(this\.state, this\.bankStatus, this\.bankTag, this\.bankQuery, index\)/, "首页列表必须走统一队列筛选");
+  assert.match(home, /itemsForRows\(this\.state, rows, index\)/, "首页开始复习必须使用当前可见列表");
   assert.match(home, /开始复习（\$\{startCount\} 题）/, "首页主按钮必须标明当前题数");
   assert.match(home, /data-home-search/, "首页缺少题干搜索");
   assert.match(home, /data-home-search-clear/, "搜索无结果缺少清空入口");
@@ -679,7 +679,8 @@ test("会话控制与完成闭环：跳过、暂停续播、完成汇总与手�
   // S2 暂停与续播：封面暂停、切页签自动暂停、首页续播卡片与降级主按钮。
   assert.match(session, /data-session-pause>暂停</, "封面缺少暂停按钮");
   assert.match(view, /private persistActiveSession\(\): boolean/, "缺少会话快照持久化");
-  assert.match(view, /localStorage\.setItem\(REVIEW_SESSION_STORAGE_KEY/, "会话快照需要写入约定存储键");
+  assert.match(view, /REVIEW_SESSION_STORAGE_KEY \+ ":" \+ store\.dataFolder/, "快照按数据目录隔离");
+  assert.match(view, /preferences\.write\(this\.sessionKey, toReviewSessionSnapshot\(/, "会话快照需要写入当前库的存储键");
   assert.match(view, /private loadPausedSession\(\): void/, "缺少暂停快照恢复");
   assert.match(view, /private resumeReviewSession\(\): void/, "缺少续播入口");
   const requestTabStart = view.indexOf("private requestTab(tab: MainTab): void {");
@@ -712,7 +713,7 @@ test("会话控制与完成闭环：跳过、暂停续播、完成汇总与手�
   // S4 手动已掌握走独立写盘，不伪造 Attempt / 判分流水。
   assert.match(view, /new ConfirmActionModal\(\s*this\.app,\s*"标记为已掌握？"/, "手动已掌握需要确认弹窗");
   assert.match(view, /await this\.store\.markMastered\(currentItem\.qid\);/, "确认后需要调用 markMastered");
-  assert.match(store, /async markMastered\(qid: string\): Promise<void> \{[\s\S]*?applyManualMastered\(card, nowIso\(\)\)[\s\S]*?await this\.persist\(\)[\s\S]*?await this\.syncNotebooksForQuestions\(\[qid\]\)/, "markMastered 需要只改卡片并持久化同步随卷错题本");
+  assert.match(store, /async markMastered\(qid: string\): Promise<void> \{[\s\S]*?applyManualMastered\(card, nowIso\(\)\)[\s\S]*?await this\.persist\(\{ \.\.\.this\.state, cards \}, \[qid\]\)/, "markMastered 需要只改卡片并持久化同步随卷错题本");
   const masterStart = store.indexOf("async markMastered(qid: string): Promise<void> {");
   const masterEnd = store.indexOf("async completeRound(): Promise<RoundLog | null> {");
   const master = store.slice(masterStart, masterEnd);

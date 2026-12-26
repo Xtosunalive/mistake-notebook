@@ -1,3 +1,4 @@
+import { dayKey } from "./analysis";
 import type { Attempt, NotebookState, Question } from "../types";
 
 export function reviewMetrics(state: NotebookState): {
@@ -49,7 +50,7 @@ export function tagStats(state: NotebookState, start: string, end: string): TagS
   const questionMap = new Map(state.questions.map((question) => [question.qid, question]));
   const stats = new Map<string, { attempts: number; wrong: number; questions: Set<string> }>();
   for (const attempt of state.attempts) {
-    const date = attempt.timestamp.slice(0, 10);
+    const date = dayKey(attempt.timestamp);
     if (date < start || date > end) continue;
     const question = questionMap.get(attempt.qid);
     if (!question) continue;

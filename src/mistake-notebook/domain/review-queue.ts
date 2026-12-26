@@ -1,4 +1,4 @@
-import type { Card, NotebookState, Question } from "../types";
+import type { Card, NotebookState, PaperLink, Question } from "../types";
 
 export type QueueFilter = "review" | "scheduled" | "leech" | "mastered";
 export type PriorityBucket = "leech" | "returned";
@@ -20,8 +20,24 @@ export interface QueueCounts {
   mastered: number;
 }
 
-function linksForQuestion(state: NotebookState, qid: string) {
-  return state.paper_links.filter((link) => link.qid === qid);
+/** 每次渲染按同一份快照构建，保留跨卷题的原始挂载顺序。 */
+export function queueIndex(state: NotebookState) {
+  const links = new Map<string, PaperLink[]>();
+  for (const link of state.paper_links) {
+    const group = links.get(link.qid);
+    if (group) group.push(link);
+    else links.set(link.qid, [link]);
+  }
+  const questions = new Map(state.questions.map(question => [question.qid, question]));
+  const papers = new Map(state.papers.map(paper => [paper.id, paper]));
+  const rows: QueueRow[] = [];
+  for (const card of state.cards) {
+    const question = questions.get(card.qid);
+    if (question && (card.status === "mastered" || (isOpenCard(card) && links.has(card.qid)))) {
+      rows.push({ question, card });
+    }
+  }
+  return { links, papers, rows: rows.sort(compareQueueRows) };
 }
 
 function isOpenCard(card: Card): boolean {
@@ -37,65 +53,47 @@ function compareQueueRows(left: QueueRow, right: QueueRow): number {
 /** 单题练习入口：只要题目有关联卷子即可，不受当前卡片状态限制。 */
 export function reviewItemForQuestion(state: NotebookState, qid: string): ReviewSessionItem | null {
   if (!state.questions.some((question) => question.qid === qid)) return null;
-  const link = linksForQuestion(state, qid)[0];
+  const link = state.paper_links.find(entry => entry.qid === qid);
   return link ? { qid, paperId: link.paper_id } : null;
 }
 
 /** 全量待复习队列：所有错过且尚未掌握（用完巩固期）的题，含错题本待做与巩固中。 */
 export function buildReviewQueue(state: NotebookState): ReviewSessionItem[] {
-  const questionNo = new Map(state.questions.map((question) => [question.qid, question.question_no]));
-  return state.cards
-    .filter((card) => questionNo.has(card.qid) && isOpenCard(card))
-    .sort((left, right) => left.schedule.due_date.localeCompare(right.schedule.due_date)
-      || right.schedule.lapses - left.schedule.lapses
-      || (questionNo.get(left.qid) || 0) - (questionNo.get(right.qid) || 0))
-    .flatMap((card) => {
-      const link = linksForQuestion(state, card.qid)[0];
-      return link ? [{ qid: card.qid, paperId: link.paper_id }] : [];
-    });
+  const index = queueIndex(state);
+  return itemsForRows(state, filterQueueRows(state, "review", "all", "", index), index);
 }
 
-/** 首页四张状态筛选卡的数字：与列表使用同一套队列口径，避免数字和列表对不上。 */
-export function queueCounts(state: NotebookState): QueueCounts {
-  const questionQids = new Set(state.questions.map((question) => question.qid));
-  const queueQids = new Set(buildReviewQueue(state).map((item) => item.qid));
-  const cards = state.cards.filter((card) => questionQids.has(card.qid));
-  return {
-    review: queueQids.size,
-    scheduled: cards.filter((card) => queueQids.has(card.qid) && card.status === "scheduled" && !card.in_notebook).length,
-    leech: cards.filter((card) => queueQids.has(card.qid) && card.is_leech).length,
-    mastered: cards.filter((card) => card.status === "mastered").length,
-  };
+export function queueCounts(state: NotebookState, index = queueIndex(state)): QueueCounts {
+  const counts = { review: 0, scheduled: 0, leech: 0, mastered: 0 };
+  for (const { card } of index.rows) {
+    if (card.status === "mastered") {
+      counts.mastered += 1;
+      continue;
+    }
+    counts.review += 1;
+    if (card.status === "scheduled" && !card.in_notebook) counts.scheduled += 1;
+    if (card.is_leech) counts.leech += 1;
+  }
+  return counts;
 }
 
-/** 首页列表：状态筛选、标签筛选与题干搜索取交集，排序与待复习队列一致。 */
 export function filterQueueRows(
-  state: NotebookState,
-  filter: QueueFilter,
-  tag: string,
-  query: string,
+  state: NotebookState, filter: QueueFilter, tag: string, query: string, index = queueIndex(state),
 ): QueueRow[] {
-  const questionMap = new Map(state.questions.map((question) => [question.qid, question]));
-  const queueQids = new Set(buildReviewQueue(state).map((item) => item.qid));
-  let rows: QueueRow[] = state.cards.flatMap((card) => {
-    const question = questionMap.get(card.qid);
-    return question ? [{ card, question }] : [];
-  });
-  if (filter === "review") rows = rows.filter((row) => queueQids.has(row.card.qid));
-  if (filter === "scheduled") rows = rows.filter((row) => queueQids.has(row.card.qid) && row.card.status === "scheduled" && !row.card.in_notebook);
-  if (filter === "leech") rows = rows.filter((row) => queueQids.has(row.card.qid) && row.card.is_leech);
-  if (filter === "mastered") rows = rows.filter((row) => row.card.status === "mastered");
-  if (tag !== "all") rows = rows.filter((row) => row.question.tags.includes(tag));
   const needle = query.trim().toLowerCase();
-  if (needle) rows = rows.filter((row) => row.question.stem.toLowerCase().includes(needle));
-  return rows.sort(compareQueueRows);
+  return index.rows.filter(({ card, question }) => {
+    if ((filter === "mastered") !== (card.status === "mastered")) return false;
+    if (filter === "scheduled" && (card.status !== "scheduled" || card.in_notebook)) return false;
+    if (filter === "leech" && !card.is_leech) return false;
+    if (tag !== "all" && !question.tags.includes(tag)) return false;
+    return !needle || question.stem.toLowerCase().includes(needle);
+  });
 }
 
-/** 把当前可见行按原顺序转换成会话项；缺少关联卷子的行不会进入会话。 */
-export function itemsForRows(state: NotebookState, rows: QueueRow[]): ReviewSessionItem[] {
-  return rows.flatMap((row) => {
-    const link = linksForQuestion(state, row.card.qid)[0];
-    return link ? [{ qid: row.card.qid, paperId: link.paper_id }] : [];
+export function itemsForRows(state: NotebookState, rows: QueueRow[], index = queueIndex(state)): ReviewSessionItem[] {
+  return rows.flatMap(({ card }) => {
+    const link = index.links.get(card.qid)?.[0];
+    return link ? [{ qid: card.qid, paperId: link.paper_id }] : [];
   });
 }
 

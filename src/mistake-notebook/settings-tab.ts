@@ -1,5 +1,6 @@
-import { App, PluginSettingTab, Setting } from "obsidian";
+import { App, Notice, PluginSettingTab, Setting } from "obsidian";
 import type MistakeNotebookPlugin from "./main";
+import { cleanFolder } from "./utils";
 import { DEFAULT_SETTINGS } from "./settings";
 
 export class MistakeNotebookSettingTab extends PluginSettingTab {
@@ -12,6 +13,7 @@ export class MistakeNotebookSettingTab extends PluginSettingTab {
 
   display(): void {
     const { containerEl } = this;
+    const folders = { ...this.plugin.settings };
     containerEl.empty();
     containerEl.createEl("h2", { text: "错题本" });
     containerEl.createEl("p", {
@@ -26,8 +28,8 @@ export class MistakeNotebookSettingTab extends PluginSettingTab {
         text
           .setPlaceholder(DEFAULT_SETTINGS.dataFolder)
           .setValue(this.plugin.settings.dataFolder)
-          .onChange(async (value) => {
-            await this.plugin.updateSettings({ ...this.plugin.settings, dataFolder: value.trim() || DEFAULT_SETTINGS.dataFolder });
+          .onChange((value) => {
+            folders.dataFolder = value.trim();
           }),
       );
 
@@ -47,8 +49,8 @@ export class MistakeNotebookSettingTab extends PluginSettingTab {
         text
           .setPlaceholder(DEFAULT_SETTINGS.paperFolder)
           .setValue(this.plugin.settings.paperFolder)
-          .onChange(async (value) => {
-            await this.plugin.updateSettings({ ...this.plugin.settings, paperFolder: value.trim() || DEFAULT_SETTINGS.paperFolder });
+          .onChange((value) => {
+            folders.paperFolder = value.trim();
           }),
       );
 
@@ -59,10 +61,36 @@ export class MistakeNotebookSettingTab extends PluginSettingTab {
         text
           .setPlaceholder(DEFAULT_SETTINGS.templateFolder)
           .setValue(this.plugin.settings.templateFolder)
-          .onChange(async (value) => {
-            await this.plugin.updateSettings({ ...this.plugin.settings, templateFolder: value.trim() });
+          .onChange((value) => {
+            folders.templateFolder = value.trim();
           }),
       );
+
+    new Setting(containerEl)
+      .setName("保存目录")
+      .setDesc("请输入库内相对路径。切换数据目录后会加载该目录的数据，原数据留在原目录。")
+      .addButton(button => button.setButtonText("保存目录").setCta().onClick(async () => {
+        const paths = [folders.dataFolder, folders.paperFolder, folders.templateFolder];
+        if (paths.some(path => /^[\\/]|[:*?"<>|\x00-\x1f]/.test(path) || path.split(/[\\/]/).some(part => part.trim() === ".."))) {
+          new Notice("请填写库内相对路径，避免使用上级目录和非法字符");
+          return;
+        }
+        button.setDisabled(true);
+        try {
+          await this.plugin.updateSettings({
+            ...this.plugin.settings,
+            dataFolder: cleanFolder(folders.dataFolder) || DEFAULT_SETTINGS.dataFolder,
+            paperFolder: cleanFolder(folders.paperFolder) || DEFAULT_SETTINGS.paperFolder,
+            templateFolder: cleanFolder(folders.templateFolder),
+          });
+          this.display();
+          new Notice("目录已保存");
+        } catch (error) {
+          new Notice(String(error));
+        } finally {
+          button.setDisabled(false);
+        }
+      }));
 
     new Setting(containerEl)
       .setName("启动时打开错题本")
@@ -72,9 +100,5 @@ export class MistakeNotebookSettingTab extends PluginSettingTab {
           await this.plugin.updateSettings({ ...this.plugin.settings, openOnStartup: value });
         }),
       );
-
-    new Setting(containerEl)
-      .setName("复习策略")
-      .setDesc("「答错 x 天出现 x 次 / 答对 x 天巩固 x 次」在学习分析页调整，只影响之后的判分。");
   }
 }

@@ -2,6 +2,8 @@
  * 复习会话顶部封面：4 张内置 SVG 背景画 + 用户本地上传照片。
  * 选择结果（含压缩后的自定义照片 Data URL）写入 localStorage，下次进入直接恢复。
  */
+import type { Preferences } from "./preferences";
+
 export const COVER_STORAGE_KEY = "mistake-notebook:review-cover";
 
 export interface CoverPreset {
@@ -169,27 +171,14 @@ export function defaultCoverState(): ReviewCoverState {
   return { selected: COVER_PRESETS[0].id, custom: null };
 }
 
-export function loadCoverState(): ReviewCoverState {
-  try {
-    const raw = window.localStorage.getItem(COVER_STORAGE_KEY);
-    if (!raw) return defaultCoverState();
-    const parsed = JSON.parse(raw) as Partial<ReviewCoverState>;
-    const custom = typeof parsed.custom === "string" && parsed.custom.startsWith("data:image/") ? parsed.custom : null;
-    const selected = typeof parsed.selected === "string" ? parsed.selected : "";
-    if (selected === "custom" && custom) return { selected: "custom", custom };
-    if (PRESET_IDS.has(selected)) return { selected, custom };
-  } catch {
-    // localStorage 不可用或被禁用时退回默认封面。
-  }
+export function loadCoverState(preferences: Preferences): ReviewCoverState {
+  const parsed = preferences.read(COVER_STORAGE_KEY) as Partial<ReviewCoverState>;
+  if (!parsed) return defaultCoverState();
+  const custom = typeof parsed.custom === "string" && parsed.custom.startsWith("data:image/") ? parsed.custom : null;
+  const selected = typeof parsed.selected === "string" ? parsed.selected : "";
+  if (selected === "custom" && custom) return { selected: "custom", custom };
+  if (PRESET_IDS.has(selected)) return { selected, custom };
   return defaultCoverState();
-}
-
-export function saveCoverState(state: ReviewCoverState): void {
-  try {
-    window.localStorage.setItem(COVER_STORAGE_KEY, JSON.stringify(state));
-  } catch {
-    // 上传照片过大或其他写入失败时静默回退，不打断复习流程。
-  }
 }
 
 export function coverUrl(state: ReviewCoverState, presetId = state.selected): string {

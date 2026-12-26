@@ -55,8 +55,6 @@
   --mn-warning-soft: color-mix(in srgb, var(--sh-warning) 14%, transparent);
   --mn-danger-soft: color-mix(in srgb, var(--sh-destructive) 9%, transparent);
   --mn-success-soft: color-mix(in srgb, var(--sh-success) 9%, transparent);
-  --mn-success-dot: color-mix(in srgb, var(--sh-success) 62%, transparent);
-  --mn-danger-dot: color-mix(in srgb, var(--sh-destructive) 55%, transparent);
   --mn-success: var(--sh-success);
   --mn-warning: var(--sh-warning);
   --mn-danger: var(--sh-destructive);
@@ -69,6 +67,10 @@
   --mn-border-strong: var(--sh-border-strong);
   --mn-text: var(--sh-foreground);
   --mn-muted: var(--sh-muted-foreground);
+  --mn-chart-grid: color-mix(in srgb, var(--mn-border) 55%, transparent);
+  --mn-chart-mean: color-mix(in srgb, var(--mn-muted) 60%, transparent);
+  --mn-chart-top: color-mix(in srgb, var(--mn-accent) 35%, transparent);
+  --mn-chart-bottom: color-mix(in srgb, var(--mn-accent) 1%, transparent);
 
   --mn-font: var(--font-interface, -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif);
   --mn-font-mono: var(--font-monospace, ui-monospace, "Cascadia Mono", Consolas, SFMono-Regular, Menlo, monospace);

@@ -1,4 +1,6 @@
 import { App, TFile, normalizePath } from "obsidian";
+import { VaultTransaction, writeAtomic, type PendingSave } from "./transaction";
+import { draftId, isPaperDraft, movedPath, reconnectPapers } from "./paper-source";
 import { DEFAULT_REVIEW_CONFIG } from "../settings";
 import type {
   Attempt,
@@ -31,7 +33,7 @@ import {
   stripBom,
   todayString,
 } from "../utils";
-import { gradeAnswer } from "../domain/grading";
+import { planImport } from "../domain/import-plan";
 import {
   applyCorrect,
   applyManualMastered,
@@ -60,19 +62,15 @@ export class MistakeNotebookStore {
   private getSettings: () => MistakeNotebookSettings;
   private state: NotebookState = emptyState();
   private operationQueue: Promise<unknown> = Promise.resolve();
-  private prunedPapersLastLoad: string[] = [];
+  private loadedFolder = "";
 
-  constructor(app: App, getSettings: () => MistakeNotebookSettings) {
+  constructor(app: App, getSettings: () => MistakeNotebookSettings, private notify: (message: string) => void = console.warn) {
     this.app = app;
     this.getSettings = getSettings;
   }
 
   get snapshot(): NotebookState {
     return this.state;
-  }
-
-  get prunedPaperIdsLastLoad(): string[] {
-    return this.prunedPapersLastLoad;
   }
 
   get dataFolder(): string {
@@ -108,6 +106,10 @@ export class MistakeNotebookStore {
    * 草稿只是 Markdown 资产，不会写入错题本状态，用户填写题目后再通过导入流程登记。
    */
   async createPaperDraft(title: string): Promise<TFile> {
+    return this.serialize(() => this.createDraft(title));
+  }
+
+  private async createDraft(title: string): Promise<TFile> {
     const paperTitle = safeFileName(title.trim() || `新建卷-${todayString()}`);
     const paths = this.paperPaths(paperTitle);
     if (await this.app.vault.adapter.exists(paths.path)) {
@@ -117,9 +119,8 @@ export class MistakeNotebookStore {
       throw new Error(`随卷错题本文件已存在：${paths.nb_path}`);
     }
     const template = await this.readTemplate(PAPER_TEMPLATE_FILE, DEFAULT_PAPER_TEMPLATE);
-    const draftId = `paper-${stemKey(`draft:${paths.path}`).slice(3)}`;
     const content = fillTemplate(template, {
-      paper_id: draftId,
+      paper_id: draftId(paths.path),
       title: paperTitle,
       paper_title: paperTitle,
       date: todayString(),
@@ -157,13 +158,24 @@ export class MistakeNotebookStore {
     return normalizePath(joinPath(this.dataFolder, fileName));
   }
 
-  private serialize<T>(operation: () => Promise<T>): Promise<T> {
-    const run = this.operationQueue.then(operation, operation);
+  private serialize<T>(operation: () => Promise<T>, requireLoaded = true): Promise<T> {
+    const folder = this.dataFolder;
+    const run = this.operationQueue.then(async () => {
+      if (folder !== this.dataFolder) throw new Error("数据目录已切换，请刷新后重试");
+      if (requireLoaded && (this.loadedFolder !== this.dataFolder || await this.app.vault.adapter.exists(this.path("pending-save.json")))) {
+        await this.readState();
+      }
+      return operation();
+    });
     this.operationQueue = run.then(
       () => undefined,
       () => undefined,
     );
     return run;
+  }
+
+  async changeSettings(save: () => Promise<void>): Promise<void> {
+    return this.serialize(save, false);
   }
 
   private async ensureFolder(folder: string): Promise<void> {
@@ -172,24 +184,6 @@ export class MistakeNotebookStore {
     for (const part of cleanFolder(folder).split("/").filter(Boolean)) {
       current = current ? `${current}/${part}` : part;
       if (!(await adapter.exists(current))) await adapter.mkdir(current);
-    }
-  }
-
-  private async writeAtomic(path: string, content: string): Promise<void> {
-    const adapter = this.app.vault.adapter;
-    const temporary = `${path}.tmp`;
-    await adapter.write(temporary, content);
-    try {
-      await adapter.rename(temporary, path);
-      return;
-    } catch {
-      // Windows（OneDrive / Defender / 文件索引占用）下覆盖 rename 可能报 EPERM/EBUSY，回退直接写盘并安全清理临时文件。
-      await adapter.write(path, content);
-      try {
-        if (await adapter.exists(temporary)) await adapter.remove(temporary);
-      } catch {
-        // 主文件已落盘，临时文件删除受阻不应打断当前事务。
-      }
     }
   }
 
@@ -210,14 +204,14 @@ export class MistakeNotebookStore {
     const adapter = this.app.vault.adapter;
     for (const name of ARRAY_FILES) {
       const path = this.path(`${name}.json`);
-      if (!(await adapter.exists(path))) await this.writeAtomic(path, "[]\n");
+      if (!(await adapter.exists(path))) await writeAtomic(adapter, path, "[]\n");
     }
     const configPath = this.path("config.json");
     if (!(await adapter.exists(configPath))) {
-      await this.writeAtomic(configPath, `${JSON.stringify(DEFAULT_REVIEW_CONFIG, null, 2)}\n`);
+      await writeAtomic(adapter, configPath, `${JSON.stringify(DEFAULT_REVIEW_CONFIG, null, 2)}\n`);
     }
     const dailyPath = this.path("daily_log.json");
-    if (!(await adapter.exists(dailyPath))) await this.writeAtomic(dailyPath, "{}\n");
+    if (!(await adapter.exists(dailyPath))) await writeAtomic(adapter, dailyPath, "{}\n");
     for (const name of ["attempts.jsonl", "rounds.jsonl"]) {
       const path = this.path(name);
       if (!(await adapter.exists(path))) await adapter.write(path, "");
@@ -229,7 +223,7 @@ export class MistakeNotebookStore {
     if (!(await adapter.exists(path))) return [];
     const raw = stripBom(await adapter.read(path));
     const rows: T[] = [];
-    const lines = raw.split(/\r?\n/);
+    const lines = raw.split(/\r\n?|\n/);
     for (let index = 0; index < lines.length; index += 1) {
       const line = lines[index].trim();
       if (!line) continue;
@@ -243,6 +237,13 @@ export class MistakeNotebookStore {
   }
 
   async load(): Promise<NotebookState> {
+    return this.serialize(() => this.readState(), false);
+  }
+
+  private async readState(): Promise<NotebookState> {
+    this.loadedFolder = "";
+    const transaction = new VaultTransaction(this.app.vault.adapter, this.dataFolder);
+    const pending = await transaction.recover();
     await this.ensureStorage();
     const [questions, paperLinks, cards, papers, config, dailyLog, attempts, rounds] = await Promise.all([
       this.readJson<Question[]>(this.path("questions.json"), []),
@@ -269,7 +270,7 @@ export class MistakeNotebookStore {
       nextNo += 1;
       return { ...question, question_no: nextNo };
     });
-    this.state = {
+    const state: NotebookState = {
       papers,
       questions: normalizedQuestions,
       paper_links: paperLinks,
@@ -285,47 +286,107 @@ export class MistakeNotebookStore {
       },
       rounds,
     };
-    const sourceStatus = new Map<string, boolean>();
-    await Promise.all(
-      papers.map(async (paper) => {
-        sourceStatus.set(paper.path, await this.app.vault.adapter.exists(paper.path));
-      }),
-    );
-    const reconciled = reconcileMissingPapers(
-      this.state,
-      (_paperId, path) => sourceStatus.get(path) !== false,
-    );
-    this.prunedPapersLastLoad = reconciled.removedPaperIds;
-    if (reconciled.removedPaperIds.length || questionsMigrated) await this.persist();
+    if (questionsMigrated) {
+      await writeAtomic(this.app.vault.adapter, this.path("questions.json"), JSON.stringify(state.questions, null, 2) + "\n");
+    }
+    this.state = state;
+    if (pending) await this.finishSave(transaction, pending);
+    const reconnected = await reconnectPapers(this.app, papers);
+    if (reconnected !== papers) await this.savePaperPaths(reconnected);
+    this.loadedFolder = this.dataFolder;
     return this.state;
   }
 
-  private async persist(): Promise<void> {
-    const writes: Array<[string, unknown]> = [
-      ["questions.json", this.state.questions],
-      ["paper_links.json", this.state.paper_links],
-      ["cards.json", this.state.cards],
-      ["papers.json", this.state.papers],
-      ["config.json", this.state.config],
-      ["daily_log.json", this.state.daily_log],
-    ];
-    for (const [name, value] of writes) {
-      await this.writeAtomic(this.path(name), `${JSON.stringify(value, null, 2)}\n`);
+  /** 流水已追加后，后续写入失败只重放保存步骤，不能让调用者再次判分。 */
+  private async persist(
+    next: NotebookState, qids: string[] = [], source?: PendingSave["source"], syncIds: string[] = [],
+  ): Promise<void> {
+    const transaction = new VaultTransaction(this.app.vault.adapter, this.dataFolder);
+    const affected = new Set(qids);
+    const notebooks = new Set(syncIds);
+    if (affected.size) {
+      for (const link of next.paper_links) {
+        if (affected.has(link.qid)) notebooks.add(link.paper_id);
+      }
+    }
+    const pending = await transaction.prepare(this.state, next, [...notebooks], source);
+    this.state = next;
+    try {
+      await transaction.writeTables(pending);
+      await this.finishSave(transaction, pending);
+    } catch (error) {
+      this.notify("操作已记录，刷新时将继续同步，请勿重复提交。" + String(error));
     }
   }
 
-  private async appendLines(path: string, rows: unknown[]): Promise<void> {
-    if (!rows.length) return;
-    const body = `${rows.map((row) => JSON.stringify(row)).join("\n")}\n`;
-    await this.app.vault.adapter.append(path, body);
+  private async finishSave(transaction: VaultTransaction, pending: PendingSave): Promise<void> {
+    if (pending.source) {
+      const { paperId, original } = pending.source;
+      const paper = this.state.papers.find(item => item.id === paperId);
+      if (!paper) throw new Error("待恢复的原卷不存在");
+      const template = await this.readTemplate(PAPER_TEMPLATE_FILE, DEFAULT_PAPER_TEMPLATE);
+      const content = generatePaperMarkdown(this.state, paper, template);
+      const file = this.app.vault.getAbstractFileByPath(paper.path);
+      if (original === null && !file) {
+        await this.writeMarkdownWithTemplater(paper.path, content);
+      } else if (file instanceof TFile) {
+        const current = await this.app.vault.read(file);
+        if (original !== null && current === original && isPaperDraft(paper.path, current)) {
+          await this.replaceUnchanged(file, original, content);
+          await this.renderTemplate(file, content);
+        } else if (!current.includes(paper.import_key || paper.id)) {
+          this.notify("原卷已变动，保留磁盘内容。请核对 " + paper.path);
+        }
+      } else {
+        this.notify("原卷已移动，保留登记。请核对 " + paper.path);
+      }
+    }
+    for (const id of pending.notebooks) await this.syncNotebook(id);
+    await transaction.clear();
   }
 
-  private async writeMarkdown(path: string, content: string): Promise<TFile> {
+  async renamePaperPath(from: string, to: string): Promise<boolean> {
+    if (!this.loadedFolder && !(await this.app.vault.adapter.exists(this.path("papers.json")))) return false;
+    return this.serialize(async () => {
+      const papers = this.state.papers.map(paper => ({
+        ...paper,
+        path: movedPath(paper.path, from, to),
+        nb_path: movedPath(paper.nb_path, from, to),
+      }));
+      return this.savePaperPaths(papers);
+    });
+  }
+
+  private async savePaperPaths(papers: Paper[]): Promise<boolean> {
+    const changed = papers.filter((paper, i) =>
+      paper.path !== this.state.papers[i].path || paper.nb_path !== this.state.papers[i].nb_path,
+    );
+    if (!changed.length) return false;
+    const paths = papers.flatMap(paper => [paper.path, paper.nb_path]);
+    if (new Set(paths).size !== paths.length) throw new Error("目标路径已登记，请核对卷子路径");
+    const ids = changed
+      .filter(paper => this.app.vault.getAbstractFileByPath(paper.nb_path) instanceof TFile)
+      .map(paper => paper.id);
+    await this.persist({ ...this.state, papers }, [], undefined, ids);
+    return true;
+  }
+
+  async removeDeletedPaper(path: string, paperId: string): Promise<void> {
+    return this.serialize(async () => {
+      if (!this.state.papers.some(paper => paper.id === paperId && paper.path === path)) return;
+      if (await this.app.vault.adapter.exists(path)) return;
+      const next = { ...this.state };
+      const result = reconcileMissingPapers(next, id => id !== paperId);
+      if (result.removedPaperIds.length) await this.persist(next);
+    });
+  }
+
+  private async writeMarkdown(path: string, content: string, replace = false): Promise<TFile> {
     const normalized = normalizePath(path);
     const parent = normalized.split("/").slice(0, -1).join("/");
     if (parent) await this.ensureFolder(parent);
     const existing = this.app.vault.getAbstractFileByPath(normalized);
-    if (existing instanceof TFile) {
+    if (replace && existing instanceof TFile) {
       await this.app.vault.modify(existing, content);
       return existing;
     }
@@ -353,46 +414,38 @@ export class MistakeNotebookStore {
    * 写入生成好的 Markdown；若模板里带 `<% ... %>` 且 Templater 已启用，
    * 交给 Templater 按目标文件解析后再落盘（未启用时标签保持原样）。
    */
-  private async writeMarkdownWithTemplater(path: string, content: string): Promise<TFile> {
-    const file = await this.writeMarkdown(path, content);
-    if (!hasTemplaterTag(content) || !canRenderWithTemplater(this.app)) return file;
-    const rendered = await renderWithTemplater(this.app, content, file);
-    if (rendered !== null && rendered !== content) await this.app.vault.modify(file, rendered);
+  private async writeMarkdownWithTemplater(path: string, content: string, replace = false): Promise<TFile> {
+    const file = await this.writeMarkdown(path, content, replace);
+    await this.renderTemplate(file, content);
     return file;
   }
 
-  async syncPaper(paperId: string): Promise<void> {
-    const paper = this.state.papers.find((item) => item.id === paperId);
+  private async replaceUnchanged(file: TFile, expected: string, text: string): Promise<void> {
+    await this.app.vault.process(file, current => {
+      if (current !== expected) throw new Error("文件已修改，请核对 " + file.path);
+      return text;
+    });
+  }
+
+  private async renderTemplate(file: TFile, content: string): Promise<void> {
+    if (!hasTemplaterTag(content) || !canRenderWithTemplater(this.app)) return;
+    const rendered = await renderWithTemplater(this.app, content, file);
+    if (rendered !== null && rendered !== content) await this.replaceUnchanged(file, content, rendered);
+  }
+
+  private async syncNotebook(paperId: string): Promise<void> {
+    const paper = this.state.papers.find(item => item.id === paperId);
     if (!paper) return;
-    const template = await this.readTemplate(PAPER_TEMPLATE_FILE, DEFAULT_PAPER_TEMPLATE);
-    await this.writeMarkdownWithTemplater(paper.path, generatePaperMarkdown(this.state, paper, template));
-  }
-
-  async syncNotebook(paperId: string): Promise<void> {
-    const paper = this.state.papers.find((item) => item.id === paperId);
-    if (!paper) return;
+    if (this.state.papers.some(item => item.path === paper.nb_path)) throw new Error("随卷笔记路径与原卷冲突");
     const template = await this.readTemplate(NOTEBOOK_TEMPLATE_FILE, DEFAULT_NOTEBOOK_TEMPLATE);
-    await this.writeMarkdownWithTemplater(paper.nb_path, generateNotebookMarkdown(this.state, paper, template));
+    await this.writeMarkdownWithTemplater(paper.nb_path, generateNotebookMarkdown(this.state, paper, template), true);
   }
 
-  async previewPaperMarkdown(paperId: string): Promise<{ path: string; body: string }> {
-    const paper = this.state.papers.find((item) => item.id === paperId);
+  async previewMarkdown(paperId: string, kind: "paper" | "notebook"): Promise<{ path: string; body: string }> {
+    const paper = this.state.papers.find(item => item.id === paperId);
     if (!paper) throw new Error("卷子不存在");
-    const template = await this.readTemplate(PAPER_TEMPLATE_FILE, DEFAULT_PAPER_TEMPLATE);
-    return { path: paper.path, body: generatePaperMarkdown(this.state, paper, template) };
-  }
-
-  async previewNotebookMarkdown(paperId: string): Promise<{ path: string; body: string }> {
-    const paper = this.state.papers.find((item) => item.id === paperId);
-    if (!paper) throw new Error("卷子不存在");
-    const template = await this.readTemplate(NOTEBOOK_TEMPLATE_FILE, DEFAULT_NOTEBOOK_TEMPLATE);
-    return { path: paper.nb_path, body: generateNotebookMarkdown(this.state, paper, template) };
-  }
-
-  private async syncNotebooksForQuestions(qids: string[]): Promise<void> {
-    const qidSet = new Set(qids);
-    const paperIds = [...new Set(this.state.paper_links.filter((link) => qidSet.has(link.qid)).map((link) => link.paper_id))];
-    for (const paperId of paperIds) await this.syncNotebook(paperId);
+    const path = kind === "paper" ? paper.path : paper.nb_path;
+    return { path, body: await this.app.vault.adapter.read(path) };
   }
 
   private async allocatePaperPaths(title: string): Promise<{ path: string; nb_path: string }> {
@@ -403,60 +456,35 @@ export class MistakeNotebookStore {
     return paths;
   }
 
-  private nextQuestionNo(): number {
-    return this.state.questions.reduce((max, question) => Math.max(max, question.question_no || 0), 0) + 1;
+  private nextQuestionNo(state: NotebookState): number {
+    return state.questions.reduce((max, question) => Math.max(max, question.question_no || 0), 0) + 1;
   }
 
-  private nextQuestionId(key: string): string {
+  private nextQuestionId(state: NotebookState, key: string): string {
     const base = `q-${key.replace(/^fp_/, "").slice(0, 10)}`;
-    if (!this.state.questions.some((question) => question.qid === base)) return base;
+    if (!state.questions.some((question) => question.qid === base)) return base;
     let index = 2;
-    while (this.state.questions.some((question) => question.qid === `${base}-${index}`)) index += 1;
+    while (state.questions.some((question) => question.qid === `${base}-${index}`)) index += 1;
     return `${base}-${index}`;
   }
 
-  private bumpDaily(date: string, isCorrect: boolean): void {
-    const current: DailyRecord = this.state.daily_log[date] || emptyDailyRecord();
+  private bumpDaily(state: NotebookState, date: string, isCorrect: boolean): void {
+    const current: DailyRecord = { ...(state.daily_log[date] || emptyDailyRecord()) };
     current.attempts += 1;
     if (isCorrect) current.correct += 1;
     else current.wrong += 1;
-    this.state.daily_log[date] = current;
+    state.daily_log[date] = current;
   }
 
-  private async sourceMetadata(path: string): Promise<{ paperId: string; generated: boolean } | null> {
-    const file = this.app.vault.getAbstractFileByPath(path);
-    if (!(file instanceof TFile)) return null;
-    try {
-      const content = stripBom(await this.app.vault.read(file));
-      const paperId = content.match(/^paper_id:\s*([^\s]+)\s*$/m)?.[1]?.replace(/^['"]|['"]$/g, "") || "";
-      const generated = /^mistake_notebook_source:\s*["']?true["']?\s*$/m.test(content);
-      const unresolved = /\{\{[^}]+\}\}/.test(paperId);
-      return paperId && generated && !unresolved ? { paperId, generated } : null;
-    } catch {
-      return null;
-    }
-  }
-
-  async importPaper(title: string, items: ParsedQuestion[], sourcePath = ""): Promise<ImportResult> {
+  async importPaper(title: string, items: ParsedQuestion[], sourcePath = "", expectedSource?: string): Promise<ImportResult> {
     return this.serialize(async () => {
       if (!items.length) throw new Error("没有可导入的题目");
       if (items.some((item) => !item.answer.trim())) throw new Error("存在缺少标答的题目，请补齐后再导入");
       const date = todayString();
       const timestamp = nowIso();
       const paperTitle = safeFileName(title.trim() || `新建卷-${date}`);
-      const uniqueItems: ParsedQuestion[] = [];
-      const batchKeys = new Set<string>();
-      let skipped = 0;
-      for (const item of items) {
-        const key = stemKey(item.stem);
-        if (batchKeys.has(key)) {
-          skipped += 1;
-          continue;
-        }
-        batchKeys.add(key);
-        uniqueItems.push(item);
-      }
-      const importKey = stemKey(`${paperTitle}\n${uniqueItems.map((item) => stemKey(item.stem)).join("\n")}`);
+      const { accepted, skipped, wrong, added, reused } = planImport(this.state.questions, items);
+      const importKey = stemKey(`${paperTitle}\n${accepted.map(row => row.key).join("\n")}`);
       const existingPaper = this.state.papers.find((entry) => entry.import_key === importKey);
       if (existingPaper) throw new Error(`该批次已导入过：${existingPaper.title}。如需重导，请先修改卷子标题或内容`);
       const rawSourcePath = sourcePath.trim();
@@ -470,18 +498,23 @@ export class MistakeNotebookStore {
       if (normalizedSourcePath && this.state.papers.some((entry) => entry.path === normalizedSourcePath)) {
         throw new Error(`该 Markdown 已经登记为一份卷子：${normalizedSourcePath}`);
       }
-      const source = normalizedSourcePath ? await this.sourceMetadata(normalizedSourcePath) : null;
+      const raw = normalizedSourcePath ? await this.app.vault.adapter.read(normalizedSourcePath) : null;
+      if (expectedSource !== undefined && raw !== expectedSource) throw new Error("原卷已修改，请重新读取并检查后导入");
+      const generated = raw !== null && isPaperDraft(normalizedSourcePath, raw);
       const paperTemplate = await this.readTemplate(PAPER_TEMPLATE_FILE, DEFAULT_PAPER_TEMPLATE);
       const paths = normalizedSourcePath ? this.paperPaths(paperTitle, normalizedSourcePath) : await this.allocatePaperPaths(paperTitle);
+      if (this.state.papers.some(item => [item.path, item.nb_path].some(path => path === paths.path || path === paths.nb_path))) {
+        throw new Error("目标文件已登记，请核对卷子路径");
+      }
       if (await this.app.vault.adapter.exists(paths.nb_path)) {
         throw new Error(`目标错题本已存在：${paths.nb_path}。请先确认是否重复导入`);
       }
-      const paperId = source?.paperId || makeId("paper");
+      const paperId = generated ? draftId(normalizedSourcePath) : makeId("paper");
       if (this.state.papers.some((entry) => entry.id === paperId)) {
         throw new Error(`原卷标识已存在：${paperId}。请新建一份原卷再导入`);
       }
       const markdownContract: Paper["markdown_contract"] = normalizedSourcePath
-        ? source?.generated
+        ? generated
           ? "structured"
           : "heading"
         : usesStructuredTemplate(paperTemplate)
@@ -495,20 +528,21 @@ export class MistakeNotebookStore {
         markdown_contract: markdownContract,
         import_key: importKey,
       };
-      this.state.papers.push(paper);
+      const next = {
+        ...this.state,
+        papers: [...this.state.papers, paper],
+        questions: [...this.state.questions],
+        paper_links: [...this.state.paper_links],
+        cards: structuredClone(this.state.cards),
+        daily_log: { ...this.state.daily_log },
+      };
       const newAttempts: Attempt[] = [];
-      let added = 0;
-      let reused = 0;
-      let wrong = 0;
-
-      for (const item of uniqueItems) {
-        const key = stemKey(item.stem);
-        let question = this.state.questions.find((entry) => entry.stem_key === key);
-        if (question) reused += 1;
-        else {
+      for (const { item, key, existing, result } of accepted) {
+        let question = existing;
+        if (!question) {
           question = {
-            qid: this.nextQuestionId(key),
-            question_no: this.nextQuestionNo(),
+            qid: this.nextQuestionId(next, key),
+            question_no: this.nextQuestionNo(next),
             title: questionTitle(item.stem),
             type: item.type,
             stem: item.stem,
@@ -518,40 +552,36 @@ export class MistakeNotebookStore {
             explain: item.explain,
             tags: [...item.tags],
           };
-          this.state.questions.push(question);
-          added += 1;
+          next.questions.push(question);
         }
 
         const localBlockId = `q${String(item.order).padStart(2, "0")}-${question.qid.replace(/^q-/, "").slice(0, 8)}`;
-        if (!this.state.paper_links.some((entry) => entry.paper_id === paper.id && entry.qid === question.qid)) {
-          this.state.paper_links.push({
+        if (!next.paper_links.some((entry) => entry.paper_id === paper.id && entry.qid === question.qid)) {
+          next.paper_links.push({
             paper_id: paper.id,
             qid: question.qid,
             order: item.order,
             local_block_id: localBlockId,
           });
         }
-        if (!item.student_answer) continue;
-
-        const result = gradeAnswer(question, item.student_answer);
+        if (!result) continue;
         let dueAfter: string | null = null;
         let actionTaken = "首作答对；不收录错题本";
         if (!result.ok) {
-          wrong += 1;
-          let card = this.state.cards.find((entry) => entry.qid === question.qid);
+          let card = next.cards.find((entry) => entry.qid === question.qid);
           if (card) {
-            const transition = applyWrong(card, item.student_answer, this.state.config, date, timestamp);
+            const transition = applyWrong(card, item.student_answer, next.config, date, timestamp);
             dueAfter = transition.dueAfter;
             actionTaken = transition.actionTaken;
           } else {
-            const created = createWrongCard(question.qid, item.student_answer, this.state.config, date, timestamp);
+            const created = createWrongCard(question.qid, item.student_answer, next.config, date, timestamp);
             card = created.card;
-            this.state.cards.push(card);
+            next.cards.push(card);
             dueAfter = created.transition.dueAfter;
             actionTaken = created.transition.actionTaken;
           }
         } else {
-          const existing = this.state.cards.find((entry) => entry.qid === question.qid);
+          const existing = next.cards.find((entry) => entry.qid === question.qid);
           dueAfter = existing?.schedule.due_date ?? null;
           if (existing) actionTaken = "首作答对；保留该题既有复习状态";
         }
@@ -569,15 +599,15 @@ export class MistakeNotebookStore {
           action_taken: actionTaken,
           due_after: dueAfter,
         });
-        this.bumpDaily(date, result.ok);
+        this.bumpDaily(next, date, result.ok);
       }
 
-      this.state.attempts.push(...newAttempts);
-      await this.persist();
-      await this.appendLines(this.path("attempts.jsonl"), newAttempts);
-      if (!normalizedSourcePath || source?.generated) await this.syncPaper(paper.id);
-      // 跨卷复用的题可能已在旧卷中存在错题卡；新卷导入后旧卷的随卷错题本也要同步。
-      await this.syncNotebooksForQuestions(this.state.paper_links.filter((link) => link.paper_id === paper.id).map((link) => link.qid));
+      next.attempts = next.attempts.concat(newAttempts);
+      const qids = next.paper_links.filter(link => link.paper_id === paper.id).map(link => link.qid);
+      if (normalizedSourcePath && await this.app.vault.adapter.read(normalizedSourcePath) !== raw) {
+        throw new Error("原卷已修改，请重新读取并检查后导入");
+      }
+      await this.persist(next, qids, !normalizedSourcePath || generated ? { paperId, original: raw } : undefined);
       return { paper, added, reused, wrong, attempts: newAttempts.length, skipped };
     });
   }
@@ -590,7 +620,8 @@ export class MistakeNotebookStore {
     judgeMode: JudgeMode,
   ): Promise<Attempt> {
     return this.serialize(async () => {
-      const card = this.state.cards.find((entry) => entry.qid === qid);
+      const cards = this.state.cards.map(entry => entry.qid === qid ? structuredClone(entry) : entry);
+      const card = cards.find(entry => entry.qid === qid);
       const paper = this.state.papers.find((entry) => entry.id === paperId);
       const link = this.state.paper_links.find((entry) => entry.paper_id === paperId && entry.qid === qid);
       const question = this.state.questions.find((entry) => entry.qid === qid);
@@ -613,48 +644,45 @@ export class MistakeNotebookStore {
         action_taken: transition.actionTaken,
         due_after: transition.dueAfter,
       };
-      this.state.attempts.push(attempt);
-      this.bumpDaily(date, isCorrect);
-      await this.persist();
-      await this.appendLines(this.path("attempts.jsonl"), [attempt]);
-      // 同一 qid 可被多份卷子挂载：判分后同步所有引用它的随卷错题本。
-      await this.syncNotebooksForQuestions([qid]);
+      const next = { ...this.state, cards, attempts: [...this.state.attempts, attempt], daily_log: { ...this.state.daily_log } };
+      this.bumpDaily(next, date, isCorrect);
+      await this.persist(next, [qid]);
       return attempt;
     });
   }
 
   async scanDue(): Promise<number> {
     return this.serialize(async () => {
-      const changed = scanDueCards(this.state.cards, todayString());
+      const cards = structuredClone(this.state.cards);
+      const changed = scanDueCards(cards, todayString());
       if (!changed.length) return 0;
-      await this.persist();
-      await this.syncNotebooksForQuestions(changed.map((card) => card.qid));
+      await this.persist({ ...this.state, cards }, changed.map(card => card.qid));
       return changed.length;
     });
   }
 
   async updateConfig(next: ReviewConfig): Promise<void> {
     return this.serialize(async () => {
-      this.state.config = {
+      const config = {
         wrong_delay_days: clampInt(next.wrong_delay_days, 0, 365, 2),
         wrong_repeat_count: clampInt(next.wrong_repeat_count, 1, 99, 2),
         right_delay_days: clampInt(next.right_delay_days, 0, 365, 5),
         right_repeat_count: clampInt(next.right_repeat_count, 0, 99, 1),
         leech_threshold: clampInt(next.leech_threshold, 1, 99, 3),
       };
-      await this.persist();
+      await this.persist({ ...this.state, config });
     });
   }
 
   /** 手动标记已掌握：只改 cards.json 现有字段并同步随卷错题本，不写 attempts / daily_log / rounds。 */
   async markMastered(qid: string): Promise<void> {
     return this.serialize(async () => {
-      const card = this.state.cards.find((entry) => entry.qid === qid);
+      const cards = this.state.cards.map(entry => entry.qid === qid ? structuredClone(entry) : entry);
+      const card = cards.find(entry => entry.qid === qid);
       if (!card) throw new Error("题目卡片不存在，请刷新后重试");
       if (card.status === "mastered") return;
       applyManualMastered(card, nowIso());
-      await this.persist();
-      await this.syncNotebooksForQuestions([qid]);
+      await this.persist({ ...this.state, cards }, [qid]);
     });
   }
 
@@ -671,8 +699,7 @@ export class MistakeNotebookStore {
         timestamp = new Date(new Date(latestAttempt).getTime() + 1).toISOString();
       }
       const round: RoundLog = { round_id: makeId("round"), timestamp, ...stats };
-      this.state.rounds.push(round);
-      await this.appendLines(this.path("rounds.jsonl"), [round]);
+      await this.persist({ ...this.state, rounds: [...this.state.rounds, round] });
       return round;
     });
   }

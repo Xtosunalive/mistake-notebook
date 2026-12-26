@@ -12,6 +12,19 @@
     display: none;
   }
 
+  .mn-root .mn-analysis-tag-row {
+    grid-template-columns: minmax(0, 1fr) max-content auto;
+    gap: 8px;
+  }
+
+  .mn-root .mn-analysis-tag-bar {
+    display: none;
+  }
+
+  .mn-analysis-tag-card .mn-card-head-actions .mn-search-box {
+    width: 140px;
+  }
+
   .mn-stat-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -22,6 +35,30 @@
 }
 
 @container mn (max-width: 440px) {
+  .mn-root .mn-analysis-tag-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 2px;
+  }
+
+  .mn-root .mn-analysis-tag-value {
+    grid-column: 1;
+    text-align: left;
+  }
+
+  .mn-root .mn-analysis-tag-row .mn-button {
+    grid-column: 2;
+    grid-row: 1 / 3;
+  }
+
+  .mn-analysis-tag-pager,
+  .mn-overview-card .mn-card-head {
+    flex-wrap: wrap;
+  }
+
+  .mn-root .mn-card-head-actions .mn-seg-btn {
+    padding: 0 6px;
+  }
+
   .mn-stat-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -138,22 +175,6 @@
   .mn-root .mn-import-confirm-title {
     align-items: stretch;
     flex-direction: column;
-  }
-
-  .mn-analysis-action-columns {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .mn-root .mn-analysis-tag-row {
-    grid-template-columns: minmax(0, 1fr) 44px auto;
-  }
-
-  .mn-root .mn-analysis-tag-row .mn-analysis-tag-bar {
-    display: none;
-  }
-
-  .mn-analysis-tag-card .mn-card-head-actions .mn-search-box {
-    width: 140px;
   }
 
   .mn-stem p {
