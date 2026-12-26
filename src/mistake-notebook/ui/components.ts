@@ -179,6 +179,45 @@ export function iconButton(options: IconButtonOptions): string {
   return `<button class="mn-link-button mn-icon-link ${size}${className}" type="button"${attrs} title="${title}" aria-label="${escapeHtml(options.label)}" data-icon="${escapeHtml(options.icon)}"></button>`;
 }
 
+export interface FilterPopoverOptions {
+  id: string;
+  label?: string;
+  placeholder: string;
+  searchLabel: string;
+  queryLabel: string;
+  queryPlaceholder: string;
+  queryAriaLabel: string;
+  queryValue?: string;
+  count?: number;
+}
+
+/** 共享筛选弹层：左侧输入搜候选，中间列表由调用方填充，底部收题干搜索框。 */
+export function filterPopover(options: FilterPopoverOptions): string {
+  const id = escapeHtml(options.id);
+  const count = options.count ? ` ${options.count}` : "";
+  const value = options.queryValue ? ` value="${escapeHtml(options.queryValue)}"` : "";
+  return `<div class="mn-pop-anchor" data-filter-anchor="${id}">
+    <button class="mn-filter-btn${options.count ? " has-count" : ""}" type="button" id="${id}-btn" data-filter-toggle aria-haspopup="true" aria-expanded="false">${escapeHtml(options.label || "筛选")}<span data-filter-count>${count}</span></button>
+    <div class="mn-filter-pop" id="${id}-pop" data-filter-pop hidden>
+      <label class="mn-pop-search"><span class="mn-search-box-icon" data-icon="search" aria-hidden="true"></span><input type="search" data-filter-search placeholder="${escapeHtml(options.placeholder)}" aria-label="${escapeHtml(options.searchLabel)}" autocomplete="off"></label>
+      <div class="mn-pop-list" data-filter-list></div>
+      <div class="mn-pop-foot">
+        <label class="mn-pop-label" for="${id}-query">${escapeHtml(options.queryLabel)}</label>
+        <input id="${id}-query" type="search" data-query placeholder="${escapeHtml(options.queryPlaceholder)}" aria-label="${escapeHtml(options.queryAriaLabel)}" autocomplete="off"${value}>
+      </div>
+    </div>
+  </div>`;
+}
+
+export interface AppliedFilterTag {
+  kind: string;
+  label: string;
+}
+
+export function appliedFilterTags(tags: AppliedFilterTag[], clearAttr: string): string {
+  return tags.map(tag => `<button class="mn-applied-tag" type="button" ${clearAttr}="${escapeHtml(tag.kind)}" aria-label="清除筛选：${escapeHtml(tag.label)}"><span class="mn-applied-tag-label">${escapeHtml(tag.label)}</span><span class="mn-applied-tag-x" data-icon="x" aria-hidden="true"></span></button>`).join("");
+}
+
 export interface LinkButtonOptions {
   label: string;
   icon?: string;
@@ -332,7 +371,7 @@ export function bindCollapsibleCards(root: ParentNode, collapsed?: Set<string>, 
     if (!head) {
       return;
     }
-    if (target.closest("button, a, input, textarea, select, label, [data-card-actions]")) {
+    if (target.closest("button, a, input, textarea, select, label")) {
       return;
     }
     toggleCard(head);

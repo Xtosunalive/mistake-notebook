@@ -65,10 +65,6 @@
   background: var(--mn-hover);
 }
 
-.mn-paper-dropdown .mn-dropdown-chevron {
-  margin-left: 2px;
-}
-
 .mn-page-meta {
   color: var(--mn-muted);
   font-size: var(--mn-font-xs);
@@ -754,15 +750,6 @@
   max-width: 340px;
   padding: 4px 8px;
 }
-.mn-bank-search-row {
-  margin-bottom: 8px;
-}
-
-.mn-bank-search-row .mn-search-box {
-  width: min(100%, 320px);
-  height: var(--mn-control-height-sm);
-}
-
 .mn-resume-body {
   display: flex;
   align-items: center;

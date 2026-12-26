@@ -370,8 +370,9 @@ test("学习分析只保留成效、诊断与行动，复盘错题库只放错�
   const home = view.slice(homeStart, view.indexOf("private setImportStep"));
   assert.doesNotMatch(home, /本轮概览|最近轮次|轮次完成记录/, "今日复习回潮了轮次/概览，应放到学习分析");
   assert.doesNotMatch(home, /mn-policy-fields/, "复习策略属于学习分析，不应留在今日复习");
-  assert.match(home, /mn-stat-grid/, "今日复习应合并原错题队列的 4 张状态筛选卡");
-  assert.match(home, /collapsibleCard\(\{\s*id: "home-bank",\s*title: "复习列表"/, "今日复习待复习列表应使用统一可折叠卡片标头");
+  assert.match(home, /mn-text-seg[\s\S]*data-bank-tab="\$\{tab\.key\}"/, "今日复习应用下划线页签切换四状态");
+  assert.match(home, /key: "review"[\s\S]*key: "scheduled"[\s\S]*key: "leech"[\s\S]*key: "mastered"/, "今日复习状态页签顺序应为待复习、巩固中、多次答错、已掌握");
+  assert.match(home, /collapsibleCard\(\{\s*id: "home-bank",\s*title: `\$\{activeTab\.label\}/, "今日复习待复习列表应使用统一可折叠卡片标头");
 
   // 脉冲与行动卡片的样式必须在样式目录里落地，不允许只写结构。
   assert.match(allCss, /\.mn-analysis-action-card/, "下一步复习卡片缺少样式");
@@ -392,10 +393,13 @@ test("学习分析只保留成效、诊断与行动，复盘错题库只放错�
   assert.match(analysisCards, /mountTagBar\(/, "薄弱知识点应挂载 Chart.js 条形图");
   assert.doesNotMatch(allCss, /\.mn-analysis-tag-bar\s+i\s*\{/, "知识点条形图不能退回 CSS 画条");
 
-  // 错题队列：筛选与开始复习放进统一卡片标头 actions，正文只包住行本身。
-  assert.match(home, /id: "home-bank"[\s\S]*?actions: `\$\{this\.dropdownHtml[\s\S]*?data-home-primary/, "待复习列表筛选和开始复习应放进统一卡片标头");
-  assert.match(home, /mn-bank-toolbar|mn-card-head-actions|actions:/, "待复习列表缺少标头工具栏");
-  assert.match(allCss, /\.mn-stat-grid \{[^}]*grid-template-columns: repeat\(4, minmax\(0, 1fr\)\)/, "4 张状态卡需要等宽四等分");
+  // 第二步：开始复习移标题行右上角，筛选收进筛选弹层（知识点树 + 搜索 + 已选标签 + 计数）。
+  assert.match(home, /mn-home-head[\s\S]*?data-home-primary/, "开始复习应位于今日复习标题行右上角");
+  assert.match(home, /filterPopover\(\{[\s\S]*?id: "mn-home-filter"/, "今日复习缺少筛选弹层入口");
+  assert.match(home, /data-home-applied/, "筛选弹层缺少已选小标签容器");
+  assert.match(home, /data-home-point/, "筛选弹层缺少知识点树选项");
+  assert.match(allCss, /\.mn-root button\.mn-text-seg-btn\.is-active::after \{[^}]*opacity: 1/, "下划线页签缺少选中态主题色下划线");
+  assert.doesNotMatch(home, /mn-stat-grid|mn-tag-dropdown|mn-bank-search-row/, "旧状态卡、标签下拉与常驻搜索框应清理干净");
 });
 
 test("巩固间隔按艾宾浩斯阶梯逐次拉长", () => {
@@ -406,8 +410,8 @@ test("巩固间隔按艾宾浩斯阶梯逐次拉长", () => {
   assert.equal((scheduler.match(/consolidationIntervalDays\(config, card\.schedule\.streak\)/g) || []).length, 2, "两处巩固排期都应走扩张间隔");
 });
 
-test("全卷已分类时仍可复核，导入成功后触发自动整理", () => {
-  assert.match(library, /AI 整理知识点/);
+test("全卷已分类时仍可复核，导入成功后触发自动分类", () => {
+  assert.match(library, /AI 给题目分类/);
   assert.match(library, /this\.missing\.length \? "missing" : "review"/);
   assert.match(library, /review \|\| this\.suggestions\.length \? "" : "checked"/);
   assert.match(view, /await this\.store\.importPaper[\s\S]*?this\.topicAnalysis\.start\(result\.paper\.id\)/);
@@ -492,9 +496,9 @@ test("数字与入口文案自解释：不许出现裸分数，同一动作只�
   assert.doesNotMatch(view + modals, /还需答对/, "无用文案「还需答对 N 次」不得回潮");
   assert.doesNotMatch(view, /remaining_appearances}\$\{[^}]*\}/, "队列行内不得再出现裸分数或剩余次数");
   assert.doesNotMatch(view, /筛出 \$\{rows\.length\} 题/, "待复习列表标头不再重复展示筛选计数");
-  // 状态卡本身就是筛选控件，点卡片切换筛选，不再在下拉选项里重复计数。
-  assert.match(view, /data-bank-card="review"/, "待复习状态卡应是可点筛选控件");
-  assert.match(view, /data-bank-card="leech"/, "反复错状态卡应是可点筛选控件");
+  // 状态页签本身就是筛选控件，点页签切换筛选，不再在下拉选项里重复计数。
+  assert.match(view, /data-bank-tab="\$\{tab\.key\}"/, "待复习页签应是可点筛选控件");
+  assert.match(view, /key: "leech", label: "多次答错"/, "多次答错页签应是可点筛选控件");
   assert.doesNotMatch(view, /待作答|待重现|顽固错题/, "旧状态称呼不得回潮");
   assert.doesNotMatch(view, /累计答错 \$\{card\.schedule\.lapses\} 次/, "题目状态行又堆解释性次数");
 
@@ -504,7 +508,8 @@ test("数字与入口文案自解释：不许出现裸分数，同一动作只�
   assert.doesNotMatch(view, />作答记录<|>查看原卷<|>错题本笔记<|>原卷</, "文档与记录按钮仍残留文字，应只保留图标");
   assert.doesNotMatch(view, /<select\b/, "原生 select 必须替换为统一封装的 mn-dropdown");
   assert.match(view, /class="mn-dropdown mn-paper-dropdown"|className: "mn-paper-dropdown"/, "卷子选择器应使用自定义下拉列表");
-  assert.match(view, /className: "mn-tag-dropdown"/, "标签筛选应使用自定义下拉列表");
+  assert.match(view, /filterPopover\(\{/, "筛选应使用统一筛选弹层组件");
+  assert.doesNotMatch(view, /mn-tag-dropdown/, "标签筛选已收进筛选弹层，不再保留常驻下拉");
 });
 
 test("今日复习合并错题队列，只保留主入口和文件契约", () => {
@@ -513,10 +518,11 @@ test("今日复习合并错题队列，只保留主入口和文件契约", () =>
   assert.ok(homeStart > 0 && homeEnd > homeStart, "找不到今日复习模板");
   const home = view.slice(homeStart, homeEnd);
   assert.doesNotMatch(home, /mn-home-hero|mn-home-kicker|今天先完成待复习题/, "首页大卡片应删除，只保留开始复习按钮");
-  assert.match(home, /mn-stat-grid/, "首页缺少 4 张状态筛选卡");
-  assert.match(home, /id: "home-bank"[\s\S]*?mn-tag-dropdown/, "首页缺少待复习列表标头筛选");
-  assert.match(home, /data-home-primary/, "首页缺少唯一主入口");
-  assert.match(home, /id: "home-bank"[\s\S]*?actions: `[\s\S]*?data-home-primary/, "开始复习按钮应位于列表标头右侧");
+  assert.match(home, /mn-text-seg/, "首页缺少下划线状态页签");
+  assert.match(home, /filterPopover\(\{[\s\S]*?id: "mn-home-filter"/, "首页缺少筛选弹层");
+  assert.match(home, /<h2 class="mn-home-title">今日复习<\/h2>[\s\S]*?data-home-primary/, "开始复习按钮应位于今日复习标题行右上角");
+  const bankCard = home.slice(home.indexOf('id: "home-bank"'), home.indexOf('id: "home-bank"') + 320);
+  assert.doesNotMatch(bankCard, /actions:/, "待复习列表标头不再放筛选与开始复习");
   assert.equal((home.match(/variant: "primary"/g) || []).length, 1, "今日复习每屏只允许一个实心主按钮");
   assert.doesNotMatch(home, /mn-home-stats|mn-home-grid|mn-home-papers|mn-home-next|最近卷子|data-home-paper|data-home-next|mn-home-queue/, "首页仍堆叠旧队列块或重复统计");
   assert.match(allCss, /\.mn-task-row \{[^}]*flex-wrap: wrap[^}]*padding: 5px 8px/, "待办任务行应统一走紧凑行距");
@@ -681,12 +687,13 @@ test("首页入口一致与直达练习：默认待复习、搜索、设置收�
   const home = view.slice(homeStart, view.indexOf("private setImportStep"));
   assert.match(view, /private bankStatus: QueueFilter = "review"/, "首页默认筛选必须是待复习队列");
   assert.match(home, /queueCounts\(this\.state, index\)/, "首页状态卡必须走统一队列计数");
-  assert.match(home, /filterQueueRows\(this\.state, this\.bankStatus, this\.bankTag, this\.bankQuery, index\)/, "首页列表必须走统一队列筛选");
+  assert.match(home, /filterQueueRows\(this\.state, this\.bankStatus, "all", this\.bankQuery, index\)/, "首页列表必须走统一队列筛选");
+  assert.match(home, /belongsTo\(tag, this\.bankTag\)/, "首页知识点筛选需按层级匹配");
   assert.match(home, /itemsForRows\(this\.state, rows, index\)/, "首页开始复习必须使用当前可见列表");
   assert.match(home, /开始复习（\$\{startCount\} 题）/, "首页主按钮必须标明当前题数");
-  assert.match(home, /data-home-search/, "首页缺少题干搜索");
-  assert.match(home, /data-home-search-clear/, "搜索无结果缺少清空入口");
-  assert.match(home, /待复习[\s\S]*巩固中[\s\S]*多次答错[\s\S]*已掌握/, "首页状态卡文案未统一为短名词");
+  assert.match(home, /filterPopover\(\{/, "首页题干搜索应收在筛选弹层里");
+  assert.match(home, /data-home-search-clear/, "筛选无结果缺少清空入口");
+  assert.match(home, /待复习[\s\S]*巩固中[\s\S]*多次答错[\s\S]*已掌握/, "首页状态页签文案未统一为短名词");
 
   assert.doesNotMatch(view, /data-tab="vault"/, "数据文件不得继续占用顶栏");
   assert.match(settingsTab, /打开数据文件/, "插件设置页缺少数据文件入口");
@@ -771,4 +778,24 @@ test("会话控制与完成闭环：跳过、暂停续播、完成汇总与手�
   assert.match(css.get("notebook.css"), /\.mn-summary-grid \{/, "缺少汇总统计网格样式");
   assert.match(css.get("notebook.css"), /\.mn-resume-body \{/, "缺少续播卡片样式");
   assert.doesNotMatch(uiTextSource, /[·↔✓✗→]/, "新增文案不得使用禁用字符");
+});
+
+test("UI/UX 第二步：题库页签、筛选与入口收口", () => {
+  assert.match(library, /mn-text-seg[\s\S]*data-library-mode/, "题库四种看法应改为下划线页签");
+  assert.match(library, /data-manage-topics/, "题库应常驻管理知识点入口");
+  assert.match(library, /data-batch-manual/, "勾选题目后批量条应提供手动标注知识点");
+  assert.match(library, /\$\{selected\.size \? actionButton\(\{ label: "手动标注知识点"/, "手动标注只在勾选题目后出现");
+  assert.doesNotMatch(library, /data-annotate|更多操作/, "旧逐题标注与更多菜单应移除");
+  assert.match(library, /filterPopover\(\{[\s\S]*?id: "mn-lib-filter"/, "题库搜索应收进筛选弹层");
+  assert.match(topicEditor, /class ManualTopicModal/, "缺少批量手动标注弹窗");
+  const manualBlock = topicEditor.slice(topicEditor.indexOf("class ManualTopicModal"));
+  assert.doesNotMatch(manualBlock, /data-add-topic|TopicPicker|新建知识点/, "手动标注弹窗不应再新建知识点");
+  assert.match(topicManager, /改名字或位置[\s\S]*合并到…/, "管理页每个知识点只留改名字或位置、合并到…");
+  assert.doesNotMatch(topicManager, /重命名或移动|合并到其他知识点|更多操作/, "管理页旧操作名与更多菜单应清理");
+  assert.doesNotMatch(uiTextSource + readFileSync(join(root, "README.md"), "utf8"), /AI 整理知识点|复制 AI 整理提示词/, "旧 AI 文案应有零残留");
+  assert.match(settingsTab, /导入后自动分类/, "设置行应改名导入后自动分类");
+  assert.doesNotMatch(allCss, /mn-dropdown-chevron/, "下拉箭头样式应清理");
+  assert.doesNotMatch(view, /chevrons-up-down|chevron-down|mn-dropdown-chevron/, "排序、筛选与卡片头部不显示下拉箭头");
+  assert.match(components, /export function filterPopover/, "缺少共享筛选弹层组件");
+  assert.match(components, /export function appliedFilterTags/, "缺少共享已选筛选标签组件");
 });
