@@ -106,17 +106,18 @@ export function tagQueueItems(state: NotebookState, tag: string): ReviewSessionI
   });
 }
 
-/** 学习分析「优先处理」两个分组的待复习子集。 */
+/** 每个分组只收录能开练的题，沿用复习队列的到期顺序，反复错优先展示错误次数多的题。 */
+export function priorityRows(rows: QueueRow[], bucket: PriorityBucket, today: string): QueueRow[] {
+  if (bucket === "leech") {
+    return rows.filter(({ card }) => card.is_leech)
+      .sort((left, right) => right.card.schedule.lapses - left.card.schedule.lapses);
+  }
+  return rows.filter(({ card }) => card.schedule.phase === "right_consolidate"
+    && (card.in_notebook || (card.status === "scheduled" && card.schedule.due_date <= today)));
+}
+
 export function priorityQueueItems(state: NotebookState, bucket: PriorityBucket, today: string): ReviewSessionItem[] {
-  const qids = new Set(
-    state.cards
-      .filter((card) => {
-        if (!isOpenCard(card)) return false;
-        if (bucket === "leech") return card.is_leech;
-        return card.schedule.phase === "right_consolidate"
-          && (card.in_notebook || (card.status === "scheduled" && card.schedule.due_date <= today));
-      })
-      .map((card) => card.qid),
-  );
-  return buildReviewQueue(state).filter((item) => qids.has(item.qid));
+  const index = queueIndex(state);
+  const rows = filterQueueRows(state, "review", "all", "", index);
+  return itemsForRows(state, priorityRows(rows, bucket, today), index);
 }

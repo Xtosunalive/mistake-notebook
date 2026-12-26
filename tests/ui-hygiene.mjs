@@ -12,13 +12,14 @@ const css = new Map(cssFiles.map((file) => [file, readFileSync(join(stylesRoot, 
 const businessCss = [...css.entries()].filter(([file]) => file !== "tokens.css").map(([, body]) => body).join("\n");
 const allCss = [...css.values()].join("\n");
 const view = readFileSync(join(sourceRoot, "view.ts"), "utf8");
+const analysisCards = readFileSync(join(sourceRoot, "ui/analysis-cards.ts"), "utf8");
 const components = readFileSync(join(sourceRoot, "ui/components.ts"), "utf8");
 const modals = readFileSync(join(sourceRoot, "ui/modals.ts"), "utf8");
 const markdown = readFileSync(join(sourceRoot, "adapters/markdown.ts"), "utf8");
 const settings = readFileSync(join(sourceRoot, "settings.ts"), "utf8");
 const settingsTab = readFileSync(join(sourceRoot, "settings-tab.ts"), "utf8");
 // 界面文案来源包含设置页与示例正文：示例会被原样贴进导入框并出现在预览表格里。
-const uiSource = [view, components, modals].join("\n");
+const uiSource = [view, components, modals, analysisCards].join("\n");
 const uiTextSource = [uiSource, settings, settingsTab].join("\n");
 
 function declarations(body, property) {
@@ -261,9 +262,9 @@ test("按钮统一走共享组件，标签完整展示并支持搜索与分页",
   assert.match(css.get("components.css"), /\.mn-root button\.mn-button\.mn-button-sm,[\s\S]*?height: var\(--mn-button-height-sm\)/, "补充按钮需走统一的紧凑高度档位");
   assert.match(css.get("components.css"), /\.mn-card\.is-dropdown-open[\s\S]*?overflow: visible/, "卡片内下拉浮层不能被卡片 overflow 裁切");
   assert.match(view, /searchable: true/, "标签筛选下拉缺少搜索");
-  assert.match(view, /data-analysis-tag-search/, "薄弱知识点缺少搜索框");
-  assert.match(view, /data-analysis-tag-page/, "薄弱知识点缺少分页按钮");
-  assert.match(view, /mn-analysis-tag-pager/, "薄弱知识点缺少分页信息");
+  assert.match(analysisCards, /data-analysis-tag-search/, "薄弱知识点缺少搜索框");
+  assert.match(analysisCards, /data-analysis-tag-page/, "薄弱知识点缺少分页按钮");
+  assert.match(analysisCards, /mn-analysis-pager/, "薄弱知识点缺少分页信息");
   assert.doesNotMatch(css.get("analysis.css"), /\.mn-analysis-tag-name \{[^}]*text-overflow: ellipsis/, "知识点标签名称不能再省略截断");
 });
 
@@ -332,7 +333,7 @@ test("学习分析只保留成效、诊断与行动，复盘错题库只放错�
   const analysisStart = view.indexOf("private overviewCard");
   const analysisEnd = view.indexOf("private async vaultContent");
   assert.ok(analysisStart > 0 && analysisEnd > analysisStart, "找不到学习分析模板");
-  const analysis = view.slice(analysisStart, analysisEnd);
+  const analysis = view.slice(analysisStart, analysisEnd) + analysisCards;
   assert.match(analysis, /mn-analysis-canvas/, "学习分析缺少按天趋势");
   assert.match(analysis, /mn-analysis-tag-card/, "学习分析缺少知识点诊断");
   assert.match(analysis, /collapsibleCard\(\{\s*id: "analysis-overview",\s*title: "作答统计",[\s\S]*?actions: headActions/, "作答统计应使用统一可折叠卡片标头");
@@ -351,10 +352,9 @@ test("学习分析只保留成效、诊断与行动，复盘错题库只放错�
   assert.doesNotMatch(analysis, /mn-pulse|mn-day-detail|mn-lane|buildLane|laneInsights/, "学习分析仍残留重复热力图或逐题泳道逻辑");
 
   // 分析页整体不得再出现「第 N 次」式表格；复盘错题库也不得回潮概览与轮次。
-  const analysisBody = view.slice(analysisEnd - 5000, view.indexOf("private async vaultContent"));
-  assert.doesNotMatch(analysisBody, /dataTable\(/, "学习分析不应再放表格");
-  assert.match(view, /mn-analysis-tag-card/, "学习分析缺少薄弱知识点诊断");
-  assert.match(view, /mn-analysis-action-card/, "学习分析缺少下一步复习动作");
+  assert.doesNotMatch(analysis, /dataTable\(/, "学习分析不应再放表格");
+  assert.match(view, /this\.analysisCards\.mount\(/, "工作台缺少双卡片挂载");
+  assert.match(view, /this\.analysisCards\.destroy\(/, "离开分析时应销毁条形图");
   assert.doesNotMatch(analysis, /forgettingCurve|mn-curve-card|mn-analysis-policy|mn-complete-round/, "低价值理论图表、策略编辑和轮次操作不应留在学习分析");
   const tabsBlock = view.slice(view.indexOf("const TABS"), view.indexOf("export class MistakeNotebookView"));
   assert.doesNotMatch(tabsBlock, /id: "import"|id: "bank"/, "导入与题库不得占主导航页签");
@@ -372,7 +372,7 @@ test("学习分析只保留成效、诊断与行动，复盘错题库只放错�
 
   // 脉冲与行动卡片的样式必须在样式目录里落地，不允许只写结构。
   assert.match(allCss, /\.mn-analysis-action-card/, "下一步复习卡片缺少样式");
-  assert.match(view, /taskRow\(\{\s*tag: "button"[\s\S]*?className: "mn-analysis-action-row"/, "优先处理应复用共享 taskRow 组件");
+  assert.match(analysisCards, /taskRow\(\{\s*tag: "button"[\s\S]*?className: "mn-analysis-action-row"/, "优先处理应复用共享 taskRow 组件");
   assert.match(readFileSync(join(sourceRoot, "ui/components.ts"), "utf8"), /export function taskRow\(/, "缺少共享待办任务行组件 taskRow");
   // 学习分析只放重点（反复错 + 巩固到期），并给分组直接开练入口。
   assert.match(analysis, /data-analysis-item/, "学习分析缺少题目详情入口");
@@ -382,10 +382,12 @@ test("学习分析只保留成效、诊断与行动，复盘错题库只放错�
   assert.doesNotMatch(analysis, /mn-analysis-start-review|当前待复习/, "学习分析又重复了今日复习的全量列或开始复习按钮");
   assert.doesNotMatch(analysis, /错题队列|mn-analysis-go-bank/, "优先处理卡片不再显示「错题队列」入口");
   assert.doesNotMatch(analysis, /实时待办，不受时间范围影响/, "优先处理标头不再保留副标题文案");
-  assert.match(analysis, /data-priority-tab="\$\{bucket\.id\}"[\s\S]*?mn-header-tab-count/, "优先处理应使用带计数的轻量页签");
-  assert.match(view, /variant: "tabs"[\s\S]*?headerExtra: `<div class="mn-header-tabs"/, "优先处理页签应并进共享卡片标头");
-  assert.match(analysis, /role="tabpanel"[\s\S]*?data-priority-panel/, "优先处理应按页签切换题干列表");
-  assert.match(allCss, /\.mn-root button\.mn-header-tab\.is-active::after \{[^}]*background: var\(--mn-tab-underline\)/, "标头页签需要统一中性选中底线");
+  assert.match(analysisCards, /data-priority-tab="leech"[\s\S]*?data-priority-tab="returned"/, "优先处理需要两个分组");
+  assert.match(analysisCards, /data-priority-page/, "优先处理需要支持查看完整题单");
+  assert.match(analysisCards, /data-tag-metric="wrong"[\s\S]*?data-tag-metric="rate"/, "知识点需要支持次数和错误率切换");
+  assert.match(analysisCards, /setAttribute\("aria-pressed"/, "分段控件应公开选中状态");
+  assert.match(analysisCards, /mountTagBar\(/, "薄弱知识点应挂载 Chart.js 条形图");
+  assert.doesNotMatch(allCss, /\.mn-analysis-tag-bar\s+i\s*\{/, "知识点条形图不能退回 CSS 画条");
 
   // 错题队列：筛选与开始复习放进统一卡片标头 actions，正文只包住行本身。
   assert.match(home, /id: "home-bank"[\s\S]*?actions: `\$\{this\.dropdownHtml[\s\S]*?data-home-primary/, "待复习列表筛选和开始复习应放进统一卡片标头");
@@ -404,7 +406,7 @@ test("巩固间隔按艾宾浩斯阶梯逐次拉长", () => {
 test("学习分析骨架对齐成效、诊断与行动", () => {
   // 从分析页渲染开始到结束，覆盖成效、诊断和行动的全部模板。
   const analysisStart = view.indexOf("private overviewCard");
-  const analysis = view.slice(analysisStart, view.indexOf("private vaultContent"));
+  const analysis = view.slice(analysisStart, view.indexOf("private async vaultContent")) + analysisCards;
   for (const marker of ["data-analysis-range", "mn-analysis-canvas", "mn-analysis-tag-card", "mn-analysis-action-card", "data-analysis-tag-practice", "data-priority-practice"]) {
     assert.match(analysis, new RegExp(marker), `学习分析缺少 ${marker}`);
   }
@@ -424,6 +426,7 @@ test("学习分析骨架对齐成效、诊断与行动", () => {
   assert.match(allCss, /\.mn-chart-stage \{[^}]*height: 208px/, "折线图缺少固定高度画布容器");
   assert.match(allCss, /\.mn-analysis-canvas \{[^}]*width: 100%/, "折线图画布应撑满容器");
   const chart = readFileSync(join(sourceRoot, "ui/analysis-chart.ts"), "utf8");
+  assert.match(chart, /type: "bar"[\s\S]*?indexAxis: "y"/, "知识点图表应使用横向条形图");
   assert.match(chart, /type: "line"/, "作答统计应使用 Chart.js 折线图");
   assert.match(chart, /tension: 0\.4/, "折线图应启用平滑曲线");
   assert.match(chart, /borderDash: \[5, 4\]/, "折线图应保留均值虚线");
@@ -541,7 +544,7 @@ test("字体与间距遵循统一尺度", () => {
 
 test("全局模块卡片统一为标准标头加可点击收起", () => {
   for (const id of ["home-bank", "import-card", "import-papers", "analysis-overview", "analysis-tags", "analysis-priority", "notebook-cleared", "vault-card"]) {
-    assert.match(view, new RegExp(`collapsibleCard\\(\\{[\\s\\S]*?id: "${id}"`), `页面卡片 ${id} 未走统一可折叠卡片`);
+    assert.match(view + analysisCards, new RegExp(`collapsibleCard\\(\\{[\\s\\S]*?id: "${id}"`), `页面卡片 ${id} 未走统一可折叠卡片`);
   }
   assert.match(view, /bindCollapsibleCards\(this\.bodyEl/, "主视图缺少统一卡片折叠事件绑定");
   const modalTs = readFileSync(join(sourceRoot, "ui/modals.ts"), "utf8");
@@ -651,8 +654,8 @@ test("首页入口一致与直达练习：默认待复习、搜索、设置收�
   assert.match(modalTs, /data-detail-practice/, "详情弹窗缺少练这题按钮");
   assert.match(modalTs, /该题未关联卷子/, "无关联卷子时缺少禁用提示");
   assert.match(view, /结束当前复习并开始？/, "已有会话时切换练习范围缺少确认");
-  assert.match(view, /tagQueueItems\(this\.state, tag\)/, "薄弱知识点未按标签子集开练");
-  assert.match(view, /priorityQueueItems\(this\.state, bucket, todayString\(\)\)/, "优先处理分组未按子集开练");
+  assert.match(analysisCards, /actions\.practice\(tagQueueItems\(state, analysisTagPractice\)/, "薄弱知识点未按标签子集开练");
+  assert.match(analysisCards, /actions\.practice\(priorityQueueItems\(state, this\.bucket, today\)/, "优先处理分组未按子集开练");
 });
 
 test("会话控制与完成闭环：跳过、暂停续播、完成汇总与手动已掌握", () => {

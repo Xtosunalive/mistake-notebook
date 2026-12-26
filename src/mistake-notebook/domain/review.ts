@@ -46,7 +46,9 @@ export interface TagStat {
   rate: number;
 }
 
-export function tagStats(state: NotebookState, start: string, end: string): TagStat[] {
+export type TagMetric = "wrong" | "rate";
+
+export function tagStats(state: NotebookState, start: string, end: string, metric: TagMetric = "rate"): TagStat[] {
   const questionMap = new Map(state.questions.map((question) => [question.qid, question]));
   const stats = new Map<string, { attempts: number; wrong: number; questions: Set<string> }>();
   for (const attempt of state.attempts) {
@@ -54,7 +56,7 @@ export function tagStats(state: NotebookState, start: string, end: string): TagS
     if (date < start || date > end) continue;
     const question = questionMap.get(attempt.qid);
     if (!question) continue;
-    for (const tag of question.tags) {
+    for (const tag of new Set(question.tags)) {
       const current = stats.get(tag) || { attempts: 0, wrong: 0, questions: new Set<string>() };
       current.attempts += 1;
       if (!attempt.is_correct) current.wrong += 1;
@@ -71,7 +73,18 @@ export function tagStats(state: NotebookState, start: string, end: string): TagS
       rate: value.attempts ? Math.round((value.wrong / value.attempts) * 100) : 0,
     }))
     .filter((item) => item.wrong > 0)
-    .sort((left, right) => right.rate - left.rate || right.wrong - left.wrong || left.tag.localeCompare(right.tag, "zh-CN"));
+    .sort(compareTagStats(metric));
+}
+
+export function compareTagStats(metric: TagMetric) {
+  return (left: TagStat, right: TagStat) => {
+    // 先按原始分数比较，避免显示百分比四舍五入后把不同错误率排成并列。
+    if (metric === "rate") {
+      const delta = right.wrong * left.attempts - left.wrong * right.attempts;
+      if (delta) return delta;
+    }
+    return right.wrong - left.wrong || right.attempts - left.attempts || left.tag.localeCompare(right.tag, "zh-CN");
+  };
 }
 
 export function attemptsForQuestion(attempts: Attempt[], qid: string): Attempt[] {

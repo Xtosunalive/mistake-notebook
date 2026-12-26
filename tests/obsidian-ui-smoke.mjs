@@ -251,17 +251,27 @@ try {
   console.log("PASS 学习分析只保留成效、诊断与行动");
 
   // 分析页的骨架对齐成效、诊断与行动，所有诊断模块跟随同一时间范围。
-  evaluate(`(async()=>{const r=${ACTIVE_ROOT};const segs=[...r.querySelectorAll('.mn-seg-btn')];if(segs.length!==3)throw new Error('区间控件不是 7/30/90 三段：'+segs.length);if(!segs.some(b=>b.classList.contains('is-active')))throw new Error('区间控件没有选中态');if(r.querySelectorAll('.mn-kpi-card').length)throw new Error('作答统计不应再放 KPI 卡片');if(r.querySelector('[data-analysis-jump]'))throw new Error('分析页不应再有待优先处理 KPI');if(!r.querySelector('[data-analysis-tag-practice]'))throw new Error('薄弱知识点缺少直接练入口');if(!r.querySelector('[data-priority-practice]'))throw new Error('优先处理缺少直接练入口');if(r.querySelector('.mn-metric'))throw new Error('三个无意义的指标卡片仍在分析页');if(r.querySelector('.mn-pulse-card')||r.querySelector('.mn-day-detail-card'))throw new Error('低价值热力图或当天明细仍在分析页');if(!r.querySelector('.mn-analysis-tag-card'))throw new Error('缺少薄弱知识点诊断');if(!r.querySelector('.mn-analysis-action-card'))throw new Error('缺少下一步复习动作');if(r.innerText.includes('统计至'))throw new Error('分析页不应再显示统计截止日期文案');await new Promise(done=>setTimeout(done,900));const canvas=r.querySelector('.mn-analysis-canvas');if(!canvas)throw new Error('缺少作答统计折线图画布');if(canvas.width<100||canvas.height<100)throw new Error('折线图画布尺寸异常：'+canvas.width+'x'+canvas.height);const pixels=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;let painted=0;for(let i=3;i<pixels.length;i+=4){if(pixels[i]>0)painted+=1}if(painted<100)throw new Error('折线图没有绘制内容');r.querySelector('[data-analysis-range="30"]').click();await new Promise(done=>setTimeout(done,900));if(!r.querySelector('[data-analysis-range="30"]').classList.contains('is-active'))throw new Error('切换区间没有更新选中态');const nextCanvas=r.querySelector('.mn-analysis-canvas');if(!nextCanvas||nextCanvas===canvas)throw new Error('切换区间没有重建折线图');const nextPixels=nextCanvas.getContext('2d').getImageData(0,0,nextCanvas.width,nextCanvas.height).data;let nextPainted=0;for(let i=3;i<nextPixels.length;i+=4){if(nextPixels[i]>0)nextPainted+=1}if(nextPainted<100)throw new Error('切换区间后折线图没有重绘');const tagAction=r.querySelector('[data-analysis-tag-practice]');if(tagAction&&tagAction.disabled)throw new Error('第一个薄弱知识点不能直接开练');r.querySelector('[data-analysis-range="7"]')?.click();await new Promise(done=>setTimeout(done,900));return 'PASS'})()`);
+  evaluate(`(async()=>{const r=${ACTIVE_ROOT};const segs=[...r.querySelectorAll('[data-analysis-range]')];if(segs.length!==3)throw new Error('区间控件不是 7/30/90 三段：'+segs.length);if(!segs.some(b=>b.classList.contains('is-active')))throw new Error('区间控件没有选中态');if(r.querySelectorAll('.mn-kpi-card').length)throw new Error('作答统计不应再放 KPI 卡片');if(r.querySelector('[data-analysis-jump]'))throw new Error('分析页不应再有待优先处理 KPI');if(!r.querySelector('[data-analysis-tag-practice]'))throw new Error('薄弱知识点缺少直接练入口');if(!r.querySelector('[data-priority-practice]'))throw new Error('优先处理缺少直接练入口');if(r.querySelector('.mn-metric'))throw new Error('三个无意义的指标卡片仍在分析页');if(r.querySelector('.mn-pulse-card')||r.querySelector('.mn-day-detail-card'))throw new Error('低价值热力图或当天明细仍在分析页');if(!r.querySelector('.mn-analysis-tag-card'))throw new Error('缺少薄弱知识点诊断');if(!r.querySelector('.mn-analysis-action-card'))throw new Error('缺少下一步复习动作');if(r.innerText.includes('统计至'))throw new Error('分析页不应再显示统计截止日期文案');await new Promise(done=>setTimeout(done,900));const canvas=r.querySelector('.mn-analysis-canvas');if(!canvas)throw new Error('缺少作答统计折线图画布');if(canvas.width<100||canvas.height<100)throw new Error('折线图画布尺寸异常：'+canvas.width+'x'+canvas.height);const pixels=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;let painted=0;for(let i=3;i<pixels.length;i+=4){if(pixels[i]>0)painted+=1}if(painted<100)throw new Error('折线图没有绘制内容');r.querySelector('[data-analysis-range="30"]').click();await new Promise(done=>setTimeout(done,900));if(!r.querySelector('[data-analysis-range="30"]').classList.contains('is-active'))throw new Error('切换区间没有更新选中态');const nextCanvas=r.querySelector('.mn-analysis-canvas');if(!nextCanvas||nextCanvas===canvas)throw new Error('切换区间没有重建折线图');const nextPixels=nextCanvas.getContext('2d').getImageData(0,0,nextCanvas.width,nextCanvas.height).data;let nextPainted=0;for(let i=3;i<nextPixels.length;i+=4){if(nextPixels[i]>0)nextPainted+=1}if(nextPainted<100)throw new Error('切换区间后折线图没有重绘');r.querySelector('[data-analysis-range="7"]')?.click();await new Promise(done=>setTimeout(done,900));return 'PASS'})()`);
   evaluate(`(() => {
     const root = ${ACTIVE_ROOT};
     const view = app.workspace.getLeavesOfType('${pluginId}')[0].view;
     const state = view.state;
-    const original = state.attempts;
-    const question = state.questions[0];
-    const tags = question.tags;
+    const original = {questions: state.questions, cards: state.cards, paper_links: state.paper_links, attempts: state.attempts};
+    const startReview = view.startReviewSubset;
+    let selected;
     try {
-      question.tags = Array.from({length: 7}, (_, i) => '测试/' + i);
-      state.attempts = [{qid: question.qid, timestamp: new Date().toISOString(), is_correct: false}];
+      // 只检查交给开练入口的队列，避免测试新建或替换实际复习会话。
+      view.startReviewSubset = items => { selected = items.map(item => item.qid); };
+      const tags = Array.from({length: 7}, (_, i) => '测试/' + i);
+      state.questions = Array.from({length: 7}, (_, i) => ({
+        ...original.questions[0], qid: 'test-' + i, tags: i === 0 ? tags : ['测试/0'],
+      }));
+      state.cards = state.questions.map(({qid}, i) => ({
+        ...original.cards[0], qid, is_leech: i < 6, status: 'due', in_notebook: true,
+        schedule: {...original.cards[0].schedule, phase: i < 6 ? 'wrong_review' : 'right_consolidate', lapses: i, due_date: '2020-01-01'},
+      }));
+      state.paper_links = state.questions.map(({qid}) => ({...original.paper_links[0], qid}));
+      state.attempts = [{qid: 'test-0', timestamp: new Date().toISOString(), is_correct: false}];
       for (const days of [90, 30, 7]) {
         root.querySelector('[data-analysis-range="' + days + '"]').click();
         const chart = view.analysisChart;
@@ -271,6 +281,10 @@ try {
           throw new Error('区间作答或均值错误');
         }
         const input = root.querySelector('[data-analysis-tag-search]');
+        root.querySelector('[data-tag-metric="rate"]').click();
+        if (!root.querySelector('.mn-analysis-tag-value').textContent.includes('100%')) throw new Error('错误率显示不正确');
+        if (root.querySelectorAll('.mn-analysis-tag-bar canvas').length !== 5) throw new Error('知识点条形图数量错误');
+        root.querySelector('[data-tag-metric="wrong"]').click();
         root.querySelector('[data-analysis-tag-page="1"]').click();
         if (root.querySelectorAll('.mn-analysis-tag-row').length !== 2) throw new Error('翻页数量错误');
         input.value = '/6';
@@ -281,17 +295,34 @@ try {
         input.value = '';
         input.dispatchEvent(new Event('input'));
       }
+      const click = selector => root.querySelector(selector).click();
+      click('[data-analysis-tag-practice="测试/0"]');
+      if (selected?.length !== 7) throw new Error('标签练习队列数量错误');
+      click('[data-priority-tab="leech"]');
+      click('[data-priority-page="1"]');
+      if (root.querySelectorAll('[data-analysis-item]').length !== 1) throw new Error('反复错翻页错误');
+      click('[data-priority-practice]');
+      if (selected.join() !== 'test-5,test-4,test-3,test-2,test-1,test-0') throw new Error('跨页练习题目或顺序错误');
+      click('[data-priority-tab="returned"]');
+      click('[data-priority-practice]');
+      if (selected.join() !== 'test-6') throw new Error('巩固到期练习队列错误');
+      click('[data-priority-tab="leech"]');
+      state.cards = [];
+      view.renderAnalysis(false);
+      if (!root.querySelector('[data-priority-practice]').disabled || !root.querySelector('[data-analysis-tag-practice]').disabled) {
+        throw new Error('无待练题目时应禁用练习按钮');
+      }
       state.attempts = [];
       view.renderAnalysis(false);
       if (view.analysisChart || root.querySelector('canvas,.mn-area-legend') || !root.querySelector('[data-analysis-home]')) throw new Error('空态异常');
     } finally {
-      question.tags = tags;
-      state.attempts = original;
+      view.startReviewSubset = startReview;
+      Object.assign(state, original);
       view.renderAnalysis(false);
     }
     return 'PASS';
   })()`);
-  console.log("PASS 7/30/90 天、知识点搜索与翻页、无作答空态");
+  console.log("PASS 7/30/90 天、知识点排序与搜索、分组翻页与开练队列、空态");
   console.log("PASS 学习分析骨架含统一区间、成效指标、诊断与行动");
   screenshot("review-light.png");
 

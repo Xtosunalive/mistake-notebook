@@ -12,6 +12,7 @@ import {
 } from "./ui/components";
 import { Preferences } from "./ui/preferences";
 import { ConfirmActionModal, PaperPicker, QuestionDetailModal, QuestionHistoryModal } from "./ui/modals";
+import { AnalysisCards } from "./ui/analysis-cards";
 import { mountAnswerTrendChart } from "./ui/analysis-chart";
 import type { AnswerTrendChart } from "./ui/analysis-chart";
 import { MistakeNotebookStore } from "./adapters/store";
@@ -27,7 +28,6 @@ import { displayAnswer, questionHeading } from "./adapters/markdown";
 import { planImport } from "./domain/import-plan";
 import { choiceKey, choiceOptions, gradeAnswer } from "./domain/grading";
 import { parseBatchInput } from "./domain/parser";
-import { attemptsForQuestion, tagStats } from "./domain/review";
 import {
   dailySeries,
   previousSeries,
@@ -39,13 +39,11 @@ import {
   buildReviewQueue,
   filterQueueRows,
   itemsForRows,
-  priorityQueueItems,
   queueCounts,
   queueIndex,
   reviewItemForQuestion,
-  tagQueueItems,
 } from "./domain/review-queue";
-import type { PriorityBucket, QueueFilter, ReviewSessionItem } from "./domain/review-queue";
+import type { QueueFilter, ReviewSessionItem } from "./domain/review-queue";
 import {
   REVIEW_SESSION_STORAGE_KEY,
   createReviewSession,
@@ -65,7 +63,6 @@ import type {
   Question,
 } from "./types";
 import {
-  addDays,
   diffDays,
   escapeHtml,
   questionDisplayTitle,
@@ -124,9 +121,7 @@ export class MistakeNotebookView extends ItemView {
   private collapsedCards = new Set<string>(["notebook-cleared"]);
   private vaultMode: VaultMode = "paper_links";
   private analysisRange: 7 | 30 | 90 = 7;
-  private analysisPriorityTab: "leech" | "returned" = "leech";
-  private analysisTagQuery = "";
-  private analysisTagPage = 0;
+  private analysisCards = new AnalysisCards();
   private scanningDue = false;
   private reviewSession: ReviewSessionState | null = null;
   private pausedSession: ReviewSessionState | null = null;
@@ -664,7 +659,7 @@ export class MistakeNotebookView extends ItemView {
     if (this.activeTab === "home") return this.renderHome();
     if (this.activeTab === "import") this.renderImport();
     if (this.activeTab === "notebook") this.renderNotebook();
-    if (this.activeTab === "review") this.renderAnalysis();
+    if (this.activeTab === "review") return this.renderAnalysis();
     if (this.activeTab === "vault") this.renderVault();
     this.hydrateIcons();
   }
@@ -1504,10 +1499,6 @@ export class MistakeNotebookView extends ItemView {
       .sort((left, right) => left.order - right.order);
   }
 
-  private linksForQuestion(qid: string): PaperLink[] {
-    return this.state.paper_links.filter((link) => link.qid === qid);
-  }
-
   private currentPaper(): Paper | undefined {
     return this.state.papers.find((paper) => paper.id === this.selectedPaperId) || this.state.papers[0];
   }
@@ -1914,132 +1905,8 @@ export class MistakeNotebookView extends ItemView {
     });
   }
 
-  private analysisTagCard(start: string, end: string) {
-    const allTags = tagStats(this.state, start, end)
-      .filter((item) => !item.tag.startsWith("错因/"))
-      .sort((left, right) => right.wrong - left.wrong || right.attempts - left.attempts || left.tag.localeCompare(right.tag, "zh-CN"));
-    const practiceCounts = new Map<string, number>();
-    const index = queueIndex(this.state);
-    for (const { question } of filterQueueRows(this.state, "review", "all", "", index)) {
-      for (const tag of new Set(question.tags)) practiceCounts.set(tag, (practiceCounts.get(tag) ?? 0) + 1);
-    }
-    const pageSize = 5;
-    if (allTags.length <= pageSize) this.analysisTagQuery = "";
-    const listHtml = () => {
-      const maxWrong = Math.max(1, ...allTags.map((item) => item.wrong));
-      const query = this.analysisTagQuery.trim().toLowerCase();
-      const filtered = query ? allTags.filter((item) => item.tag.toLowerCase().includes(query)) : allTags;
-      const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
-      const page = Math.min(this.analysisTagPage, pageCount - 1);
-      this.analysisTagPage = page;
-      const tags = filtered.slice(page * pageSize, (page + 1) * pageSize);
-      const tagLabel = (tag: string): string => {
-        const parts = tag.split("/").filter(Boolean);
-        const leaf = parts.pop() || tag;
-        const prefix = parts.length ? `<span class="mn-analysis-tag-prefix">${escapeHtml(parts.join(" / "))} / </span>` : "";
-        return `${prefix}<span class="mn-analysis-tag-leaf">${escapeHtml(leaf)}</span>`;
-      };
-      const list = tags.length
-        ? tags.map((item, index) => {
-          const count = practiceCounts.get(item.tag) || 0;
-          const priorityClass = !query && page === 0 && index < 3 ? " is-priority" : "";
-          return `<div class="mn-analysis-tag-row${priorityClass}"><span class="mn-analysis-tag-name">${priorityClass ? '<span class="mn-analysis-tag-flag">优先</span>' : ""}${tagLabel(item.tag)}</span><span class="mn-analysis-tag-bar"><i style="width:${Math.round((item.wrong / maxWrong) * 100)}%"></i></span><span class="mn-analysis-tag-value">答错 ${item.wrong} 次</span>${actionButton({ label: `练这组 ${count} 题`, variant: "subtle", size: "sm", attrs: `data-analysis-tag-practice="${escapeHtml(item.tag)}"${count ? "" : " disabled"}` })}</div>`;
-        }).join("")
-        : `<div class="mn-side-empty mn-padded">${allTags.length ? "没有匹配的知识点标签。" : "本期还没有可分析的知识点错误。"}</div>`;
-      const pager = filtered.length
-        ? `<div class="mn-analysis-tag-pager"><span>${filtered.length > pageSize ? `第 ${page + 1} / ${pageCount} 页，共 ${filtered.length} 个标签` : `共 ${filtered.length} 个标签`}</span>${filtered.length > pageSize ? `<div class="mn-button-row">${actionButton({ label: "上一页", variant: "subtle", size: "sm", attrs: `data-analysis-tag-page="${page - 1}"${page === 0 ? " disabled" : ""}` })}${actionButton({ label: "下一页", variant: "subtle", size: "sm", attrs: `data-analysis-tag-page="${page + 1}"${page >= pageCount - 1 ? " disabled" : ""}` })}</div>` : ""}</div>`
-        : "";
-      return `<div class="mn-analysis-tag-list">${list}</div>${pager}`;
-    };
-    const search = allTags.length > pageSize
-      ? searchBox({ attrs: "data-analysis-tag-search", value: this.analysisTagQuery, placeholder: "搜索知识点标签", ariaLabel: "搜索薄弱知识点", className: "mn-analysis-tag-search" })
-      : "";
-    const html = collapsibleCard({
-      id: "analysis-tags",
-      title: "薄弱知识点",
-      titleAttr: "支持搜索与翻页，按答错次数排序",
-      collapsed: this.collapsedCards.has("analysis-tags"),
-      className: "mn-analysis-tag-card",
-      actions: search,
-      body: listHtml(),
-    });
-    return { html, listHtml };
-  }
-
-  private analysisPriorityBuckets(): { leeches: Card[]; returned: Card[] } {
-    const today = todayString();
-    const leeches = [...this.state.cards]
-      .filter((card) => card.is_leech && card.status !== "mastered" && card.status !== "archived")
-      .sort((left, right) => right.schedule.lapses - left.schedule.lapses);
-    const returned = [...this.state.cards]
-      .filter((card) => card.status !== "mastered" && card.status !== "archived" && card.schedule.phase === "right_consolidate"
-        && (card.in_notebook || (card.status === "scheduled" && card.schedule.due_date <= today)))
-      .sort((left, right) => left.schedule.due_date.localeCompare(right.schedule.due_date));
-    return { leeches, returned };
-  }
-
-  /** 学习分析只放两类重点：反复做错的顽固题，以及以前答对过、巩固期到期回炉的题；全量复习入口归今日复习。 */
-  private analysisActionCard(): string {
-    const { leeches, returned } = this.analysisPriorityBuckets();
-    const item = (card: Card, label: string, attr: string): string => {
-      const question = this.question(card.qid);
-      const link = this.linksForQuestion(card.qid)[0];
-      if (!question || !link) return "";
-      return taskRow({
-        tag: "button",
-        className: "mn-analysis-action-row",
-        attrs: attr,
-        leading: `<span class="mn-task-index">${question.question_no}</span>`,
-        title: `<strong>${escapeHtml(questionDisplayTitle(question.stem))}</strong>`,
-        meta: label,
-      });
-    };
-    const today = todayString();
-    const buckets = [
-      {
-        id: "leech" as const,
-        label: "反复错",
-        count: leeches.length,
-        empty: "当前没有反复错的题。",
-        practice: priorityQueueItems(this.state, "leech", today).length,
-        rows: leeches.slice(0, 4).map((card) => item(card, `错 ${card.schedule.lapses} 次，${card.in_notebook ? "错题本内" : "巩固中"}`, `data-analysis-item="${escapeHtml(card.qid)}"`)).join(""),
-      },
-      {
-        id: "returned" as const,
-        label: "巩固到期",
-        count: returned.length,
-        empty: "当前没有到期的巩固题。",
-        practice: priorityQueueItems(this.state, "returned", today).length,
-        rows: returned.slice(0, 4).map((card) => item(card, `到期 ${escapeHtml(card.schedule.due_date)}`, `data-analysis-item="${escapeHtml(card.qid)}"`)).join(""),
-      },
-    ];
-    const activeTab = this.analysisPriorityTab;
-    const tabs = buckets.map((bucket) => {
-      const active = bucket.id === activeTab;
-      return `<button type="button" role="tab" class="mn-header-tab ${active ? "is-active" : ""}" id="mn-priority-tab-${bucket.id}" aria-selected="${active}" aria-controls="mn-priority-panel-${bucket.id}" data-priority-tab="${bucket.id}"><span>${bucket.label}</span><span class="mn-header-tab-count">${bucket.count}</span></button>`;
-    }).join("");
-    const panels = buckets.map((bucket) => {
-      const active = bucket.id === activeTab;
-      const practiceButton = actionButton({
-        label: `练这组 ${bucket.practice} 题`,
-        variant: "primary",
-        size: "sm",
-        attrs: `data-priority-practice="${bucket.id}"${bucket.practice ? "" : " disabled"}`,
-      });
-      return `<div class="mn-analysis-panel mn-task-list" role="tabpanel" id="mn-priority-panel-${bucket.id}" aria-labelledby="mn-priority-tab-${bucket.id}" data-priority-panel="${bucket.id}"${active ? "" : " hidden"}><div class="mn-analysis-panel-action">${practiceButton}<span class="mn-analysis-panel-count">共 ${bucket.count} 题</span></div>${bucket.rows || `<div class="mn-side-empty">${bucket.empty}</div>`}</div>`;
-    }).join("");
-    return collapsibleCard({
-      id: "analysis-priority",
-      title: "优先处理",
-      collapsed: this.collapsedCards.has("analysis-priority"),
-      variant: "tabs",
-      className: "mn-analysis-action-card",
-      headerExtra: `<div class="mn-header-tabs" role="tablist" aria-label="优先处理分类">${tabs}</div>`,
-      body: panels,
-    });
-  }
-
   private destroyAnalysisChart(): void {
+    this.analysisCards.destroy();
     this.analysisChart?.destroy();
     this.analysisChart = null;
   }
@@ -2061,66 +1928,24 @@ export class MistakeNotebookView extends ItemView {
     const series = dailySeries(this.state, today, this.analysisRange);
     const previous = previousSeries(this.state, today, this.analysisRange);
     const stats = rangeStats(series, previous);
-    const start = addDays(today, -(this.analysisRange - 1));
-    const tags = this.analysisTagCard(start, today);
-    this.bodyEl.innerHTML = `
-      ${this.overviewCard(stats)}
-      ${tags.html}
-      ${this.analysisActionCard()}
-    `;
+    this.bodyEl.innerHTML = `${this.overviewCard(stats)}<div class="mn-analysis-cards"></div>`;
     this.mountAnalysisChart(series, stats, animate);
+    const cards = this.bodyEl.querySelector<HTMLElement>(".mn-analysis-cards");
+    this.analysisCards.mount(cards, {
+      state: this.state,
+      today,
+      days: this.analysisRange,
+      collapsed: this.collapsedCards,
+      practice: items => this.startReviewSubset(items),
+      detail: qid => this.openQuestionDetail(qid),
+    });
     this.bind("[data-analysis-range]", "click", (element) => {
       this.analysisRange = Number(element.dataset.analysisRange) as 7 | 30 | 90;
-      this.analysisTagPage = 0;
+      this.analysisCards.resetTagPage();
       this.renderAnalysis(true);
-    });
-    const results = this.bodyEl.querySelector<HTMLElement>(".mn-analysis-tag-card .mn-card-body");
-    const search = this.bodyEl.querySelector<HTMLInputElement>("[data-analysis-tag-search]");
-    const updateSearch = () => {
-      this.analysisTagQuery = search.value;
-      this.analysisTagPage = 0;
-      results.innerHTML = tags.listHtml();
-    };
-    search?.addEventListener("input", event => {
-      if (!(event as InputEvent).isComposing) updateSearch();
-    });
-    search?.addEventListener("compositionend", updateSearch);
-    results.addEventListener("click", event => {
-      const button = (event.target as Element).closest("button");
-      if (!button || button.disabled) return;
-      const tag = button.dataset.analysisTagPractice;
-      if (tag) this.startReviewSubset(tagQueueItems(this.state, tag));
-      const page = Number(button.dataset.analysisTagPage);
-      if (!Number.isInteger(page) || page < 0) return;
-      this.analysisTagPage = page;
-      results.innerHTML = tags.listHtml();
-    });
-    this.bind("[data-priority-tab]", "click", (element) => {
-      const target = element.dataset.priorityTab === "returned" ? "returned" : "leech";
-      this.analysisPriorityTab = target;
-      this.bodyEl?.querySelectorAll<HTMLElement>("[data-priority-tab]").forEach((tab) => {
-        const active = tab.dataset.priorityTab === target;
-        tab.classList.toggle("is-active", active);
-        tab.setAttribute("aria-selected", String(active));
-      });
-      this.bodyEl?.querySelectorAll<HTMLElement>("[data-priority-panel]").forEach((panel) => {
-        panel.hidden = panel.dataset.priorityPanel !== target;
-      });
     });
     this.bind("[data-analysis-home]", "click", () => this.requestTab("home"));
     this.bind("[data-analysis-import]", "click", () => this.requestTab("import"));
-    this.bind("[data-priority-practice]", "click", (element) => {
-      const bucket: PriorityBucket = element.dataset.priorityPractice === "returned" ? "returned" : "leech";
-      this.startReviewSubset(priorityQueueItems(this.state, bucket, todayString()));
-    });
-    this.bind("[data-analysis-item]", "click", (element) => {
-      this.openQuestionDetail(element.dataset.analysisItem || "");
-    });
-    this.bind("[data-history]", "click", (element) => {
-      const qid = element.dataset.history || "";
-      new QuestionHistoryModal(this.app, this.state, qid, (paperId, questionId) => this.jumpToNotebook(paperId, questionId)).open();
-    });
-    this.hydrateIcons(this.bodyEl.querySelector<HTMLElement>(".mn-analysis-tag-card"));
     this.renderScanError();
   }
 

@@ -531,6 +531,10 @@ test("首页队列口径：默认列表、状态筛选、标签/搜索交集与�
   assert.deepEqual(priorityQueueItems(state, "returned", today).map((item) => item.qid), ["q2"]);
   assert.deepEqual(reviewItemForQuestion(state, "q4"), { qid: "q4", paperId: "p1" }, "详情练这题不要求卡片仍在复习队列");
   assert.equal(reviewItemForQuestion(state, "q5"), null, "无关联卷子不能进入会话");
+  state.cards[2].is_leech = true;
+  state.cards[2].schedule.lapses = 6;
+  state.cards[4].is_leech = true;
+  assert.deepEqual(priorityQueueItems(state, "leech", today), [queue[2], queue[0]], "反复错按错误次数开练，过滤无挂载题");
 });
 
 test("复习会话快照恢复：校验失效题、越界与损坏回退", () => {
@@ -708,6 +712,27 @@ test("趋势和知识点均按本地自然日，兼容只有日期的旧流水",
   const [tag] = tagStats(state, today, today);
   assert.equal(tag.wrong, 2);
   assert.equal(tag.questions, 1);
+});
+
+test("知识点切换答错次数与错误率，兼容重复标签、并列和历史流水", () => {
+  const state = emptyState();
+  const add = (tag: string, wrong: number, total: number) => {
+    state.questions.push({ qid: tag, title: tag, question_no: state.questions.length + 1, type: "spelling",
+      stem: tag, stem_key: tag, options: [], answer: "a", explain: "", tags: [tag, tag] });
+    for (let i = 0; i < total; i++) state.attempts.push(attemptOf(tag, today, i >= wrong));
+  };
+  add("A", 10, 100);
+  add("B", 9, 10);
+  add("C", 9, 12);
+  add("D", 0, 1);
+  state.attempts.push(attemptOf("B", addDays(today, -7), false));
+  const counts = tagStats(state, today, today, "wrong");
+  assert.deepEqual(counts.map(tag => [tag.tag, tag.wrong, tag.attempts]), [["A", 10, 100], ["C", 9, 12], ["B", 9, 10]]);
+  const rates = tagStats(state, today, today, "rate");
+  assert.deepEqual(rates.map(tag => [tag.tag, tag.rate]), [["B", 90], ["C", 75], ["A", 10]]);
+  add("E", 100, 201);
+  add("F", 1, 2);
+  assert.deepEqual(tagStats(state, today, today, "rate").slice(2, 4).map(tag => tag.tag), ["F", "E"]);
 });
 
 console.log(`\nDomain acceptance passed: ${passed} tests`);
