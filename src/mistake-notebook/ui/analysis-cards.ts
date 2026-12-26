@@ -1,3 +1,4 @@
+import { topics } from "../domain/knowledge";
 import { setIcon } from "obsidian";
 import { compareTagStats, tagStats, type TagMetric, type TagStat } from "../domain/review";
 import {
@@ -18,6 +19,7 @@ interface CardContext {
   collapsed: Set<string>;
   practice: (items: ReviewSessionItem[]) => void;
   detail: (qid: string) => void;
+  manage: () => void;
 }
 
 function pager(total: number, page: number, kind: "tag" | "priority"): string {
@@ -59,7 +61,7 @@ function priorityRow({ card, question }: QueueRow, bucket: PriorityBucket, today
   const overdue = diffDays(today, card.schedule.due_date);
   const due = overdue > 0 ? `逾期 ${overdue} 天` : "今天到期";
   const reason = bucket === "leech" ? `累计错 ${card.schedule.lapses} 次` : due;
-  const tag = question.tags.find(tag => !tag.startsWith("错因/"));
+  const tag = topics(question.tags)[0];
   const title = escapeHtml(questionDisplayTitle(question.stem));
   return taskRow({
     tag: "button",
@@ -113,7 +115,7 @@ export class AnalysisCards {
       for (const tag of new Set(question.tags)) counts.set(tag, (counts.get(tag) ?? 0) + 1);
     }
     const start = addDays(today, 1 - days);
-    const tags = tagStats(state, start, today, this.metric).filter(item => !item.tag.startsWith("错因/"));
+    const tags = tagStats(state, start, today, this.metric);
     const maxWrong = tags.reduce((max, tag) => Math.max(max, tag.wrong), 1);
     const search = searchBox({ attrs: "data-analysis-tag-search", value: this.query, placeholder: "搜索知识点", ariaLabel: "搜索薄弱知识点" });
     root.insertAdjacentHTML("beforeend", collapsibleCard({
@@ -122,7 +124,7 @@ export class AnalysisCards {
       subtitle: `近 ${days} 天`,
       collapsed: collapsed.has("analysis-tags"),
       className: "mn-analysis-tag-card",
-      actions: search,
+      actions: search + actionButton({ label: "管理", attrs: 'data-manage-topics aria-label="管理知识点"', size: "sm" }),
       body: `<div class="mn-analysis-tools">
         <div class="mn-seg" role="group" aria-label="知识点排序">
           <button type="button" class="mn-seg-btn" data-tag-metric="wrong">答错次数</button>
@@ -132,6 +134,7 @@ export class AnalysisCards {
       </div><div class="mn-analysis-results"></div>`,
     }));
     const card = root.querySelector<HTMLElement>(".mn-analysis-tag-card");
+    card.querySelector("[data-manage-topics]").addEventListener("click", actions.manage);
     setIcon(card.querySelector<HTMLElement>(".mn-search-box-icon"), "search");
     const input = card.querySelector<HTMLInputElement>("[data-analysis-tag-search]");
     const results = card.querySelector<HTMLElement>(".mn-analysis-results");

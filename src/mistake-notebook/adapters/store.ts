@@ -33,6 +33,7 @@ import {
   stripBom,
   todayString,
 } from "../utils";
+import { changeKnowledge, readKnowledge, type KnowledgeChange } from "../domain/knowledge";
 import { planImport } from "../domain/import-plan";
 import {
   applyCorrect,
@@ -245,7 +246,7 @@ export class MistakeNotebookStore {
     const transaction = new VaultTransaction(this.app.vault.adapter, this.dataFolder);
     const pending = await transaction.recover();
     await this.ensureStorage();
-    const [questions, paperLinks, cards, papers, config, dailyLog, attempts, rounds] = await Promise.all([
+    const [questions, paperLinks, cards, papers, config, dailyLog, attempts, rounds, knowledge] = await Promise.all([
       this.readJson<Question[]>(this.path("questions.json"), []),
       this.readJson<NotebookState["paper_links"]>(this.path("paper_links.json"), []),
       this.readJson<Card[]>(this.path("cards.json"), []),
@@ -254,6 +255,7 @@ export class MistakeNotebookStore {
       this.readJson<Record<string, unknown>>(this.path("daily_log.json"), {}),
       this.readJsonLines<Attempt>(this.path("attempts.jsonl")),
       this.readJsonLines<RoundLog>(this.path("rounds.jsonl")),
+      this.readJson<NotebookState["knowledge"]>(this.path("knowledge.json"), { paths: [], causes: {} }),
     ]);
     const daily = Object.fromEntries(
       Object.entries(dailyLog).map(([date, record]) => [date, normalizeDailyRecord(record)]),
@@ -272,6 +274,7 @@ export class MistakeNotebookStore {
     });
     const state: NotebookState = {
       papers,
+      knowledge: readKnowledge(knowledge),
       questions: normalizedQuestions,
       paper_links: paperLinks,
       cards: cards.map((card) => ({ ...card, archived_at: card.archived_at ?? null })),
@@ -308,6 +311,10 @@ export class MistakeNotebookStore {
       for (const link of next.paper_links) {
         if (affected.has(link.qid)) notebooks.add(link.paper_id);
       }
+    }
+    // 旧库首次编辑目录或记录错因时才建立新表，之后和题目一起参与中断恢复。
+    if (next.knowledge !== this.state.knowledge && !(await this.app.vault.adapter.exists(this.path("knowledge.json")))) {
+      await writeAtomic(this.app.vault.adapter, this.path("knowledge.json"), JSON.stringify(this.state.knowledge) + "\n");
     }
     const pending = await transaction.prepare(this.state, next, [...notebooks], source);
     this.state = next;
@@ -537,7 +544,8 @@ export class MistakeNotebookStore {
         daily_log: { ...this.state.daily_log },
       };
       const newAttempts: Attempt[] = [];
-      for (const { item, key, existing, result } of accepted) {
+      const importedCauses: Record<string, string[]> = {};
+      for (const { item, key, existing, result, labels, causes } of accepted) {
         let question = existing;
         if (!question) {
           question = {
@@ -550,7 +558,7 @@ export class MistakeNotebookStore {
             options: [...item.options],
             answer: item.answer,
             explain: item.explain,
-            tags: [...item.tags],
+            tags: labels,
           };
           next.questions.push(question);
         }
@@ -586,8 +594,10 @@ export class MistakeNotebookStore {
           if (existing) actionTaken = "首作答对；保留该题既有复习状态";
         }
 
+        const attemptId = makeId("att");
+        if (causes.length) importedCauses[attemptId] = causes;
         newAttempts.push({
-          attempt_id: makeId("att"),
+          attempt_id: attemptId,
           qid: question.qid,
           timestamp,
           scene: "first_attempt",
@@ -602,6 +612,9 @@ export class MistakeNotebookStore {
         this.bumpDaily(next, date, result.ok);
       }
 
+      if (Object.keys(importedCauses).length) {
+        next.knowledge = { ...next.knowledge, causes: { ...next.knowledge.causes, ...importedCauses } };
+      }
       next.attempts = next.attempts.concat(newAttempts);
       const qids = next.paper_links.filter(link => link.paper_id === paper.id).map(link => link.qid);
       if (normalizedSourcePath && await this.app.vault.adapter.read(normalizedSourcePath) !== raw) {
@@ -609,6 +622,14 @@ export class MistakeNotebookStore {
       }
       await this.persist(next, qids, !normalizedSourcePath || generated ? { paperId, original: raw } : undefined);
       return { paper, added, reused, wrong, attempts: newAttempts.length, skipped };
+    });
+  }
+
+  async updateKnowledge(change: KnowledgeChange): Promise<void> {
+    return this.serialize(async () => {
+      const next = changeKnowledge(this.state, change);
+      if (next.knowledge === this.state.knowledge && next.questions === this.state.questions) return;
+      await this.persist(next);
     });
   }
 

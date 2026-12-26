@@ -323,6 +323,25 @@ try {
     return 'PASS';
   })()`);
   console.log("PASS 7/30/90 天、知识点排序与搜索、分组翻页与开练队列、空态");
+  evaluate(`(async () => {
+    const root = ${ACTIVE_ROOT};
+    const view = app.workspace.getLeavesOfType('${pluginId}')[0].view;
+    root.querySelector('[data-manage-topics]').click();
+    const manager = document.querySelector('.mn-topic-manager');
+    if (!manager || !manager.querySelector('[data-topic="未分类"]')) throw new Error('缺少未分类入口');
+    const select = manager.querySelector('[data-select-all]');
+    select.click();
+    if (manager.querySelector('[data-link]').disabled || !manager.querySelector('[data-unlink]').disabled) throw new Error('批量操作范围异常');
+    manager.querySelector('.mn-topic-question').click();
+    const editor = document.querySelector('.mn-topic-editor');
+    if (!editor.querySelector('[data-add-topic]') || editor.querySelector('[data-causes]')) throw new Error('单题编辑混入逐次错因');
+    editor.querySelector('[data-cancel]').click();
+    manager.closest('.modal').querySelector('.modal-header-button').click();
+    await new Promise(done => setTimeout(done, 160));
+    if (document.querySelector('.mn-topic-manager') || !view.analysisChart) throw new Error('关闭管理后未回到分析页');
+    return 'PASS';
+  })()`);
+  console.log("PASS 知识点管理、批量选择与单题编辑入口");
   console.log("PASS 学习分析骨架含统一区间、成效指标、诊断与行动");
   screenshot("review-light.png");
 

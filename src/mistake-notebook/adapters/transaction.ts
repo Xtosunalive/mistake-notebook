@@ -2,7 +2,7 @@ import type { DataAdapter } from "obsidian";
 import type { NotebookState } from "../types";
 import { hash16, stripBom } from "../utils";
 
-const tables = ["questions", "paper_links", "cards", "papers", "config", "daily_log"] as const;
+const tables = ["questions", "paper_links", "cards", "papers", "config", "daily_log", "knowledge"] as const;
 type Table = typeof tables[number];
 interface Append {
   name: "attempts" | "rounds";

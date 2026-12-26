@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { catalog, changeKnowledge, importPrompt, topicIndex, topicPath, topics } from "../src/mistake-notebook/domain/knowledge";
 import { planImport } from "../src/mistake-notebook/domain/import-plan";
 import { choiceOptions, gradeAnswer } from "../src/mistake-notebook/domain/grading";
 import { parseBatchInput } from "../src/mistake-notebook/domain/parser";
@@ -733,6 +734,59 @@ test("知识点切换答错次数与错误率，兼容重复标签、并列和�
   add("E", 100, 201);
   add("F", 1, 2);
   assert.deepEqual(tagStats(state, today, today, "rate").slice(2, 4).map(tag => tag.tag), ["F", "E"]);
+});
+
+test("未分类和错因不参与知识点排行，父级按题去重且合并后重算历史", () => {
+  const state = emptyState();
+  const item = parseBatchInput("Secret ___ | | am").items[0];
+  const tags = [["语法/过去", "语法/现在", "错因/时态"], ["未分类"], ["错因/粗心"], ["知识点"]];
+  state.questions = tags.map((names, index) => ({ ...item, title: "test", qid: String(index), question_no: index + 1, stem_key: String(index), tags: names }));
+  state.attempts = state.questions.map(question => attemptOf(question.qid, today, false));
+  const groups = topicIndex(state);
+  assert.equal(groups.get("语法").wrong, 1);
+  assert.equal(groups.get("未分类").questions.length, 3);
+  assert.equal(tagStats(state, today, today).length, 2);
+  const named = changeKnowledge(state, { kind: "create", path: "词汇/介词" });
+  const moved = changeKnowledge(named, { kind: "move", from: "语法", to: "英语/时态" });
+  const merged = changeKnowledge(moved, { kind: "merge", from: "英语/时态/现在", to: "英语/时态/过去" });
+  assert.deepEqual(merged.questions[0].tags, ["英语/时态/过去", "错因/时态"]);
+  assert.deepEqual(tagStats(merged, today, today).map(tag => [tag.tag, tag.wrong]), [["英语/时态/过去", 1]]);
+  assert.equal(merged.attempts, state.attempts);
+  assert.equal(topicIndex(merged).get("词汇/介词").total, 0);
+  assert.throws(() => changeKnowledge(named, { kind: "move", from: "语法", to: "语法/子级" }), /下级/);
+  assert.throws(() => changeKnowledge(named, { kind: "move", from: "语法", to: "词汇" }), /已存在/);
+  assert.throws(() => topicPath("错因/时态"));
+  assert.throws(() => topicPath("英语//时态"));
+  assert.equal(topicPath("#英语 / 时态"), "英语/时态");
+  assert.match(importPrompt(merged, "json"), /JSON 数组/);
+  assert.match(importPrompt(merged, "text"), /题干 .*标签/);
+  assert.match(importPrompt(merged, "json"), /词汇\/介词/);
+  assert.doesNotMatch(importPrompt(merged, "text"), /Secret|未分类|错因\/时态/);
+  const added = changeKnowledge(merged, { kind: "add", path: "词汇/介词", qids: ["0", "1", "2"] });
+  assert.deepEqual(added.questions[1].tags, ["词汇/介词"]);
+  const removed = changeKnowledge(added, { kind: "remove", path: "词汇", qids: ["0", "1", "2"] });
+  assert.deepEqual(removed.questions[2].tags, ["错因/粗心"]);
+  assert.deepEqual(topics(removed.questions[2].tags), []);
+  assert.deepEqual(removed.questions[1].tags, ["未分类"]);
+  assert.deepEqual(catalog(removed), catalog(merged));
+  assert.throws(() => changeKnowledge(added, { kind: "remove", path: "词汇", qids: ["0", "missing"] }));
+});
+
+test("暂停后按作答 ID 恢复错因入口，旧快照和失效 ID 不推断对应关系", () => {
+  const state = emptyState();
+  const item = parseBatchInput("I ___ here. | | am").items[0];
+  state.questions = [{ ...item, qid: "q", question_no: 1, title: "t", stem_key: "k" }];
+  state.papers = [{ id: "p1", title: "t", path: "p.md", nb_path: "n.md", created_at: today }];
+  state.paper_links = [{ qid: "q", paper_id: "p1", order: 1, local_block_id: "q1" }];
+  state.attempts = [attemptOf("q", today, false)];
+  const session = createReviewSession([{ qid: "q", paperId: "p1" }]);
+  session.submitted = true;
+  session.result = false;
+  const snapshot = toReviewSessionSnapshot(session);
+  assert.equal(restoreReviewSession(state, snapshot)?.attemptId, undefined);
+  session.attemptId = state.attempts[0].attempt_id;
+  assert.equal(restoreReviewSession(state, toReviewSessionSnapshot(session))?.attemptId, session.attemptId);
+  assert.equal(restoreReviewSession(state, { ...snapshot, attemptId: "stale" })?.attemptId, undefined);
 });
 
 console.log(`\nDomain acceptance passed: ${passed} tests`);

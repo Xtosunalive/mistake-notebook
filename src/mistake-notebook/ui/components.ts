@@ -49,6 +49,8 @@ export const TABLE_LABELS = {
   answer: "标答",
   responded: "作答",
   result: "判分",
+  topics: "知识点",
+  causes: "本次错因",
   pool: "题目池",
   title: "错题",
   links: "关联卷",

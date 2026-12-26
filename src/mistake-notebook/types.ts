@@ -117,7 +117,15 @@ export interface RoundLog {
   wrong: number;
 }
 
+export interface Knowledge {
+  /** 用户显式建立的目录，包含尚未关联题目的路径。 */
+  paths: string[];
+  /** 以 attempt_id 关联的可编辑错因，独立于只追加的作答流水。 */
+  causes: Record<string, string[]>;
+}
+
 export interface NotebookState {
+  knowledge: Knowledge;
   papers: Paper[];
   questions: Question[];
   paper_links: PaperLink[];

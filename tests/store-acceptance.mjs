@@ -242,6 +242,58 @@ for (const failure of ["部分追加", "追加后报错", "卡片写入", "笔�
 }
 
 
+test("逐次错因、同题复用和并发标注仅修改题目与标注表，旧库按需建表", async () => {
+  const { store, adapter, open, judge, paper } = await withOneMistake();
+  assert.equal(await adapter.exists("data/knowledge.json"), false);
+  const original = await adapter.read(paper.path);
+  const first = store.snapshot.attempts[0];
+  const second = await judge(store);
+  const raw = await adapter.read("data/attempts.jsonl");
+  const edit = { kind: "edit", qid: first.qid, previous: ["语法"], tags: ["语法/时态"], attemptId: first.attempt_id, causes: ["不会"] };
+  await Promise.all([store.updateKnowledge(edit), store.updateKnowledge({ kind: "create", path: "空目录" })]);
+  await assert.rejects(store.updateKnowledge(edit), /已更新/);
+  const next = { ...edit, previous: edit.tags, attemptId: second.attempt_id, causes: ["粗心", "粗心"] };
+  await store.updateKnowledge(next);
+  await assert.rejects(store.updateKnowledge({ ...next, causes: [] }), /错因已更新/);
+  await store.updateKnowledge({ ...next, previousCauses: ["粗心"], causes: ["时态混淆"] });
+  await assert.rejects(store.updateKnowledge({ ...next, attemptId: "invalid" }), /找不到/);
+  assert.equal(await adapter.read("data/attempts.jsonl"), raw);
+  assert.equal(await adapter.read(paper.path), original);
+  await store.importPaper("卷二", [{ ...question, tags: ["另一分类", "错因/审题"] }]);
+  const { snapshot } = await open();
+  assert.equal(snapshot.questions.length, 1);
+  assert.deepEqual(snapshot.questions[0].tags, ["语法/时态"]);
+  assert.deepEqual(snapshot.knowledge.paths, ["空目录"]);
+  assert.deepEqual(snapshot.attempts.map(a => snapshot.knowledge.causes[a.attempt_id]), [["不会"], ["时态混淆"], ["审题"]]);
+  assert.ok((await adapter.read("data/attempts.jsonl")).startsWith(raw));
+});
+
+test("首次导入错因绑定首做，知识点和错因跨表保存中断可恢复", async () => {
+  const { store, adapter, open, notices } = await memoryVault();
+  await store.importPaper("测试", [{ ...question, tags: ["介词", "错因/粗心"] }]);
+  const { qid, attempt_id } = store.snapshot.attempts[0];
+  assert.deepEqual(store.snapshot.questions[0].tags, ["介词"]);
+  const original = await adapter.read("data/attempts.jsonl");
+  const write = adapter.write;
+  adapter.write = async (path, text) => {
+    if (path === "data/knowledge.json.tmp") throw new Error("模拟错因保存中断");
+    return write(path, text);
+  };
+  await store.updateKnowledge({ kind: "edit", qid, tags: ["词汇/介词"], previous: ["介词"], attemptId: attempt_id,
+    previousCauses: ["粗心"], causes: ["不会"] });
+  assert.equal(notices.length, 1);
+  adapter.write = write;
+  const recovered = await open();
+  assert.deepEqual(recovered.snapshot.questions[0].tags, ["词汇/介词"]);
+  assert.deepEqual(recovered.snapshot.knowledge.causes[attempt_id], ["不会"]);
+  assert.equal(await adapter.read("data/attempts.jsonl"), original);
+  assert.equal(await adapter.exists("data/pending-save.json"), false);
+  await adapter.write("data/knowledge.json", '\uFEFF{\r\n"paths":["目录"],"causes":{}\r}');
+  assert.deepEqual((await open()).snapshot.knowledge.paths, ["目录"]);
+  await adapter.write("data/knowledge.json", '{"paths":[],"causes":{"id":1}}');
+  await assert.rejects(open(), /knowledge.json/);
+});
+
 test("导入按题库标答判分，本批重复错题只记一次", async () => {
   const { store } = await withOneMistake();
   const conflicting = { ...question, answer: "is" };

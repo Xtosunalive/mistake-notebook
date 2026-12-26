@@ -9,6 +9,7 @@ export interface ReviewSessionState {
   submitted: boolean;
   result: boolean | null;
   submittedAnswer: string;
+  attemptId?: string;
   /** 提交前这道题上一次的学生作答，只在反馈区显示，不在作答前提示。 */
   previousAnswer: string;
   /** 本轮已处理题目的结果，用于完成汇总与错题重练。 */
@@ -72,6 +73,7 @@ export function toReviewSessionSnapshot(session: ReviewSessionState): ReviewSess
     submitted: session.submitted,
     result: session.result,
     submittedAnswer: session.submittedAnswer,
+    ...(session.attemptId ? { attemptId: session.attemptId } : {}),
     previousAnswer: session.previousAnswer,
     outcomes: { ...session.outcomes },
     drafts: { ...session.drafts },
@@ -151,6 +153,9 @@ export function restoreReviewSession(state: NotebookState, raw: unknown): Review
     index,
     submitted,
     result,
+    ...(submitted && typeof record.attemptId === "string" && state.attempts.some(a =>
+      a.attempt_id === record.attemptId && a.qid === currentQidFinal && a.paper_id === items[index].paperId)
+      ? { attemptId: record.attemptId } : {}),
     submittedAnswer: submitted && typeof record.submittedAnswer === "string" ? record.submittedAnswer : "",
     previousAnswer: submitted && typeof record.previousAnswer === "string" ? record.previousAnswer : "",
     outcomes,
