@@ -103,7 +103,6 @@ src/mistake-notebook/
 - `tests/ui-baseline/` 保存浅色、深色和 `1024px` 窄宽截图基线，供人工对照。
 - `domain/`、`adapters/` 与 Vault 数据契约不因 UI 整理而改变。
 
-`prototype/mistake-notebook.html` 保留可交互 HTML 原型，供视觉和流程对照。
 
 ## 注意事项
 
