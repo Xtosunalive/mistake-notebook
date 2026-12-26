@@ -2114,12 +2114,22 @@ export class MistakeNotebookView extends ItemView {
     const content = await this.vaultContent();
     if (!this.bodyEl || token !== this.vaultRenderToken || this.activeTab !== "vault") return;
     const needsPaper = this.vaultMode === "paper" || this.vaultMode === "notebook";
+    const questionQids = new Set(this.state.questions.map((question) => question.qid));
+    const orphanAttempts = this.state.attempts.filter((attempt) => !questionQids.has(attempt.qid)).length;
+    const pruneButton = this.vaultMode === "attempts"
+      ? actionButton({
+          label: orphanAttempts ? `清理无对应题目的历史作答（${orphanAttempts}）` : "清理无对应题目的历史作答",
+          variant: "subtle",
+          size: "sm",
+          attrs: orphanAttempts ? 'id="mn-vault-prune"' : 'id="mn-vault-prune" disabled',
+        })
+      : "";
     this.bodyEl.innerHTML = collapsibleCard({
       id: "vault-card",
       title: "数据文件",
       collapsed: this.collapsedCards.has("vault-card"),
       className: "mn-vault-card",
-      body: `<div class="mn-vault-toolbar"><div class="mn-vault-modes">${modes.map(([mode, label]) => actionButton({ label, variant: this.vaultMode === mode ? "primary" : "subtle", attrs: `data-vault-mode="${mode}"` })).join("")}</div>${needsPaper && this.state.papers.length ? this.dropdownHtml({
+      body: `<div class="mn-vault-toolbar"><div class="mn-vault-modes">${modes.map(([mode, label]) => actionButton({ label, variant: this.vaultMode === mode ? "primary" : "subtle", attrs: `data-vault-mode="${mode}"` })).join("")}</div>${pruneButton}${needsPaper && this.state.papers.length ? this.dropdownHtml({
         id: "mn-vault-paper",
         label: "选择卷子",
         value: this.vaultPaperId,
@@ -2132,6 +2142,25 @@ export class MistakeNotebookView extends ItemView {
     this.bind("[data-vault-mode]", "click", (element) => {
       this.vaultMode = element.dataset.vaultMode as VaultMode;
       this.renderVault();
+    });
+    this.bindOne("#mn-vault-prune", "click", () => {
+      if (!orphanAttempts) {
+        new Notice("没有无对应题目的历史作答");
+        return;
+      }
+      new ConfirmActionModal(
+        this.app,
+        "清理无对应题目的历史作答？",
+        `将删除 ${orphanAttempts} 条找不到对应题目的作答记录，重算每日统计并移除对应的逐次错因；此操作无法撤销。`,
+        "清理作答",
+        () => {
+          void this.store.pruneOrphanAttempts().then(async (removed) => {
+            new Notice(`已清理 ${removed} 条无对应题目的历史作答`);
+            await this.reload();
+          }).catch((error: unknown) => new Notice(String(error), 8000));
+        },
+        true,
+      ).open();
     });
     this.bindDropdown("mn-vault-paper", (value) => {
       this.vaultPaperId = value;

@@ -1,4 +1,4 @@
-import type { DailyRecord, NotebookState } from "./types";
+import type { Attempt, DailyRecord, NotebookState } from "./types";
 import { DEFAULT_REVIEW_CONFIG } from "./settings";
 
 export function normalizeText(value: unknown): string {
@@ -112,6 +112,27 @@ export function todayString(date = new Date()): string {
   return `${year}-${month}-${day}`;
 }
 
+export function dayKey(timestamp: string): string {
+  const value = String(timestamp || "");
+  if (value.length <= 10) return value;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value.slice(0, 10) : todayString(date);
+}
+
+/** 由作答流水重建每日汇总，保证 daily_log 与 attempts 真源一致。 */
+export function rebuildDailyLog(attempts: Attempt[]): Record<string, DailyRecord> {
+  const log: Record<string, DailyRecord> = {};
+  for (const attempt of attempts) {
+    const date = dayKey(attempt.timestamp);
+    const current: DailyRecord = log[date] || { attempts: 0, correct: 0, wrong: 0 };
+    current.attempts += 1;
+    if (attempt.is_correct) current.correct += 1;
+    else current.wrong += 1;
+    log[date] = current;
+  }
+  return Object.fromEntries(Object.entries(log).sort(([left], [right]) => left.localeCompare(right)));
+}
+
 export function addDays(dateString: string, days: number): string {
   const [year, month, day] = dateString.split("-").map(Number);
   return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
@@ -174,6 +195,24 @@ export function reconcileMissingPapers(state: NotebookState, sourceExists: (pape
     state.cards = state.cards.filter((card) => !removedQidSet.has(card.qid));
   }
   return { removedPaperIds, removedQids };
+}
+
+export interface OrphanAttemptPruneResult {
+  removedAttemptIds: string[];
+  removedCount: number;
+}
+
+/** 清理 qid 已不在题库中的作答流水，并同步重算每日汇总、移除这些作答绑定的逐次错因。 */
+export function pruneOrphanAttempts(state: NotebookState): OrphanAttemptPruneResult {
+  const qids = new Set(state.questions.map((question) => question.qid));
+  const orphans = state.attempts.filter((attempt) => !qids.has(attempt.qid));
+  if (!orphans.length) return { removedAttemptIds: [], removedCount: 0 };
+  const removed = new Set(orphans.map((attempt) => attempt.attempt_id));
+  state.attempts = state.attempts.filter((attempt) => qids.has(attempt.qid));
+  state.daily_log = rebuildDailyLog(state.attempts);
+  const causes = Object.fromEntries(Object.entries(state.knowledge.causes).filter(([attemptId]) => !removed.has(attemptId)));
+  state.knowledge = { ...state.knowledge, causes };
+  return { removedAttemptIds: [...removed], removedCount: orphans.length };
 }
 
 export function emptyState(): NotebookState {

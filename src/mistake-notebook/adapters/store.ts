@@ -26,6 +26,8 @@ import {
   makeId,
   normalizeDailyRecord,
   nowIso,
+  pruneOrphanAttempts as pruneOrphanAttemptsFromState,
+  rebuildDailyLog,
   reconcileMissingPapers,
   questionTitle,
   safeFileName,
@@ -256,7 +258,7 @@ export class MistakeNotebookStore {
       this.readJsonLines<RoundLog>(this.path("rounds.jsonl")),
       this.readJson<NotebookState["knowledge"]>(this.path("knowledge.json"), { paths: [], causes: {} }),
     ]);
-    const daily = Object.fromEntries(
+    const dailyFromLog = Object.fromEntries(
       Object.entries(dailyLog).map(([date, record]) => [date, normalizeDailyRecord(record)]),
     );
     let nextNo = questions.reduce((max, question) => {
@@ -271,13 +273,22 @@ export class MistakeNotebookStore {
       nextNo += 1;
       return { ...question, question_no: nextNo };
     });
+    const questionTags = new Map(normalizedQuestions.map((question) => [question.qid, question.tags]));
+    let attemptsMigrated = false;
+    const normalizedAttempts = attempts.map((attempt) => {
+      if (Array.isArray(attempt.tags)) return attempt;
+      attemptsMigrated = true;
+      return { ...attempt, tags: [...(questionTags.get(attempt.qid) || [])] };
+    });
+    const daily = rebuildDailyLog(normalizedAttempts);
+    const dailyLogMigrated = JSON.stringify(daily) !== JSON.stringify(dailyFromLog);
     const state: NotebookState = {
       papers,
       knowledge: readKnowledge(knowledge),
       questions: normalizedQuestions,
       paper_links: paperLinks,
       cards: cards.map((card) => ({ ...card, archived_at: card.archived_at ?? null })),
-      attempts,
+      attempts: normalizedAttempts,
       daily_log: daily,
       config: {
         wrong_delay_days: clampInt(config.wrong_delay_days, 0, 365, DEFAULT_REVIEW_CONFIG.wrong_delay_days),
@@ -290,6 +301,13 @@ export class MistakeNotebookStore {
     };
     if (questionsMigrated) {
       await writeAtomic(this.app.vault.adapter, this.path("questions.json"), JSON.stringify(state.questions, null, 2) + "\n");
+    }
+    if (attemptsMigrated) {
+      const lines = normalizedAttempts.map((attempt) => JSON.stringify(attempt)).join("\n");
+      await writeAtomic(this.app.vault.adapter, this.path("attempts.jsonl"), lines ? lines + "\n" : "");
+    }
+    if (dailyLogMigrated) {
+      await writeAtomic(this.app.vault.adapter, this.path("daily_log.json"), JSON.stringify(daily, null, 2) + "\n");
     }
     this.state = state;
     if (pending) await this.finishSave(transaction, pending);
@@ -383,7 +401,23 @@ export class MistakeNotebookStore {
       if (await this.app.vault.adapter.exists(path)) return;
       const next = { ...this.state };
       const result = reconcileMissingPapers(next, id => id !== paperId);
-      if (result.removedPaperIds.length) await this.persist(next);
+      if (result.removedPaperIds.length) {
+        next.daily_log = rebuildDailyLog(next.attempts);
+        await this.persist(next);
+      }
+    });
+  }
+
+  /** 清理无对应题目的历史作答（用户显式触发）：重写流水并同步重算每日汇总与逐次错因。 */
+  async pruneOrphanAttempts(): Promise<number> {
+    return this.serialize(async () => {
+      const next = { ...this.state, knowledge: { ...this.state.knowledge, causes: { ...this.state.knowledge.causes } } };
+      const result = pruneOrphanAttemptsFromState(next);
+      if (!result.removedCount) return 0;
+      const lines = next.attempts.map((attempt) => JSON.stringify(attempt)).join("\n");
+      await writeAtomic(this.app.vault.adapter, this.path("attempts.jsonl"), lines ? lines + "\n" : "");
+      await this.persist(next);
+      return result.removedCount;
     });
   }
 
@@ -618,6 +652,7 @@ export class MistakeNotebookStore {
         is_correct: result.ok,
         action_taken: actionTaken,
         due_after: dueAfter,
+        tags: [...question.tags],
       });
       this.bumpDaily(next, date, result.ok);
     }
@@ -671,6 +706,7 @@ export class MistakeNotebookStore {
         is_correct: isCorrect,
         action_taken: transition.actionTaken,
         due_after: transition.dueAfter,
+        tags: [...question.tags],
       };
       const next = { ...this.state, cards, attempts: [...this.state.attempts, attempt], daily_log: { ...this.state.daily_log } };
       this.bumpDaily(next, date, isCorrect);

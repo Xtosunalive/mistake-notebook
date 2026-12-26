@@ -206,6 +206,49 @@ test("改名和整目录移动后按新地址写随卷笔记，确认删除时�
   assert.equal(snapshot.attempts.length, 3);
 });
 
+test("删除原卷保留带标签快照的作答，孤儿清理重写流水并重算每日统计", async () => {
+  const { adapter, open, store, paper, judge } = await withOneMistake();
+  await judge(store);
+  assert.deepEqual(store.snapshot.attempts.map((attempt) => attempt.tags), [["语法"], ["语法"]]);
+  await adapter.remove(paper.path);
+  await store.removeDeletedPaper(paper.path, paper.id);
+  const afterDelete = (await open()).snapshot;
+  assert.equal(afterDelete.papers.length, 0);
+  assert.equal(afterDelete.questions.length, 0);
+  assert.equal(afterDelete.attempts.length, 2, "作答流水不随卷子清理");
+  assert.deepEqual(
+    Object.values(afterDelete.daily_log).reduce((sum, day) => ({
+      attempts: sum.attempts + day.attempts, correct: sum.correct + day.correct, wrong: sum.wrong + day.wrong,
+    }), { attempts: 0, correct: 0, wrong: 0 }),
+    { attempts: 2, correct: 0, wrong: 2 },
+  );
+  assert.equal(await store.pruneOrphanAttempts(), 2);
+  const afterPrune = (await open()).snapshot;
+  assert.equal(afterPrune.attempts.length, 0);
+  assert.deepEqual(afterPrune.daily_log, {});
+  assert.equal(await adapter.read(store.path("attempts.jsonl")), "");
+  assert.equal(await store.pruneOrphanAttempts(), 0);
+});
+
+test("旧作答流水加载时按题目回填标签快照，并修正与流水不一致的每日统计", async () => {
+  const { adapter, open, store } = await withOneMistake();
+  const path = store.path("attempts.jsonl");
+  const rows = (await adapter.read(path)).trim().split("\n").map((line) => {
+    const row = JSON.parse(line);
+    delete row.tags;
+    return JSON.stringify(row);
+  });
+  await adapter.write(path, rows.join("\n") + "\n");
+  await adapter.write(store.path("daily_log.json"), "{}\n");
+  const reopened = await open();
+  assert.deepEqual(reopened.snapshot.attempts[0].tags, ["语法"]);
+  const saved = (await adapter.read(path)).trim().split("\n").map((line) => JSON.parse(line));
+  assert.deepEqual(saved[0].tags, ["语法"]);
+  assert.equal(Object.values(reopened.snapshot.daily_log).reduce((sum, day) => sum + day.attempts, 0), 1);
+  const dailySaved = JSON.parse(await adapter.read(store.path("daily_log.json")));
+  assert.equal(Object.values(dailySaved).reduce((sum, day) => sum + day.attempts, 0), 1);
+});
+
 test("仅补全自己的草稿，导入前检查原文版本", async () => {
   const { adapter, store } = await memoryVault();
   const { path } = await store.createPaperDraft("手填");

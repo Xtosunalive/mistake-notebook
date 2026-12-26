@@ -1,18 +1,13 @@
 import type { NotebookState } from "../types";
-import { addDays, todayString } from "../utils";
+import { addDays, dayKey, todayString } from "../utils";
+
+export { dayKey };
 
 export interface DayPoint {
   date: string;
   attempts: number;
   correct: number;
   wrong: number;
-}
-
-export function dayKey(timestamp: string): string {
-  const value = String(timestamp || "");
-  if (value.length <= 10) return value;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value.slice(0, 10) : todayString(date);
 }
 
 /** 按真实日期聚合作答流水；daily_log 可能滞后，统计一律以 attempts 为准。 */

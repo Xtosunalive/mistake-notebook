@@ -25,14 +25,17 @@ export function reviewMetrics(state: NotebookState): {
   };
 }
 
+/** 题目标签以现存题目为准；题目删除后回退到该次作答保存的标签快照。 */
+function attemptTags(attempt: Attempt, question: Question | undefined): string[] {
+  return question ? question.tags : (attempt.tags || []);
+}
+
 export function errorDistribution(state: NotebookState): Array<{ tag: string; count: number }> {
   const questionMap = new Map(state.questions.map((question) => [question.qid, question]));
   const counts = new Map<string, number>();
   for (const attempt of state.attempts) {
     if (attempt.is_correct) continue;
-    const question = questionMap.get(attempt.qid);
-    if (!question) continue;
-    for (const tag of question.tags) counts.set(tag, (counts.get(tag) || 0) + 1);
+    for (const tag of attemptTags(attempt, questionMap.get(attempt.qid))) counts.set(tag, (counts.get(tag) || 0) + 1);
   }
   return [...counts.entries()]
     .map(([tag, count]) => ({ tag, count }))
@@ -50,14 +53,12 @@ export interface TagStat {
 export type TagMetric = "wrong" | "rate";
 
 export function tagStats(state: NotebookState, start: string, end: string, metric: TagMetric = "rate"): TagStat[] {
-  const tagsById = new Map(state.questions.map(question => [question.qid, topics(question.tags)]));
+  const questionMap = new Map(state.questions.map(question => [question.qid, question]));
   const stats = new Map<string, { attempts: number; wrong: number; questions: Set<string> }>();
   for (const attempt of state.attempts) {
     const date = dayKey(attempt.timestamp);
     if (date < start || date > end) continue;
-    const tags = tagsById.get(attempt.qid);
-    if (!tags) continue;
-    for (const tag of tags) {
+    for (const tag of topics(attemptTags(attempt, questionMap.get(attempt.qid)))) {
       const current = stats.get(tag) || { attempts: 0, wrong: 0, questions: new Set<string>() };
       current.attempts += 1;
       if (!attempt.is_correct) current.wrong += 1;
