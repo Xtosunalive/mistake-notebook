@@ -3,7 +3,7 @@ import { choiceKey, choiceOptions } from "../domain/grading";
 import { attemptsForQuestion } from "../domain/review";
 import { liveStatus } from "../domain/scheduler";
 import type { NotebookState, Question } from "../types";
-import { escapeHtml, formatTime, todayString } from "../utils";
+import { escapeHtml, formatTime, questionDisplayTitle, todayString } from "../utils";
 import { displayAnswer } from "../adapters/markdown";
 import { TABLE_LABELS, actionButton, dataTable, resultStatus, statusPill } from "./components";
 
@@ -128,6 +128,7 @@ export class QuestionDetailModal extends AppModal {
         <div class="mn-detail-meta">
           <span class="mn-tag mn-detail-type">${questionTypeLabel(question)}</span>
           ${renderDetailTags(question.tags)}
+          ${this.props.onEdit ? actionButton({ label: "编辑知识点", attrs: "data-edit-topic", size: "sm" }) : ""}
         </div>
         ${attempts.length
           ? `<div class="mn-detail-stats">
@@ -170,6 +171,10 @@ export class QuestionDetailModal extends AppModal {
         this.props.onOpenPaper?.(paperId, this.props.questionId);
       });
     });
+    this.contentEl.querySelector("[data-edit-topic]")?.addEventListener("click", () => {
+      this.close();
+      this.props.onEdit?.(question.qid);
+    });
     const practiceButton = this.contentEl.querySelector<HTMLButtonElement>("[data-detail-practice]");
     if (practiceButton && links.length && this.props.onStartPractice) {
       practiceButton.addEventListener("click", () => {
@@ -187,6 +192,7 @@ export class QuestionHistoryModal extends AppModal {
     private state: NotebookState,
     private qid: string,
     private onJump: (paperId: string, qid: string) => void,
+    private editCause: (id: string) => void,
   ) {
     super(app, { size: "lg", className: "mn-question-history" });
   }
@@ -198,7 +204,7 @@ export class QuestionHistoryModal extends AppModal {
     const attempts = attemptsForQuestion(this.state.attempts, this.qid);
     const links = this.state.paper_links.filter((link) => link.qid === this.qid);
     this.setFrame({
-      header: `<div class="mn-app-modal-title-row"><h2 class="mn-app-modal-title">${escapeHtml(question.title)}</h2>${card ? statusPill(liveStatus(card, todayString())) : ""}</div>`,
+      header: `<div class="mn-app-modal-title-row"><h2 class="mn-app-modal-title">${escapeHtml(questionDisplayTitle(question.stem))}</h2>${card ? statusPill(liveStatus(card, todayString())) : ""}</div>`,
       body: `
         <div class="mn-modal-links">${links.map((link) => {
           const paper = this.state.papers.find((item) => item.id === link.paper_id);
@@ -211,6 +217,7 @@ export class QuestionHistoryModal extends AppModal {
             { key: "scene", label: TABLE_LABELS.scene, width: "116px" },
             { key: "responded", label: TABLE_LABELS.responded, mono: true },
             { key: "result", label: TABLE_LABELS.result, width: "92px" },
+            { key: "causes", label: TABLE_LABELS.causes, width: "130px" },
             { key: "due", label: TABLE_LABELS.due, width: "108px", mono: true, nowrap: true },
           ],
           rows: attempts.map((attempt, index) => ({
@@ -219,12 +226,22 @@ export class QuestionHistoryModal extends AppModal {
             scene: `${attempt.scene === "first_attempt" ? "首做" : "重做"} / ${attempt.judge_mode === "manual_mark" ? "勾判" : "自动"}`,
             responded: escapeHtml(displayAnswer(attempt.student_answer)),
             result: resultStatus(attempt.is_correct),
+            causes: attempt.is_correct || !attempt.attempt_id ? "—" : actionButton({
+              label: escapeHtml(this.state.knowledge.causes[attempt.attempt_id]?.join("、") || "标注错因"),
+              size: "sm", attrs: `data-edit-cause="${escapeHtml(attempt.attempt_id)}"`,
+            }),
             due: escapeHtml(attempt.due_after || "—"),
           })),
           empty: "暂无作答流水",
         })}
         ${attempts.length ? `<div class="mn-last-action"><strong>最近一次状态变更</strong><p>${escapeHtml(attempts[attempts.length - 1].action_taken)}</p></div>` : ""}
       `,
+    });
+    this.contentEl.querySelectorAll<HTMLElement>("[data-edit-cause]").forEach(button => {
+      button.onclick = () => {
+        this.close();
+        this.editCause(button.dataset.editCause);
+      };
     });
     this.contentEl.querySelectorAll<HTMLElement>("[data-modal-jump]").forEach((button) => {
       button.addEventListener("click", () => {

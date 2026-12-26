@@ -1,3 +1,4 @@
+import { topics } from "./knowledge";
 import { dayKey } from "./analysis";
 import type { Attempt, NotebookState, Question } from "../types";
 
@@ -49,14 +50,14 @@ export interface TagStat {
 export type TagMetric = "wrong" | "rate";
 
 export function tagStats(state: NotebookState, start: string, end: string, metric: TagMetric = "rate"): TagStat[] {
-  const questionMap = new Map(state.questions.map((question) => [question.qid, question]));
+  const tagsById = new Map(state.questions.map(question => [question.qid, topics(question.tags)]));
   const stats = new Map<string, { attempts: number; wrong: number; questions: Set<string> }>();
   for (const attempt of state.attempts) {
     const date = dayKey(attempt.timestamp);
     if (date < start || date > end) continue;
-    const question = questionMap.get(attempt.qid);
-    if (!question) continue;
-    for (const tag of new Set(question.tags)) {
+    const tags = tagsById.get(attempt.qid);
+    if (!tags) continue;
+    for (const tag of tags) {
       const current = stats.get(tag) || { attempts: 0, wrong: 0, questions: new Set<string>() };
       current.attempts += 1;
       if (!attempt.is_correct) current.wrong += 1;

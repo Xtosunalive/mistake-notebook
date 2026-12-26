@@ -33,12 +33,12 @@ import {
   stripBom,
   todayString,
 } from "../utils";
+import { changeKnowledge, readKnowledge, type KnowledgeChange } from "../domain/knowledge";
+import { editQuestion, prepareQuestion, type QuestionInput } from "../domain/question-edit";
 import { planImport } from "../domain/import-plan";
 import {
-  applyCorrect,
+  schedulePractice,
   applyManualMastered,
-  applyWrong,
-  createWrongCard,
   currentRoundStats,
   scanDueCards,
 } from "../domain/scheduler";
@@ -245,7 +245,7 @@ export class MistakeNotebookStore {
     const transaction = new VaultTransaction(this.app.vault.adapter, this.dataFolder);
     const pending = await transaction.recover();
     await this.ensureStorage();
-    const [questions, paperLinks, cards, papers, config, dailyLog, attempts, rounds] = await Promise.all([
+    const [questions, paperLinks, cards, papers, config, dailyLog, attempts, rounds, knowledge] = await Promise.all([
       this.readJson<Question[]>(this.path("questions.json"), []),
       this.readJson<NotebookState["paper_links"]>(this.path("paper_links.json"), []),
       this.readJson<Card[]>(this.path("cards.json"), []),
@@ -254,6 +254,7 @@ export class MistakeNotebookStore {
       this.readJson<Record<string, unknown>>(this.path("daily_log.json"), {}),
       this.readJsonLines<Attempt>(this.path("attempts.jsonl")),
       this.readJsonLines<RoundLog>(this.path("rounds.jsonl")),
+      this.readJson<NotebookState["knowledge"]>(this.path("knowledge.json"), { paths: [], causes: {} }),
     ]);
     const daily = Object.fromEntries(
       Object.entries(dailyLog).map(([date, record]) => [date, normalizeDailyRecord(record)]),
@@ -272,6 +273,7 @@ export class MistakeNotebookStore {
     });
     const state: NotebookState = {
       papers,
+      knowledge: readKnowledge(knowledge),
       questions: normalizedQuestions,
       paper_links: paperLinks,
       cards: cards.map((card) => ({ ...card, archived_at: card.archived_at ?? null })),
@@ -308,6 +310,10 @@ export class MistakeNotebookStore {
       for (const link of next.paper_links) {
         if (affected.has(link.qid)) notebooks.add(link.paper_id);
       }
+    }
+    // 旧库首次编辑目录或记录错因时才建立新表，之后和题目一起参与中断恢复。
+    if (next.knowledge !== this.state.knowledge && !(await this.app.vault.adapter.exists(this.path("knowledge.json")))) {
+      await writeAtomic(this.app.vault.adapter, this.path("knowledge.json"), JSON.stringify(this.state.knowledge) + "\n");
     }
     const pending = await transaction.prepare(this.state, next, [...notebooks], source);
     this.state = next;
@@ -476,139 +482,164 @@ export class MistakeNotebookStore {
     state.daily_log[date] = current;
   }
 
-  async importPaper(title: string, items: ParsedQuestion[], sourcePath = "", expectedSource?: string): Promise<ImportResult> {
+  async saveQuestion(input: QuestionInput, previous?: Question): Promise<void> {
     return this.serialize(async () => {
-      if (!items.length) throw new Error("没有可导入的题目");
-      if (items.some((item) => !item.answer.trim())) throw new Error("存在缺少标答的题目，请补齐后再导入");
-      const date = todayString();
-      const timestamp = nowIso();
-      const paperTitle = safeFileName(title.trim() || `新建卷-${date}`);
-      const { accepted, skipped, wrong, added, reused } = planImport(this.state.questions, items);
-      const importKey = stemKey(`${paperTitle}\n${accepted.map(row => row.key).join("\n")}`);
-      const existingPaper = this.state.papers.find((entry) => entry.import_key === importKey);
-      if (existingPaper) throw new Error(`该批次已导入过：${existingPaper.title}。如需重导，请先修改卷子标题或内容`);
-      const rawSourcePath = sourcePath.trim();
-      const normalizedSourcePath = rawSourcePath ? normalizePath(rawSourcePath) : "";
-      if (normalizedSourcePath && !(await this.app.vault.adapter.exists(normalizedSourcePath))) {
-        throw new Error(`导入来源不存在：${normalizedSourcePath}`);
+      if (previous) {
+        await this.persist(editQuestion(this.state, previous, input), [previous.qid]);
+        return;
       }
-      if (normalizedSourcePath && !/\.md$/i.test(normalizedSourcePath)) {
-        throw new Error(`导入来源必须是 Markdown 文件：${normalizedSourcePath}`);
-      }
-      if (normalizedSourcePath && this.state.papers.some((entry) => entry.path === normalizedSourcePath)) {
-        throw new Error(`该 Markdown 已经登记为一份卷子：${normalizedSourcePath}`);
-      }
-      const raw = normalizedSourcePath ? await this.app.vault.adapter.read(normalizedSourcePath) : null;
-      if (expectedSource !== undefined && raw !== expectedSource) throw new Error("原卷已修改，请重新读取并检查后导入");
-      const generated = raw !== null && isPaperDraft(normalizedSourcePath, raw);
-      const paperTemplate = await this.readTemplate(PAPER_TEMPLATE_FILE, DEFAULT_PAPER_TEMPLATE);
-      const paths = normalizedSourcePath ? this.paperPaths(paperTitle, normalizedSourcePath) : await this.allocatePaperPaths(paperTitle);
-      if (this.state.papers.some(item => [item.path, item.nb_path].some(path => path === paths.path || path === paths.nb_path))) {
-        throw new Error("目标文件已登记，请核对卷子路径");
-      }
-      if (await this.app.vault.adapter.exists(paths.nb_path)) {
-        throw new Error(`目标错题本已存在：${paths.nb_path}。请先确认是否重复导入`);
-      }
-      const paperId = generated ? draftId(normalizedSourcePath) : makeId("paper");
-      if (this.state.papers.some((entry) => entry.id === paperId)) {
-        throw new Error(`原卷标识已存在：${paperId}。请新建一份原卷再导入`);
-      }
-      const markdownContract: Paper["markdown_contract"] = normalizedSourcePath
-        ? generated
-          ? "structured"
-          : "heading"
-        : usesStructuredTemplate(paperTemplate)
-          ? "structured"
-          : "heading";
-      const paper: Paper = {
-        id: paperId,
-        title: paperTitle,
-        ...paths,
-        created_at: date,
-        markdown_contract: markdownContract,
-        import_key: importKey,
-      };
-      const next = {
-        ...this.state,
-        papers: [...this.state.papers, paper],
-        questions: [...this.state.questions],
-        paper_links: [...this.state.paper_links],
-        cards: structuredClone(this.state.cards),
-        daily_log: { ...this.state.daily_log },
-      };
-      const newAttempts: Attempt[] = [];
-      for (const { item, key, existing, result } of accepted) {
-        let question = existing;
-        if (!question) {
-          question = {
-            qid: this.nextQuestionId(next, key),
-            question_no: this.nextQuestionNo(next),
-            title: questionTitle(item.stem),
-            type: item.type,
-            stem: item.stem,
-            stem_key: key,
-            options: [...item.options],
-            answer: item.answer,
-            explain: item.explain,
-            tags: [...item.tags],
-          };
-          next.questions.push(question);
-        }
+      const item = prepareQuestion(input);
+      const key = stemKey(item.stem);
+      if (this.state.questions.some(q => q.stem_key === key)) throw new Error("题库已存在相同题干");
+      const title = "单题-" + this.nextQuestionNo(this.state);
+      const paths = this.paperPaths(title);
+      const adapter = this.app.vault.adapter;
+      const taken = await adapter.exists(paths.path) || await adapter.exists(paths.nb_path);
+      await this.importBatch(taken ? title + "-" + makeId("q") : title, [item]);
+    });
+  }
 
-        const localBlockId = `q${String(item.order).padStart(2, "0")}-${question.qid.replace(/^q-/, "").slice(0, 8)}`;
-        if (!next.paper_links.some((entry) => entry.paper_id === paper.id && entry.qid === question.qid)) {
-          next.paper_links.push({
-            paper_id: paper.id,
-            qid: question.qid,
-            order: item.order,
-            local_block_id: localBlockId,
-          });
-        }
-        if (!result) continue;
-        let dueAfter: string | null = null;
-        let actionTaken = "首作答对；不收录错题本";
-        if (!result.ok) {
-          let card = next.cards.find((entry) => entry.qid === question.qid);
-          if (card) {
-            const transition = applyWrong(card, item.student_answer, next.config, date, timestamp);
-            dueAfter = transition.dueAfter;
-            actionTaken = transition.actionTaken;
-          } else {
-            const created = createWrongCard(question.qid, item.student_answer, next.config, date, timestamp);
-            card = created.card;
-            next.cards.push(card);
-            dueAfter = created.transition.dueAfter;
-            actionTaken = created.transition.actionTaken;
-          }
-        } else {
-          const existing = next.cards.find((entry) => entry.qid === question.qid);
-          dueAfter = existing?.schedule.due_date ?? null;
-          if (existing) actionTaken = "首作答对；保留该题既有复习状态";
-        }
+  async importPaper(title: string, items: ParsedQuestion[], sourcePath = "", expectedSource?: string): Promise<ImportResult> {
+    return this.serialize(() => this.importBatch(title, items, sourcePath, expectedSource));
+  }
 
-        newAttempts.push({
-          attempt_id: makeId("att"),
-          qid: question.qid,
-          timestamp,
-          scene: "first_attempt",
-          judge_mode: "auto",
+  private async importBatch(title: string, items: ParsedQuestion[], sourcePath = "", expectedSource?: string): Promise<ImportResult> {
+    if (!items.length) throw new Error("没有可导入的题目");
+    if (items.some((item) => !item.answer.trim())) throw new Error("存在缺少标答的题目，请补齐后再导入");
+    const date = todayString();
+    const timestamp = nowIso();
+    const paperTitle = safeFileName(title.trim() || `新建卷-${date}`);
+    const { accepted, skipped, wrong, added, reused } = planImport(this.state.questions, items);
+    const importKey = stemKey(`${paperTitle}\n${accepted.map(row => row.key).join("\n")}`);
+    const existingPaper = this.state.papers.find((entry) => entry.import_key === importKey);
+    if (existingPaper) throw new Error(`该批次已导入过：${existingPaper.title}。如需重导，请先修改卷子标题或内容`);
+    const rawSourcePath = sourcePath.trim();
+    const normalizedSourcePath = rawSourcePath ? normalizePath(rawSourcePath) : "";
+    if (normalizedSourcePath && !(await this.app.vault.adapter.exists(normalizedSourcePath))) {
+      throw new Error(`导入来源不存在：${normalizedSourcePath}`);
+    }
+    if (normalizedSourcePath && !/\.md$/i.test(normalizedSourcePath)) {
+      throw new Error(`导入来源必须是 Markdown 文件：${normalizedSourcePath}`);
+    }
+    if (normalizedSourcePath && this.state.papers.some((entry) => entry.path === normalizedSourcePath)) {
+      throw new Error(`该 Markdown 已经登记为一份卷子：${normalizedSourcePath}`);
+    }
+    const raw = normalizedSourcePath ? await this.app.vault.adapter.read(normalizedSourcePath) : null;
+    if (expectedSource !== undefined && raw !== expectedSource) throw new Error("原卷已修改，请重新读取并检查后导入");
+    const generated = raw !== null && isPaperDraft(normalizedSourcePath, raw);
+    const paperTemplate = await this.readTemplate(PAPER_TEMPLATE_FILE, DEFAULT_PAPER_TEMPLATE);
+    const paths = normalizedSourcePath ? this.paperPaths(paperTitle, normalizedSourcePath) : await this.allocatePaperPaths(paperTitle);
+    if (this.state.papers.some(item => [item.path, item.nb_path].some(path => path === paths.path || path === paths.nb_path))) {
+      throw new Error("目标文件已登记，请核对卷子路径");
+    }
+    if (await this.app.vault.adapter.exists(paths.nb_path)) {
+      throw new Error(`目标错题本已存在：${paths.nb_path}。请先确认是否重复导入`);
+    }
+    const paperId = generated ? draftId(normalizedSourcePath) : makeId("paper");
+    if (this.state.papers.some((entry) => entry.id === paperId)) {
+      throw new Error(`原卷标识已存在：${paperId}。请新建一份原卷再导入`);
+    }
+    const markdownContract: Paper["markdown_contract"] = normalizedSourcePath
+      ? generated
+        ? "structured"
+        : "heading"
+      : usesStructuredTemplate(paperTemplate)
+        ? "structured"
+        : "heading";
+    const paper: Paper = {
+      id: paperId,
+      title: paperTitle,
+      ...paths,
+      created_at: date,
+      markdown_contract: markdownContract,
+      import_key: importKey,
+    };
+    const next = {
+      ...this.state,
+      papers: [...this.state.papers, paper],
+      questions: [...this.state.questions],
+      paper_links: [...this.state.paper_links],
+      cards: structuredClone(this.state.cards),
+      daily_log: { ...this.state.daily_log },
+    };
+    const newAttempts: Attempt[] = [];
+    const importedCauses: Record<string, string[]> = {};
+    for (const { item, key, existing, result, labels, causes } of accepted) {
+      let question = existing;
+      if (!question) {
+        question = {
+          qid: this.nextQuestionId(next, key),
+          question_no: this.nextQuestionNo(next),
+          title: questionTitle(item.stem),
+          type: item.type,
+          stem: item.stem,
+          stem_key: key,
+          options: [...item.options],
+          answer: item.answer,
+          explain: item.explain,
+          tags: labels,
+        };
+        next.questions.push(question);
+      }
+
+      const localBlockId = `q${String(item.order).padStart(2, "0")}-${question.qid.replace(/^q-/, "").slice(0, 8)}`;
+      if (!next.paper_links.some((entry) => entry.paper_id === paper.id && entry.qid === question.qid)) {
+        next.paper_links.push({
           paper_id: paper.id,
-          source_ref: `${paper.path}#${questionHeading(item.order, question)}`,
-          student_answer: item.student_answer,
-          is_correct: result.ok,
-          action_taken: actionTaken,
-          due_after: dueAfter,
+          qid: question.qid,
+          order: item.order,
+          local_block_id: localBlockId,
         });
-        this.bumpDaily(next, date, result.ok);
+      }
+      if (!result) continue;
+      let dueAfter: string | null = null;
+      let actionTaken = "首作答对；不收录错题本";
+      if (!result.ok) {
+        const transition = schedulePractice(next.cards, question.qid, false, item.student_answer, next.config, date, timestamp);
+        dueAfter = transition.dueAfter;
+        actionTaken = transition.actionTaken;
+      } else {
+        const existing = next.cards.find((entry) => entry.qid === question.qid);
+        dueAfter = existing?.schedule.due_date ?? null;
+        if (existing) actionTaken = "首作答对；保留该题既有复习状态";
       }
 
-      next.attempts = next.attempts.concat(newAttempts);
-      const qids = next.paper_links.filter(link => link.paper_id === paper.id).map(link => link.qid);
-      if (normalizedSourcePath && await this.app.vault.adapter.read(normalizedSourcePath) !== raw) {
-        throw new Error("原卷已修改，请重新读取并检查后导入");
-      }
-      await this.persist(next, qids, !normalizedSourcePath || generated ? { paperId, original: raw } : undefined);
-      return { paper, added, reused, wrong, attempts: newAttempts.length, skipped };
+      const attemptId = makeId("att");
+      if (causes.length) importedCauses[attemptId] = causes;
+      newAttempts.push({
+        attempt_id: attemptId,
+        qid: question.qid,
+        timestamp,
+        scene: "first_attempt",
+        judge_mode: "auto",
+        paper_id: paper.id,
+        source_ref: `${paper.path}#${questionHeading(item.order, question)}`,
+        student_answer: item.student_answer,
+        is_correct: result.ok,
+        action_taken: actionTaken,
+        due_after: dueAfter,
+      });
+      this.bumpDaily(next, date, result.ok);
+    }
+
+    if (Object.keys(importedCauses).length) {
+      next.knowledge = { ...next.knowledge, causes: { ...next.knowledge.causes, ...importedCauses } };
+    }
+    next.attempts = next.attempts.concat(newAttempts);
+    const qids = next.paper_links.filter(link => link.paper_id === paper.id).map(link => link.qid);
+    if (normalizedSourcePath && await this.app.vault.adapter.read(normalizedSourcePath) !== raw) {
+      throw new Error("原卷已修改，请重新读取并检查后导入");
+    }
+    await this.persist(next, qids, !normalizedSourcePath || generated ? { paperId, original: raw } : undefined);
+    return { paper, added, reused, wrong, attempts: newAttempts.length, skipped };
+  }
+
+  async updateKnowledge(change: KnowledgeChange, active?: () => boolean): Promise<void> {
+    return this.serialize(async () => {
+      if (active && !active()) throw new Error("分析已停止，请重新开始");
+      const next = changeKnowledge(this.state, change);
+      if (next.knowledge === this.state.knowledge && next.questions === this.state.questions) return;
+      await this.persist(next);
     });
   }
 
@@ -621,16 +652,13 @@ export class MistakeNotebookStore {
   ): Promise<Attempt> {
     return this.serialize(async () => {
       const cards = this.state.cards.map(entry => entry.qid === qid ? structuredClone(entry) : entry);
-      const card = cards.find(entry => entry.qid === qid);
       const paper = this.state.papers.find((entry) => entry.id === paperId);
       const link = this.state.paper_links.find((entry) => entry.paper_id === paperId && entry.qid === qid);
       const question = this.state.questions.find((entry) => entry.qid === qid);
-      if (!card || !paper || !link || !question) throw new Error("题目、卷子或挂载关系不存在，请刷新后重试");
+      if (!paper || !link || !question) throw new Error("题目、卷子或挂载关系不存在，请刷新后重试");
       const date = todayString();
       const timestamp = nowIso();
-      const transition = isCorrect
-        ? applyCorrect(card, studentAnswer, this.state.config, date, timestamp)
-        : applyWrong(card, studentAnswer, this.state.config, date, timestamp);
+      const transition = schedulePractice(cards, qid, isCorrect, studentAnswer, this.state.config, date, timestamp);
       const attempt: Attempt = {
         attempt_id: makeId("att"),
         qid,

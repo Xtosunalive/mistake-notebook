@@ -1,4 +1,5 @@
 import { App, Notice, PluginSettingTab, Setting } from "obsidian";
+import { TopicConnectionModal } from "./ui/topic-connection";
 import type MistakeNotebookPlugin from "./main";
 import { cleanFolder } from "./utils";
 import { DEFAULT_SETTINGS } from "./settings";
@@ -20,6 +21,11 @@ export class MistakeNotebookSettingTab extends PluginSettingTab {
       text: "题目、挂载、调度、流水和每日统计分离保存；原卷与随卷错题本使用普通 Markdown 双向链接。",
       cls: "setting-item-description",
     });
+
+    new Setting(containerEl)
+      .setName("AI 整理知识点")
+      .setDesc("连接模型、测试接口，或开启导入后自动整理未分类题。")
+      .addButton(button => button.setButtonText("AI 整理设置").onClick(() => new TopicConnectionModal(this.app).open()));
 
     new Setting(containerEl)
       .setName("数据目录")

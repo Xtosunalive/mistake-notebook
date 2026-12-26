@@ -19,7 +19,10 @@ const markdown = readFileSync(join(sourceRoot, "adapters/markdown.ts"), "utf8");
 const settings = readFileSync(join(sourceRoot, "settings.ts"), "utf8");
 const settingsTab = readFileSync(join(sourceRoot, "settings-tab.ts"), "utf8");
 // 界面文案来源包含设置页与示例正文：示例会被原样贴进导入框并出现在预览表格里。
-const uiSource = [view, components, modals, analysisCards].join("\n");
+const topicManager = readFileSync(join(sourceRoot, "ui/topic-manager.ts"), "utf8");
+const topicEditor = readFileSync(join(sourceRoot, "ui/topic-editor.ts"), "utf8");
+const library = ["question-library", "topic-suggestions", "question-editor", "topic-connection"].map(name => readFileSync(join(sourceRoot, "ui", name + ".ts"), "utf8")).join("\n");
+const uiSource = [view, components, modals, analysisCards, topicManager, topicEditor, library].join("\n");
 const uiTextSource = [uiSource, settings, settingsTab].join("\n");
 
 function declarations(body, property) {
@@ -357,7 +360,8 @@ test("学习分析只保留成效、诊断与行动，复盘错题库只放错�
   assert.match(view, /this\.analysisCards\.destroy\(/, "离开分析时应销毁条形图");
   assert.doesNotMatch(analysis, /forgettingCurve|mn-curve-card|mn-analysis-policy|mn-complete-round/, "低价值理论图表、策略编辑和轮次操作不应留在学习分析");
   const tabsBlock = view.slice(view.indexOf("const TABS"), view.indexOf("export class MistakeNotebookView"));
-  assert.doesNotMatch(tabsBlock, /id: "import"|id: "bank"/, "导入与题库不得占主导航页签");
+  assert.doesNotMatch(tabsBlock, /id: "import"|id: "bank"/, "导入与旧队列不得占主导航页签");
+  assert.match(tabsBlock, /id: "notebook", label: "题库"/, "题库应整合卷子与错题本");
   assert.match(tabsBlock, /id: "review", label: "学习分析"/, "主导航应包含「学习分析」名词页签");
   assert.match(view, /actionButton\(\{ label: "导入卷子", variant: "primary", icon: "plus", className: "mn-nav-import", attrs: 'data-tab="import"' \}\)/, "导入卷子主按钮应放在主导航右侧");
   assert.doesNotMatch(view, /iconButton\(\{ icon: "(chart-line|database)"/, "顶栏不再放学习分析与数据文件图标按钮");
@@ -401,6 +405,26 @@ test("巩固间隔按艾宾浩斯阶梯逐次拉长", () => {
   assert.match(scheduler, /2 \*\* step/, "间隔没有按次数翻倍");
   assert.match(scheduler, /Math\.min\([^)]*60\)/, "间隔缺少上限保护");
   assert.equal((scheduler.match(/consolidationIntervalDays\(config, card\.schedule\.streak\)/g) || []).length, 2, "两处巩固排期都应走扩张间隔");
+});
+
+test("全卷已分类时仍可复核，导入成功后触发自动整理", () => {
+  assert.match(library, /AI 整理知识点/);
+  assert.match(library, /this\.missing\.length \? "missing" : "review"/);
+  assert.match(library, /review \|\| this\.suggestions\.length \? "" : "checked"/);
+  assert.match(view, /await this\.store\.importPaper[\s\S]*?this\.topicAnalysis\.start\(result\.paper\.id\)/);
+  assert.match(settingsTab, /new TopicConnectionModal/);
+});
+
+test("知识点管理、导入提示和错因编辑入口贯通", () => {
+  assert.match(analysisCards, /data-manage-topics/);
+  assert.match(topicManager, /data-find-topic/);
+  assert.match(topicEditor, /extends SuggestModal/);
+  assert.match(view, /writeText\(importPrompt\(this.state, this.importFormat\)/);
+  assert.match(view, /TABLE_LABELS.topics/);
+  assert.match(view, /submitted \? "" : .<details class="mn-topic-reveal"/);
+  assert.match(view, /session.attemptId = attempt.attempt_id/);
+  assert.match(modals, /data-edit-cause/);
+  assert.match(modals, /data-edit-topic/);
 });
 
 test("学习分析骨架对齐成效、诊断与行动", () => {

@@ -186,6 +186,7 @@ export function emptyState(): NotebookState {
     daily_log: {},
     config: { ...DEFAULT_REVIEW_CONFIG },
     rounds: [],
+    knowledge: { paths: [], causes: {} },
   };
 }
 

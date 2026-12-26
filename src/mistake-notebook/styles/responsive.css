@@ -32,10 +32,6 @@
     padding: 16px 12px 24px;
   }
 
-  .mn-analysis-tag-card .mn-card-head-actions .mn-search-box {
-    width: 122px;
-  }
-
   .mn-analysis-cards .mn-card-head,
   .mn-analysis-tools,
   .mn-overview-card .mn-card-head {
@@ -68,6 +64,22 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
+}
+
+@container mn (max-width: 420px) {
+  .mn-header-inner {
+    padding: 0 10px;
+    gap: 4px;
+  }
+
+  .mn-root button.mn-tab {
+    padding: 0 6px;
+  }
+
+  .mn-root button.mn-button.mn-nav-import {
+    padding: 0 8px;
+    margin-right: 0;
+  }
 }
 
 @container mn (max-width: 520px) {
