@@ -1,5 +1,17 @@
 /* 通用组件：统一令牌、轻状态与紧凑信息层级。 */
 /* 宿主给 small 的默认字阶不在四档内，这里统一收口，避免表格与图表里漏出 10px。 */
+.mn-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 .mn-root small,
 .mn-modal small {
   font-size: var(--mn-font-xs);
