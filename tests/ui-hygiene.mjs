@@ -333,15 +333,16 @@ test("学习分析只保留成效、诊断与行动，复盘错题库只放错�
   const analysisEnd = view.indexOf("private async vaultContent");
   assert.ok(analysisStart > 0 && analysisEnd > analysisStart, "找不到学习分析模板");
   const analysis = view.slice(analysisStart, analysisEnd);
-  assert.match(analysis, /mn-bars-svg/, "学习分析缺少按天趋势");
+  assert.match(analysis, /mn-analysis-canvas/, "学习分析缺少按天趋势");
   assert.match(analysis, /mn-analysis-tag-card/, "学习分析缺少知识点诊断");
   assert.match(analysis, /collapsibleCard\(\{\s*id: "analysis-overview",\s*title: "作答统计",[\s\S]*?actions: headActions/, "作答统计应使用统一可折叠卡片标头");
   assert.match(analysis, /const headActions = `[\s\S]*?mn-analysis-head-actions[\s\S]*?mn-seg[\s\S]*?data-analysis-range="\$\{days\}"/, "时间筛选器应放在作答统计标头右侧");
-  assert.match(analysis, /mn-chart-head[\s\S]*?mn-area-legend[\s\S]*?mn-bars-svg/, "图表图例应放在图表左上方");
+  assert.match(analysis, /mn-chart-head[\s\S]*?mn-area-legend[\s\S]*?mn-analysis-canvas/, "图表图例应放在图表左上方");
   assert.match(analysis, /aria-pressed="\$\{this\.analysisRange === days\}"/, "分段胶囊需要暴露选中状态");
   assert.doesNotMatch(analysis, /mn-kpi-grid|mn-kpi-value|作答总数|正确率|学习活跃|连续打卡|待优先处理/, "作答统计不再堆 KPI 卡片");
   assert.doesNotMatch(analysis, /data-analysis-jump|data-analysis-start-review/, "分析页不再放待优先处理 KPI 或全量开始复习主入口");
-  assert.match(analysis, /mn-bar-grid[\s\S]*mn-bar-mean[\s\S]*均值/, "趋势图应补齐网格刻度与均值参照线");
+  assert.match(analysis, /mn-area-mean[\s\S]*均值/, "趋势图应保留均值图例");
+  assert.match(analysis, /mountAnswerTrendChart\(/, "作答统计应挂载 Chart.js 折线图");
   assert.match(analysis, /mn-chart-empty[\s\S]*还没有作答记录[\s\S]*data-analysis-home/, "无数据时应显示引导浮层与回今日复习的次引导");
   assert.match(analysis, /去导入卷子[\s\S]*?data-analysis-import/, "题库为空时应引导导入第一份卷子");
 
@@ -404,7 +405,7 @@ test("学习分析骨架对齐成效、诊断与行动", () => {
   // 从分析页渲染开始到结束，覆盖成效、诊断和行动的全部模板。
   const analysisStart = view.indexOf("private overviewCard");
   const analysis = view.slice(analysisStart, view.indexOf("private vaultContent"));
-  for (const marker of ["data-analysis-range", "mn-bars-svg", "mn-analysis-tag-card", "mn-analysis-action-card", "data-analysis-tag-practice", "data-priority-practice"]) {
+  for (const marker of ["data-analysis-range", "mn-analysis-canvas", "mn-analysis-tag-card", "mn-analysis-action-card", "data-analysis-tag-practice", "data-priority-practice"]) {
     assert.match(analysis, new RegExp(marker), `学习分析缺少 ${marker}`);
   }
   assert.doesNotMatch(analysis, /mn-kpi-grid|mn-kpi-value|作答总数|正确率|学习活跃|连续打卡/, "学习分析不再放 KPI 卡片");
@@ -419,9 +420,15 @@ test("学习分析骨架对齐成效、诊断与行动", () => {
     assert.match(domainAnalysis, new RegExp(fn), `domain/analysis.ts 缺少 ${fn}`);
   }
 
-  // 堆叠柱的样式必须落地。
-  assert.match(allCss, /\.mn-bar-correct \{[^}]*fill: var\(--mn-accent\)/, "堆叠柱缺少答对段");
-  assert.match(allCss, /\.mn-bar-wrong \{[^}]*fill: var\(--mn-danger\)/, "堆叠柱缺少答错段");
+  // 折线图的画布容器与 Chart.js 配置必须落地。
+  assert.match(allCss, /\.mn-chart-stage \{[^}]*height: 208px/, "折线图缺少固定高度画布容器");
+  assert.match(allCss, /\.mn-analysis-canvas \{[^}]*width: 100%/, "折线图画布应撑满容器");
+  const chart = readFileSync(join(sourceRoot, "ui/analysis-chart.ts"), "utf8");
+  assert.match(chart, /type: "line"/, "作答统计应使用 Chart.js 折线图");
+  assert.match(chart, /tension: 0\.4/, "折线图应启用平滑曲线");
+  assert.match(chart, /borderDash: \[5, 4\]/, "折线图应保留均值虚线");
+  assert.match(chart, /"每日作答"|label: "每日作答"/, "折线图缺少每日作答系列");
+  assert.match(chart, /label: "错题"/, "折线图缺少错题系列");
   assert.doesNotMatch(analysis, /mn-pulse|mn-day-detail|mn-curve|forgettingCurve|mn-policy-fields|mn-round-list/, "学习分析不应回到热力图、当天明细、理论曲线、策略编辑或轮次日志");
   assert.doesNotMatch(analysis, /统计至/, "量值实时现算且跨天自动重算，分析页不应再显示统计截止日期文案");
 });

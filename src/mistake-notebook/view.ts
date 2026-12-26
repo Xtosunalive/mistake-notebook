@@ -11,6 +11,8 @@ import {
   statusPill,
 } from "./ui/components";
 import { ConfirmActionModal, QuestionDetailModal, QuestionHistoryModal } from "./ui/modals";
+import { mountAnswerTrendChart } from "./ui/analysis-chart";
+import type { AnswerTrendChart } from "./ui/analysis-chart";
 import { MistakeNotebookStore } from "./adapters/store";
 import {
   coverOptions,
@@ -132,6 +134,7 @@ export class MistakeNotebookView extends ItemView {
   private dataReloadTimer: number | null = null;
   private dayRolloverTimer: number | null = null;
   private lastRenderedDay = "";
+  private analysisChart: AnswerTrendChart | null = null;
 
   constructor(leaf: WorkspaceLeaf, store: MistakeNotebookStore) {
     super(leaf);
@@ -158,6 +161,11 @@ export class MistakeNotebookView extends ItemView {
     this.buildShell();
     this.scope = new Scope(this.app.scope);
     this.registerReviewShortcuts();
+    this.registerEvent(this.app.workspace.on("css-change", () => {
+      if (this.activeTab === "review" && !this.loading && !this.reviewSession && !this.reviewSummary) {
+        this.renderAnalysis(false);
+      }
+    }));
     await this.reload();
     this.registerDataFolderEvents();
     this.registerInterval(window.setInterval(() => void this.scanDueInBackground(), 30 * 60 * 1000));
@@ -168,6 +176,7 @@ export class MistakeNotebookView extends ItemView {
   }
 
   async onClose(): Promise<void> {
+    this.destroyAnalysisChart();
     if (this.reviewSession) this.persistActiveSession();
     if (this.importTimer !== null) window.clearTimeout(this.importTimer);
     if (this.dataReloadTimer !== null) window.clearTimeout(this.dataReloadTimer);
@@ -642,6 +651,7 @@ export class MistakeNotebookView extends ItemView {
 
   private render(): void {
     if (!this.rootEl || !this.bodyEl) return;
+    this.destroyAnalysisChart();
     if (!this.loading) this.lastRenderedDay = todayString();
     this.rootEl.classList.toggle("mn-is-busy", this.busy);
     this.rootEl.querySelectorAll<HTMLElement>("[data-tab]").forEach((button) => {
@@ -1918,74 +1928,19 @@ export class MistakeNotebookView extends ItemView {
   }
 
   private overviewCard(stats: RangeStats, series: DayPoint[]): string {
-    const width = 660;
-    const height = 148;
-    const padLeft = 30;
-    const padRight = 12;
-    const padTop = 16;
-    const padBottom = 24;
-    const maxAttempts = Math.max(1, ...series.map((point) => point.attempts));
-    const rawStep = Math.max(1, maxAttempts / 2);
-    const stepPow = 10 ** Math.floor(Math.log10(rawStep));
-    const stepFactor = [1, 2, 3, 4, 5, 6, 8, 10].find((factor) => factor * stepPow >= rawStep) || 10;
-    const tickMax = stepFactor * stepPow * 2;
-    const ticks = [0, tickMax / 2, tickMax];
-    const slot = (width - padLeft - padRight) / Math.max(1, series.length);
-    const barWidth = Math.max(4, Math.min(24, slot * 0.56));
-    const py = (value: number): number => padTop + (1 - value / tickMax) * (height - padTop - padBottom);
-    const barPath = (className: string, x: number, y: number, w: number, h: number): string => {
-      if (h <= 0) return "";
-      const r = Math.min(4, w / 2, h);
-      return `<path class="${className}" d="M${x.toFixed(1)} ${(y + h).toFixed(1)} V${(y + r).toFixed(1)} Q${x.toFixed(1)} ${y.toFixed(1)} ${(x + r).toFixed(1)} ${y.toFixed(1)} H${(x + w - r).toFixed(1)} Q${(x + w).toFixed(1)} ${y.toFixed(1)} ${(x + w).toFixed(1)} ${(y + r).toFixed(1)} V${(y + h).toFixed(1)} Z"></path>`;
-    };
-    const bars = series
-      .map((point, index) => {
-        const x = padLeft + slot * index + (slot - barWidth) / 2;
-        if (!point.attempts) return "";
-        // 堆叠：底部答对、顶部答错，柱高仍是当天总量，红段就是当天错的那几题；只给最顶段加圆角。
-        const baseline = py(0);
-        const correctTop = py(point.correct);
-        const totalTop = py(point.attempts);
-        const correctHeight = baseline - correctTop;
-        const wrongHeight = correctTop - totalTop;
-        const correctBar = point.correct
-          ? point.wrong
-            ? `<rect class="mn-bar-correct" x="${x.toFixed(1)}" y="${correctTop.toFixed(1)}" width="${barWidth.toFixed(1)}" height="${correctHeight.toFixed(1)}"></rect>`
-            : barPath("mn-bar-correct", x, correctTop, barWidth, correctHeight)
-          : "";
-        const wrongBar = point.wrong ? barPath("mn-bar-wrong", x, totalTop, barWidth, wrongHeight) : "";
-        return `<g><title>${point.date}：作答 ${point.attempts} 题，答对 ${point.correct}，答错 ${point.wrong}</title>${correctBar}${wrongBar}</g>`;
-      })
-      .join("");
-    const labelIndexes = series.length <= 10
-      ? series.map((_, index) => index)
-      : [...new Set([0, Math.floor(series.length / 2), series.length - 1])];
-    const xLabels = labelIndexes.map((index) => `<text class="mn-analysis-chart-label" x="${(padLeft + slot * index + slot / 2).toFixed(1)}" y="${height - 6}" text-anchor="middle">${series[index].date.slice(5)}</text>`).join("");
     const dailyAverageNumber = stats.total ? Number((stats.total / stats.days).toFixed(1)) : 0;
-    const dailyAverage = String(dailyAverageNumber);
-    const meanY = py(dailyAverageNumber);
-    const meanLabelY = Math.max(padTop + 10, meanY - 4);
-    const gridLines = ticks.slice(1).map((value) => `<line class="mn-bar-grid" x1="${padLeft}" y1="${py(value)}" x2="${width - padRight}" y2="${py(value)}"></line>`).join("");
-    const meanLine = stats.total
-      ? `<line class="mn-bar-mean" x1="${padLeft}" y1="${meanY}" x2="${width - padRight}" y2="${meanY}"></line><text class="mn-analysis-chart-mean" x="${width - padRight}" y="${meanLabelY}" text-anchor="end">均值 ${dailyAverage}</text>`
-      : "";
     const emptyOverlay = stats.total
       ? ""
       : `<div class="mn-chart-empty"><p>近 ${stats.days} 天还没有作答记录</p>${this.state.questions.length ? actionButton({ label: "去今日复习", variant: "subtle", attrs: "data-analysis-home" }) : actionButton({ label: "去导入卷子", variant: "subtle", attrs: "data-analysis-import" })}</div>`;
     const headActions = `<div class="mn-analysis-head-actions">
       <div class="mn-seg" role="group" aria-label="作答统计时间范围">${[7, 30, 90].map((days) => `<button type="button" class="mn-seg-btn ${this.analysisRange === days ? "is-active" : ""}" data-analysis-range="${days}" aria-pressed="${this.analysisRange === days}">近 ${days} 天</button>`).join("")}</div>
     </div>`;
-    const chartLegend = `<div class="mn-chart-head"><div class="mn-area-legend"><span><i class="mn-area-key"></i>每日作答</span><span><i class="mn-area-key is-wrong"></i>错题</span></div></div>`;
+    const chartLegend = `<div class="mn-chart-head"><div class="mn-area-legend"><span><i class="mn-area-key"></i>每日作答</span><span><i class="mn-area-key is-wrong"></i>错题</span><span class="mn-area-mean">均值 ${dailyAverageNumber}</span></div></div>`;
     const body = `${chartLegend}
       <div class="mn-chart-wrap ${stats.total ? "" : "is-empty"}">
-        <svg class="mn-bars-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="近 ${stats.days} 天每日作答与答错量">
-          ${gridLines}
-          <line class="mn-bar-axis" x1="${padLeft}" y1="${py(0)}" x2="${width - padRight}" y2="${py(0)}"></line>
-          ${meanLine}
-          ${bars}
-          ${ticks.map((value) => `<text class="mn-analysis-chart-label" x="${padLeft - 6}" y="${py(value) + 4}" text-anchor="end">${value}</text>`).join("")}
-          ${xLabels}
-        </svg>
+        <div class="mn-chart-stage">
+          <canvas class="mn-analysis-canvas" id="mn-analysis-chart" role="img" aria-label="近 ${stats.days} 天每日作答与错题趋势"></canvas>
+        </div>
         ${emptyOverlay}
       </div>`;
     return collapsibleCard({
@@ -2113,8 +2068,24 @@ export class MistakeNotebookView extends ItemView {
     });
   }
 
-  private renderAnalysis(): void {
+  private destroyAnalysisChart(): void {
+    this.analysisChart?.destroy();
+    this.analysisChart = null;
+  }
+
+  private mountAnalysisChart(series: DayPoint[], stats: RangeStats, animate: boolean): void {
+    const canvas = this.bodyEl?.querySelector<HTMLCanvasElement>(".mn-analysis-canvas");
+    if (!canvas || !this.rootEl || !stats.total) return;
+    try {
+      this.analysisChart = mountAnswerTrendChart(canvas, this.rootEl, series, stats, animate);
+    } catch (error) {
+      console.error("[mistake-notebook] 作答统计图表挂载失败", error);
+    }
+  }
+
+  private renderAnalysis(animate = true): void {
     if (!this.bodyEl) return;
+    this.destroyAnalysisChart();
     const today = todayString();
     const series = dailySeries(this.state, today, this.analysisRange);
     const previous = previousSeries(this.state, today, this.analysisRange);
@@ -2125,17 +2096,18 @@ export class MistakeNotebookView extends ItemView {
       ${this.analysisTagCard(start, today)}
       ${this.analysisActionCard()}
     `;
+    this.mountAnalysisChart(series, stats, animate);
     this.bind("[data-analysis-range]", "click", (element) => {
       this.analysisRange = Number(element.dataset.analysisRange) as 7 | 30 | 90;
       this.analysisTagPage = 0;
-      this.renderAnalysis();
+      this.renderAnalysis(true);
     });
     this.bind("[data-analysis-tag-search]", "input", (element) => {
       const input = element as HTMLInputElement;
       const caret = input.selectionStart;
       this.analysisTagQuery = input.value;
       this.analysisTagPage = 0;
-      this.renderAnalysis();
+      this.renderAnalysis(false);
       const next = this.bodyEl?.querySelector<HTMLInputElement>("[data-analysis-tag-search]");
       if (next) {
         next.focus();
@@ -2147,7 +2119,7 @@ export class MistakeNotebookView extends ItemView {
       const page = Number(element.dataset.analysisTagPage);
       if (!Number.isFinite(page)) return;
       this.analysisTagPage = Math.max(0, page);
-      this.renderAnalysis();
+      this.renderAnalysis(false);
     });
     this.bind("[data-priority-tab]", "click", (element) => {
       const target = element.dataset.priorityTab === "returned" ? "returned" : "leech";
