@@ -3,7 +3,7 @@ import { choiceKey, choiceOptions } from "../domain/grading";
 import { attemptsForQuestion } from "../domain/review";
 import { liveStatus } from "../domain/scheduler";
 import type { NotebookState, Question } from "../types";
-import { escapeHtml, formatTime, todayString } from "../utils";
+import { escapeHtml, formatTime, questionDisplayTitle, todayString } from "../utils";
 import { displayAnswer } from "../adapters/markdown";
 import { TABLE_LABELS, actionButton, dataTable, resultStatus, statusPill } from "./components";
 
@@ -204,7 +204,7 @@ export class QuestionHistoryModal extends AppModal {
     const attempts = attemptsForQuestion(this.state.attempts, this.qid);
     const links = this.state.paper_links.filter((link) => link.qid === this.qid);
     this.setFrame({
-      header: `<div class="mn-app-modal-title-row"><h2 class="mn-app-modal-title">${escapeHtml(question.title)}</h2>${card ? statusPill(liveStatus(card, todayString())) : ""}</div>`,
+      header: `<div class="mn-app-modal-title-row"><h2 class="mn-app-modal-title">${escapeHtml(questionDisplayTitle(question.stem))}</h2>${card ? statusPill(liveStatus(card, todayString())) : ""}</div>`,
       body: `
         <div class="mn-modal-links">${links.map((link) => {
           const paper = this.state.papers.find((item) => item.id === link.paper_id);

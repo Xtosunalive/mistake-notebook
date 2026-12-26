@@ -66,6 +66,22 @@
 
 }
 
+@container mn (max-width: 420px) {
+  .mn-header-inner {
+    padding: 0 10px;
+    gap: 4px;
+  }
+
+  .mn-root button.mn-tab {
+    padding: 0 6px;
+  }
+
+  .mn-root button.mn-button.mn-nav-import {
+    padding: 0 8px;
+    margin-right: 0;
+  }
+}
+
 @container mn (max-width: 520px) {
   .mn-feedback-compare {
     grid-template-columns: minmax(0, 1fr);

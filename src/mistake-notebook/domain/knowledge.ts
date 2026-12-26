@@ -82,6 +82,7 @@ export function topicIndex(state: NotebookState) {
 }
 
 export type KnowledgeChange =
+  | { kind: "suggest"; entries: { question: Question; tags: string[] }[] }
   | { kind: "create"; path: string }
   | { kind: "move" | "merge"; from: string; to: string }
   | { kind: "add"; qids: string[]; path: string }
@@ -106,6 +107,22 @@ function withTags(question: Question, names: string[]): Question {
 
 export function changeKnowledge(state: NotebookState, change: KnowledgeChange): NotebookState {
   const { knowledge, questions } = state;
+  if (change.kind === "suggest") {
+    const pending = new Map(change.entries.map(entry => [entry.question.qid, entry]));
+    if (!pending.size || pending.size !== change.entries.length) throw new Error("请重新选择建议");
+    const updated = questions.map(question => {
+      const entry = pending.get(question.qid);
+      if (!entry) return question;
+      if (topics(question.tags).length || JSON.stringify(question) !== JSON.stringify(entry.question)) {
+        throw new Error("题目或知识点已更新，请重新核对建议");
+      }
+      if (!entry.tags.length) throw new Error("请填写知识点或取消勾选");
+      pending.delete(question.qid);
+      return withTags(question, entry.tags.map(topicPath));
+    });
+    if (pending.size) throw new Error("部分题目已被移除，请重新选择");
+    return { ...state, questions: updated };
+  }
   if (change.kind === "edit") {
     const question = questions.find(q => q.qid === change.qid);
     if (!question || JSON.stringify(question.tags) !== JSON.stringify(change.previous)) {

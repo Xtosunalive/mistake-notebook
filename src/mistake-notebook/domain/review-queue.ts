@@ -51,9 +51,9 @@ function compareQueueRows(left: QueueRow, right: QueueRow): number {
 }
 
 /** 单题练习入口：只要题目有关联卷子即可，不受当前卡片状态限制。 */
-export function reviewItemForQuestion(state: NotebookState, qid: string): ReviewSessionItem | null {
+export function reviewItemForQuestion(state: NotebookState, qid: string, paperId?: string): ReviewSessionItem | null {
   if (!state.questions.some((question) => question.qid === qid)) return null;
-  const link = state.paper_links.find(entry => entry.qid === qid);
+  const link = state.paper_links.find(entry => entry.qid === qid && (!paperId || entry.paper_id === paperId));
   return link ? { qid, paperId: link.paper_id } : null;
 }
 

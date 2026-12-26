@@ -21,7 +21,8 @@ const settingsTab = readFileSync(join(sourceRoot, "settings-tab.ts"), "utf8");
 // 界面文案来源包含设置页与示例正文：示例会被原样贴进导入框并出现在预览表格里。
 const topicManager = readFileSync(join(sourceRoot, "ui/topic-manager.ts"), "utf8");
 const topicEditor = readFileSync(join(sourceRoot, "ui/topic-editor.ts"), "utf8");
-const uiSource = [view, components, modals, analysisCards, topicManager, topicEditor].join("\n");
+const library = ["question-library", "topic-suggestions", "question-editor"].map(name => readFileSync(join(sourceRoot, "ui", name + ".ts"), "utf8")).join("\n");
+const uiSource = [view, components, modals, analysisCards, topicManager, topicEditor, library].join("\n");
 const uiTextSource = [uiSource, settings, settingsTab].join("\n");
 
 function declarations(body, property) {
@@ -359,7 +360,8 @@ test("学习分析只保留成效、诊断与行动，复盘错题库只放错�
   assert.match(view, /this\.analysisCards\.destroy\(/, "离开分析时应销毁条形图");
   assert.doesNotMatch(analysis, /forgettingCurve|mn-curve-card|mn-analysis-policy|mn-complete-round/, "低价值理论图表、策略编辑和轮次操作不应留在学习分析");
   const tabsBlock = view.slice(view.indexOf("const TABS"), view.indexOf("export class MistakeNotebookView"));
-  assert.doesNotMatch(tabsBlock, /id: "import"|id: "bank"/, "导入与题库不得占主导航页签");
+  assert.doesNotMatch(tabsBlock, /id: "import"|id: "bank"/, "导入与旧队列不得占主导航页签");
+  assert.match(tabsBlock, /id: "notebook", label: "题库"/, "题库应整合卷子与错题本");
   assert.match(tabsBlock, /id: "review", label: "学习分析"/, "主导航应包含「学习分析」名词页签");
   assert.match(view, /actionButton\(\{ label: "导入卷子", variant: "primary", icon: "plus", className: "mn-nav-import", attrs: 'data-tab="import"' \}\)/, "导入卷子主按钮应放在主导航右侧");
   assert.doesNotMatch(view, /iconButton\(\{ icon: "(chart-line|database)"/, "顶栏不再放学习分析与数据文件图标按钮");

@@ -366,3 +366,55 @@ test("恢复前历史流水被等长替换也应停止，保留外部更改", as
   await assert.rejects(open(), /已被其他操作修改/);
   assert.equal(await adapter.read(path), changed);
 });
+
+test("无卡练习答对只记流水，答错建卡，手动掌握后再次练习保留正确状态", async () => {
+  const { store, open, files } = await memoryVault();
+  const { paper } = await store.importPaper("自主练习", [{ ...question, student_answer: "", tags: ["未分类"] }]);
+  const source = files.get(paper.path);
+  const current = store.snapshot.questions[0];
+  const judge = correct => store.judge(current.qid, paper.id, correct, correct ? "am" : "is", "auto");
+  await assert.rejects(store.judge(current.qid, "missing", false, "are", "auto"), /挂载关系/);
+  assert.equal((await judge(true)).due_after, null);
+  assert.equal(store.snapshot.cards.length, 0);
+  await judge(false);
+  assert.equal(store.snapshot.cards[0].schedule.lapses, 1);
+  await store.markMastered(current.qid);
+  await judge(true);
+  assert.equal(store.snapshot.cards[0].status, "mastered");
+  await judge(false);
+  const change = { kind: "suggest", entries: [{ question: current, tags: ["语法/主谓一致"] }] };
+  const saved = await Promise.allSettled([store.updateKnowledge(change), store.updateKnowledge(change)]);
+  assert.deepEqual(saved.map(item => item.status), ["fulfilled", "rejected"]);
+  const { snapshot } = await open();
+  assert.deepEqual(snapshot.questions[0].tags, ["语法/主谓一致"]);
+  assert.deepEqual(snapshot.attempts.map(a => a.is_correct), [true, false, true, false]);
+  assert.equal(snapshot.cards.length, 1);
+  assert.equal(snapshot.cards[0].in_notebook, true);
+  assert.equal(snapshot.cards[0].schedule.lapses, 2);
+  assert.equal(files.get(paper.path), source);
+});
+
+test("新增单题并发去重，跨卷编辑保留原卷、题号和历史记录", async () => {
+  const { store, open, files } = await memoryVault();
+  const results = await Promise.allSettled([store.saveQuestion(question), store.saveQuestion(question)]);
+  assert.deepEqual(results.map(r => r.status), ["fulfilled", "rejected"]);
+  assert.equal(store.snapshot.papers.length, 1);
+  assert.equal(store.snapshot.attempts.length, 0);
+  await store.importPaper("第二卷", [question]);
+  const sources = store.snapshot.papers.map(p => files.get(p.path));
+  const previous = store.snapshot.questions[0];
+  const history = structuredClone(store.snapshot.attempts);
+  const updated = { ...question, stem: "We ___ here.", answer: "are" };
+  await store.saveQuestion(updated, previous);
+  await assert.rejects(store.saveQuestion(question, previous), /已更新/);
+  await assert.rejects(store.saveQuestion(updated), /已存在/);
+  const { snapshot } = await open();
+  assert.equal(snapshot.questions.length, 1);
+  assert.equal(snapshot.questions[0].qid, previous.qid);
+  assert.equal(snapshot.questions[0].question_no, previous.question_no);
+  assert.equal(snapshot.questions[0].answer, "are");
+  assert.deepEqual(snapshot.attempts, history);
+  assert.deepEqual(snapshot.papers.map(p => files.get(p.path)), sources);
+  assert.equal(snapshot.paper_links.length, 2);
+  for (const paper of snapshot.papers) assert.match(files.get(paper.nb_path), /We ___ here/);
+});

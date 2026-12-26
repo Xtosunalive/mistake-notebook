@@ -15,6 +15,8 @@ import { ConfirmActionModal, PaperPicker, QuestionDetailModal, QuestionHistoryMo
 import { TopicManager } from "./ui/topic-manager";
 import { TopicEditor, annotationRow } from "./ui/topic-editor";
 import { importPrompt, topics, UNCLASSIFIED, type KnowledgeChange } from "./domain/knowledge";
+import { QuestionLibrary } from "./ui/question-library";
+import { QuestionEditor } from "./ui/question-editor";
 import { AnalysisCards } from "./ui/analysis-cards";
 import { mountAnswerTrendChart } from "./ui/analysis-chart";
 import type { AnswerTrendChart } from "./ui/analysis-chart";
@@ -94,7 +96,7 @@ interface ReviewSummaryState {
 
 const TABS: Array<{ id: MainTab; label: string }> = [
   { id: "home", label: "今日复习" },
-  { id: "notebook", label: "卷子" },
+  { id: "notebook", label: "题库" },
   { id: "review", label: "学习分析" },
 ];
 
@@ -105,6 +107,7 @@ export class MistakeNotebookView extends ItemView {
   private activeTab: MainTab = "home";
   private loading = true;
   private busy = false;
+  private library = new QuestionLibrary();
   private selectedPaperId = "";
   private vaultPaperId = "";
   private importTitle = `新建卷-${todayString()}`;
@@ -227,6 +230,7 @@ export class MistakeNotebookView extends ItemView {
     if (key !== this.sessionKey) {
       if (this.reviewSession) this.persistActiveSession();
       this.sessionKey = key;
+      this.library = new QuestionLibrary();
       this.reviewSession = null;
       this.reviewSummary = null;
       this.draftAnswers.clear();
@@ -665,7 +669,7 @@ export class MistakeNotebookView extends ItemView {
     }
     if (this.activeTab === "home") return this.renderHome();
     if (this.activeTab === "import") this.renderImport();
-    if (this.activeTab === "notebook") this.renderNotebook();
+    if (this.activeTab === "notebook") this.renderLibrary();
     if (this.activeTab === "review") return this.renderAnalysis();
     if (this.activeTab === "vault") this.renderVault();
     this.hydrateIcons();
@@ -847,7 +851,8 @@ export class MistakeNotebookView extends ItemView {
   }
 
   /** 判分后的下次复习说明：用排程结果的 due_date 现算，已掌握时不再提示日期。 */
-  private reviewScheduleLabel(card: Card): string {
+  private reviewScheduleLabel(card?: Card): string {
+    if (!card) return "已记录作答";
     if (card.status === "mastered") return "已掌握，不再安排复习";
     const days = diffDays(card.schedule.due_date, todayString());
     const when = days <= 0 ? "今天" : `${days} 天后`;
@@ -969,7 +974,8 @@ export class MistakeNotebookView extends ItemView {
     const item = this.currentReviewSessionItem();
     const question = item ? this.question(item.qid) : undefined;
     const card = item ? this.card(item.qid) : undefined;
-    if (!item || !question || !card) {
+    const source = item && this.state.paper_links.find(link => link.qid === item.qid && link.paper_id === item.paperId);
+    if (!item || !question || !source) {
       this.reviewSession = null;
       this.pausedSession = null;
       this.reviewSummary = null;
@@ -997,7 +1003,7 @@ export class MistakeNotebookView extends ItemView {
           return `<label class="mn-option${stateClass ? ` ${stateClass}` : ""}"><input type="radio" name="mn-session-answer-${question.qid}" value="${escapeHtml(choice)}" data-session-answer="${question.qid}" ${answer === choice ? "checked" : ""} ${submitted ? "disabled" : ""}><span class="mn-option-letter">${choice}</span><span class="mn-option-copy">${escapeHtml(optionText)}</span>${mark ? `<span class="mn-option-mark">${mark}</span>` : ""}</label>`;
         }).join("")}</div>`
       : `<input class="mn-text-answer" type="text" data-session-answer="${question.qid}" value="${escapeHtml(submitted ? (submittedAnswer.startsWith("[") ? "" : submittedAnswer) : answer)}" placeholder="${question.type === "spelling" ? "输入正确拼写" : "在这里输入答案"}" autocomplete="off" ${submitted ? "disabled" : ""}>`;
-    const status = card.schedule.phase === "wrong_review" ? "错题重做" : "答对巩固";
+    const status = !card || card.status === "mastered" ? "自主练习" : card.schedule.phase === "wrong_review" ? "错题重做" : "答对巩固";
     const total = this.reviewSession.items.length;
     const current = this.reviewSession.index + 1;
     const progressPct = Math.round((current / total) * 100);
@@ -1007,8 +1013,8 @@ export class MistakeNotebookView extends ItemView {
     const previousNote = previousAnswer
       ? `<span class="mn-feedback-prev">上次作答 ${escapeHtml(this.answerDisplay(question, previousAnswer))}</span>`
       : "";
-    const verdictText = result ? "答对了，已移出错题本" : "答错了，已保留在错题本";
-    const scheduleIcon = card.status === "mastered" ? "" : '<span data-icon="calendar" aria-hidden="true"></span>';
+    const verdictText = result ? "答对了" : "答错了，已加入错题本";
+    const scheduleIcon = !card || card.status === "mastered" ? "" : '<span data-icon="calendar" aria-hidden="true"></span>';
     const feedback = submitted
       ? `<div class="mn-session-feedback ${result ? "is-correct" : "is-wrong"}"><div class="mn-feedback-verdict"><strong>${verdictText}</strong></div><div class="mn-feedback-compare"><div class="mn-feedback-block"><span class="mn-feedback-label">你的作答</span><strong>${escapeHtml(yourAnswer)}</strong>${previousNote}</div><div class="mn-feedback-block"><span class="mn-feedback-label">正确答案</span><strong>${escapeHtml(this.answerDisplay(question, question.answer))}</strong></div></div><div class="mn-feedback-explanation"><span class="mn-feedback-label">解析</span><p>${escapeHtml(question.explain || "暂无解析")}</p></div><div class="mn-feedback-schedule">${scheduleIcon}<span>${escapeHtml(this.reviewScheduleLabel(card))}</span></div></div>`
       : "";
@@ -1018,7 +1024,7 @@ export class MistakeNotebookView extends ItemView {
       : "";
     const enterHint = `<span class="mn-session-hint-group"><kbd class="mn-kbd">⏎</kbd><span>${submitted ? (nextLabel === "完成复习" ? "完成" : "下一题") : "提交"}</span></span>`;
     const escHint = `<span class="mn-session-hint-group"><kbd class="mn-kbd">Esc</kbd><span>结束</span></span>`;
-    const masteredControl = card.status === "mastered"
+    const masteredControl = !card || card.status === "mastered"
       ? ""
       : actionButton({ label: "已掌握", variant: "subtle", attrs: "data-session-master" });
     const actionButtons = submitted
@@ -1046,7 +1052,7 @@ export class MistakeNotebookView extends ItemView {
           <div class="mn-cover-progress" role="progressbar" aria-label="复习进度" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${current}"><i style="width:${progressPct}%"></i></div>
         </section>
         <article class="mn-question-card mn-review-session-card${submitted ? " is-submitted" : ""}">
-          <div class="mn-question-head"><div class="mn-question-heading"><span class="mn-qid">第 ${question.question_no} 题</span><span class="mn-question-type">${typeLabel(question.type)}</span>${paper ? `<span class="mn-session-source">${escapeHtml(paper.title)}</span>` : ""}</div>${iconButton({ icon: "history", label: "作答记录", attrs: "data-session-history" })}</div>
+          <div class="mn-question-head"><div class="mn-question-heading"><span class="mn-qid">题库第 ${question.question_no} 题</span><span class="mn-question-type">${typeLabel(question.type)}</span>${paper ? `<span class="mn-session-source">${escapeHtml(paper.title)}　卷内第 ${source.order} 题</span>` : ""}</div>${iconButton({ icon: "history", label: "作答记录", attrs: "data-session-history" })}</div>
           <div class="mn-question-body">
             <p class="mn-stem-text">${escapeHtml(question.stem)}</p>
             ${submitted ? "" : `<details class="mn-topic-reveal"><summary>查看知识点</summary>${annotation}</details>`}
@@ -1433,14 +1439,14 @@ export class MistakeNotebookView extends ItemView {
   }
 
   /** 题目详情统一入口：既可从详情返回原卷，也可直接练这一题。 */
-  private openQuestionDetail(qid: string): void {
+  private openQuestionDetail(qid: string, paperId?: string): void {
     if (!qid) return;
     new QuestionDetailModal(this.app, this.state, {
       questionId: qid,
       onEdit: id => this.editTopics(id),
       onOpenPaper: (paperId, questionId) => this.jumpToNotebook(paperId, questionId),
       onStartPractice: (questionId) => {
-        const item = reviewItemForQuestion(this.state, questionId);
+        const item = reviewItemForQuestion(this.state, questionId, paperId);
         if (item) this.startReviewSubset([item]);
       },
     }).open();
@@ -1567,6 +1573,7 @@ export class MistakeNotebookView extends ItemView {
   private jumpToNotebook(paperId: string, qid = ""): void {
     this.selectedPaperId = paperId;
     this.vaultPaperId = paperId || this.vaultPaperId;
+    this.library.open(qid && this.card(qid) ? "mistakes" : "paper", qid, this.state, paperId);
     this.pulseQid = qid;
     // 已消除 / 巩固中的题在折叠区里，跳转时先展开，才能滚动定位到它。
     if (qid && this.state.cards.some((entry) => entry.qid === qid && !entry.in_notebook)) {
@@ -1579,6 +1586,7 @@ export class MistakeNotebookView extends ItemView {
       window.setTimeout(() => {
         const target = Array.from(this.bodyEl?.querySelectorAll<HTMLElement>("[data-notebook-qid]") || [])
           .find((element) => element.dataset.notebookQid === qid);
+        target?.classList.add("mn-pulse");
         target?.scrollIntoView({ behavior: "smooth", block: "center" });
         window.setTimeout(() => {
           this.pulseQid = "";
@@ -1621,6 +1629,8 @@ export class MistakeNotebookView extends ItemView {
     if (!this.bodyEl) return;
     const parsed = parseBatchInput(this.importText);
     const plan = planImport(this.state.questions, parsed.items);
+    const classified = plan.accepted.filter(row => topics(row.existing?.tags ?? row.labels).length).length;
+    const coverage = `<p class="mn-topic-hint">已有知识点 ${classified} 题，待补 ${plan.accepted.length - classified} 题。导入后可手动标注或使用 AI 辅助补全。</p>`;
     const warnings = [...parsed.warnings, ...plan.warnings];
     const warningHtml = warnings.length ? '<div class="mn-import-notice">' + escapeHtml(warnings.join("；")) + "</div>" : "";
     const missingAnswerCount = parsed.items.filter((item) => !item.answer.trim()).length;
@@ -1662,6 +1672,7 @@ export class MistakeNotebookView extends ItemView {
     `;
     const previewContent = `
       <div class="mn-import-step-heading"><div><h2>检查解析结果</h2></div></div>
+      ${coverage}
       <div id="mn-import-preview">${this.importPreviewHtml(plan.rows)}</div>
       ${warningHtml}
       ${missingAnswerCount ? `<div class="mn-import-notice mn-import-notice-warning">有 ${missingAnswerCount} 题缺少标准答案，补齐后才能导入。</div>` : ""}
@@ -1669,6 +1680,7 @@ export class MistakeNotebookView extends ItemView {
     `;
     const confirmContent = `
       <div class="mn-import-step-heading"><div><h2>确认导入</h2></div></div>
+      ${coverage}
       <div class="mn-import-confirm-card">
         <div class="mn-import-confirm-title"><strong>${escapeHtml(this.importTitle.trim() || "未命名卷子")}</strong></div>
         <div class="mn-import-confirm-grid">
@@ -1773,6 +1785,7 @@ export class MistakeNotebookView extends ItemView {
       if (!latest.items.length || latest.error) return;
       void this.run(async () => {
         const result = await this.store.importPaper(this.importTitle, latest.items, this.importSourcePath, this.importSourcePath ? this.importSourceText : undefined);
+        this.library.open("paper");
         this.selectedPaperId = result.paper.id;
         this.vaultPaperId = result.paper.id;
         this.importText = "";
@@ -1825,6 +1838,34 @@ export class MistakeNotebookView extends ItemView {
         </div>
       </article>
     `;
+  }
+
+  private manageTopics(): void {
+    new TopicManager(this.app, this.state, this.knowledgeSaver(), () => this.state,
+      items => this.startReviewSubset(items)).open();
+  }
+
+  private renderLibrary(): void {
+    const folder = this.store.dataFolder;
+    this.library.render(this.app, this.bodyEl, this.state, this.currentPaper(), {
+      render: () => this.render(),
+      hydrate: root => this.hydrateIcons(root),
+      notebook: () => this.renderNotebook(),
+      choosePaper: id => { this.selectedPaperId = id; },
+      manage: () => this.manageTopics(),
+      save: this.knowledgeSaver(),
+      annotate: id => this.editTopics(id),
+      detail: (id, paperId) => this.openQuestionDetail(id, paperId),
+      practice: items => this.startReviewSubset(items),
+      edit: question => new QuestionEditor(this.app, async input => {
+        if (folder !== this.store.dataFolder || !this.rootEl) throw new Error("当前题库已切换，请重新打开");
+        await this.store.saveQuestion(input, question);
+        if (!question) this.library.open("all");
+        this.render();
+        void this.refreshDataFingerprint();
+      }, question).open(),
+    });
+    if (this.library.mode !== "mistakes") this.renderScanError();
   }
 
   private renderNotebook(): void {
@@ -1995,8 +2036,7 @@ export class MistakeNotebookView extends ItemView {
       collapsed: this.collapsedCards,
       practice: items => this.startReviewSubset(items),
       detail: qid => this.openQuestionDetail(qid),
-      manage: () => new TopicManager(this.app, this.state, this.knowledgeSaver(), () => this.state,
-        items => this.startReviewSubset(items)).open(),
+      manage: () => this.manageTopics(),
     });
     this.bind("[data-analysis-range]", "click", (element) => {
       this.analysisRange = Number(element.dataset.analysisRange) as 7 | 30 | 90;

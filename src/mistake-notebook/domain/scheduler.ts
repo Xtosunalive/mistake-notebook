@@ -149,6 +149,26 @@ export function createWrongCard(
   return { card, transition };
 }
 
+/** 未进错题本的题只在答错时建卡。主动加练答对时保留手动掌握状态。 */
+export function schedulePractice(cards: Card[], qid: string, correct: boolean, answer: string,
+  config: ReviewConfig, date: string, timestamp: string): JudgeTransition {
+  const card = cards.find(entry => entry.qid === qid);
+  if (correct) {
+    if (!card) return { dueAfter: null, actionTaken: "练习答对，已记录作答" };
+    if (card.status === "mastered") {
+      card.last_student_answer = answer;
+      card.schedule.last_attempt_at = timestamp;
+      card.schedule.last_result = true;
+      return { dueAfter: null, actionTaken: "练习答对，保持已掌握" };
+    }
+    return applyCorrect(card, answer, config, date, timestamp);
+  }
+  if (card) return applyWrong(card, answer, config, date, timestamp);
+  const created = createWrongCard(qid, answer, config, date, timestamp);
+  cards.push(created.card);
+  return created.transition;
+}
+
 export function scanDueCards(cards: Card[], date: string): Card[] {
   const changed: Card[] = [];
   for (const card of cards) {

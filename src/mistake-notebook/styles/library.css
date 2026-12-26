@@ -1,0 +1,137 @@
+.mn-library-panel {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.mn-library-bar,
+.mn-library-coverage,
+.mn-library-info,
+.mn-library-tabs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mn-library-bar {
+  justify-content: space-between;
+}
+
+.mn-library-tabs {
+  gap: 2px;
+  border-radius: var(--mn-radius);
+  padding: 4px;
+  background: var(--mn-surface-alt);
+}
+
+.mn-root .mn-library-tabs button.mn-button {
+  background: transparent;
+  color: var(--mn-muted);
+  padding: 0 10px;
+  border: var(--mn-line-transparent);
+}
+
+.mn-root .mn-library-tabs button.mn-button[aria-pressed="true"] {
+  color: var(--mn-accent);
+  background: var(--mn-surface);
+  box-shadow: var(--mn-card-shadow);
+}
+
+.mn-library-coverage {
+  padding: 16px;
+  border-radius: var(--mn-radius);
+  background: var(--mn-accent-soft);
+  font-size: var(--mn-font-sm);
+}
+
+.mn-library-coverage > div {
+  flex: 1 1 220px;
+}
+
+.mn-library-coverage .mn-topic-hint {
+  margin-top: 4px;
+}
+
+.mn-library-panel .mn-search-box {
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.mn-library-info,
+.mn-library-bulk {
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+}
+
+.mn-library-bulk label,
+.mn-suggestion-row label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  margin-right: auto;
+}
+
+.mn-library-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 0;
+  border-top: var(--mn-line);
+}
+
+.mn-library-bulk {
+  padding-bottom: 12px;
+}
+
+.mn-library-info {
+  margin-top: 6px;
+  gap: 4px 12px;
+}
+
+.mn-root .mn-library-row button.mn-question-link,
+.mn-root button.mn-library-tag,
+.mn-root button.mn-button[data-scope] {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  height: auto;
+}
+
+.mn-root button.mn-button[data-scope] {
+  padding: 8px 10px;
+}
+
+.mn-root button.mn-library-tag {
+  padding: 2px 8px;
+  color: var(--mn-accent);
+  background: var(--mn-accent-soft);
+}
+
+.mn-modal .mn-library-field,
+.mn-modal .mn-suggestion-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  font-size: var(--mn-font-sm);
+  margin-top: 14px;
+  overflow-wrap: anywhere;
+}
+
+.mn-modal .mn-library-field textarea {
+  resize: vertical;
+  width: 100%;
+  padding: 8px;
+  font-size: var(--mn-font-sm);
+  border-radius: var(--mn-radius-sm);
+  border: var(--mn-line);
+  background: var(--mn-surface);
+  color: var(--mn-text);
+}
+
+.mn-modal .mn-suggestion-row .mn-topic-input {
+  margin-top: 0;
+}

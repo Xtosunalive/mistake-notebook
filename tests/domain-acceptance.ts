@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { catalog, changeKnowledge, importPrompt, topicIndex, topicPath, topics } from "../src/mistake-notebook/domain/knowledge";
+import { parseSuggestions, suggestionPrompt } from "../src/mistake-notebook/domain/topic-suggestions";
+import { prepareQuestion } from "../src/mistake-notebook/domain/question-edit";
 import { planImport } from "../src/mistake-notebook/domain/import-plan";
 import { choiceOptions, gradeAnswer } from "../src/mistake-notebook/domain/grading";
 import { parseBatchInput } from "../src/mistake-notebook/domain/parser";
@@ -787,6 +789,53 @@ test("暂停后按作答 ID 恢复错因入口，旧快照和失效 ID 不推断
   session.attemptId = state.attempts[0].attempt_id;
   assert.equal(restoreReviewSession(state, toReviewSessionSnapshot(session))?.attemptId, session.attemptId);
   assert.equal(restoreReviewSession(state, { ...snapshot, attemptId: "stale" })?.attemptId, undefined);
+});
+
+test("AI 只取未分类题的必要字段，乱序和部分返回按原题核对，整批防止过期覆盖", () => {
+  const state = emptyState();
+  const item = parseBatchInput("We ___ here. | | are | private-student-answer").items[0];
+  state.questions = [["未分类"], ["错因/粗心"], ["语法/已分类"]].map((tags, i) => ({
+    ...item, stem: item.stem + i, qid: "private-id" + i, question_no: 9 - i, title: "test", tags, stem_key: String(i),
+  }));
+  const prompt = suggestionPrompt(state.questions, catalog(state));
+  assert.doesNotMatch(prompt, /private-|student_answer|错因\/粗心|here\.2/);
+  const items = JSON.parse(prompt.split("待分类题目 ").pop());
+  assert.equal(items.length, 2);
+  const rows = items.map(({ id }, i) => ({ id, tags: ["英语/语法/" + i] }));
+  const parse = (input: unknown[]) => parseSuggestions("```json\n" + JSON.stringify(input) + "\n```", state.questions);
+  const entries = parse([...rows].reverse());
+  assert.deepEqual(entries.map(e => e.question.question_no), [9, 8]);
+  assert.deepEqual(parse([rows[1]]), [entries[1]]);
+  assert.deepEqual(parse([rows[0], { ...rows[1], tags: [] }]), [entries[0]]);
+  for (const bad of [{ id: "unknown" }, { tags: ["错因/猜测"] }, { tags: ["英语//语法"] }, { tags: "语法" }, { tags: [1] }]) {
+    assert.throws(() => parse([{ ...rows[0], ...bad }]));
+  }
+  assert.throws(() => parse([rows[0], rows[0]]));
+  const changed = changeKnowledge(state, { kind: "suggest", entries });
+  assert.deepEqual(changed.questions.map(q => q.tags), [["英语/语法/0"], ["英语/语法/1", "错因/粗心"], ["语法/已分类"]]);
+  assert.throws(() => changeKnowledge(changed, { kind: "suggest", entries }), /已更新/);
+  const newer = structuredClone(state);
+  newer.questions[1].answer = "changed";
+  assert.throws(() => changeKnowledge(newer, { kind: "suggest", entries }), /已更新/);
+  assert.deepEqual(newer.questions[0].tags, ["未分类"]);
+});
+
+test("单题录入校验标答和选项，跨卷练习按指定卷子定位并支持无卡暂停", () => {
+  const input = { stem: "We ___ here.", options: ["A. am", "B. are"], answer: "B", explain: "", tags: [] };
+  assert.throws(() => prepareQuestion({ ...input, answer: "C" }));
+  assert.throws(() => prepareQuestion({ ...input, options: ["am"] }));
+  const item = prepareQuestion(input);
+  assert.equal(item.type, "single_choice");
+  assert.deepEqual(item.tags, ["未分类"]);
+  const state = emptyState();
+  state.questions = [{ ...item, title: "t", qid: "q", question_no: 1, stem_key: "k" }];
+  state.papers = ["p1", "p2"].map(id => ({ id, title: id, path: id + ".md", nb_path: id + "-nb.md", created_at: today }));
+  state.paper_links = state.papers.map(p => ({ qid: "q", paper_id: p.id, order: 1, local_block_id: "b" }));
+  const selected = reviewItemForQuestion(state, "q", "p2");
+  assert.deepEqual(selected, { qid: "q", paperId: "p2" });
+  assert.equal(reviewItemForQuestion(state, "q", "missing"), null);
+  const snapshot = toReviewSessionSnapshot(createReviewSession([selected]));
+  assert.deepEqual(restoreReviewSession(state, snapshot).items, [selected]);
 });
 
 console.log(`\nDomain acceptance passed: ${passed} tests`);
