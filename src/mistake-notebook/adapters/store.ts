@@ -634,8 +634,9 @@ export class MistakeNotebookStore {
     return { paper, added, reused, wrong, attempts: newAttempts.length, skipped };
   }
 
-  async updateKnowledge(change: KnowledgeChange): Promise<void> {
+  async updateKnowledge(change: KnowledgeChange, active?: () => boolean): Promise<void> {
     return this.serialize(async () => {
+      if (active && !active()) throw new Error("分析已停止，请重新开始");
       const next = changeKnowledge(this.state, change);
       if (next.knowledge === this.state.knowledge && next.questions === this.state.questions) return;
       await this.persist(next);

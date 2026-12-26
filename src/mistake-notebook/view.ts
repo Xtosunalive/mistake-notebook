@@ -15,6 +15,7 @@ import { ConfirmActionModal, PaperPicker, QuestionDetailModal, QuestionHistoryMo
 import { TopicManager } from "./ui/topic-manager";
 import { TopicEditor, annotationRow } from "./ui/topic-editor";
 import { importPrompt, topics, UNCLASSIFIED, type KnowledgeChange } from "./domain/knowledge";
+import { TopicAnalysis } from "./adapters/topic-analysis";
 import { QuestionLibrary } from "./ui/question-library";
 import { QuestionEditor } from "./ui/question-editor";
 import { AnalysisCards } from "./ui/analysis-cards";
@@ -108,6 +109,7 @@ export class MistakeNotebookView extends ItemView {
   private loading = true;
   private busy = false;
   private library = new QuestionLibrary();
+  private topicAnalysis: TopicAnalysis;
   private selectedPaperId = "";
   private vaultPaperId = "";
   private importTitle = `新建卷-${todayString()}`;
@@ -148,6 +150,13 @@ export class MistakeNotebookView extends ItemView {
   constructor(leaf: WorkspaceLeaf, store: MistakeNotebookStore) {
     super(leaf);
     this.store = store;
+    this.topicAnalysis = new TopicAnalysis(this.app, store, (id, message) => {
+      if (!this.rootEl) return;
+      new Notice(message);
+      if (this.activeTab === "notebook" && !this.busy && !this.reviewSession && !this.reviewSummary &&
+          (this.library.mode !== "paper" || this.currentPaper()?.id === id)) this.render();
+      void this.refreshDataFingerprint();
+    });
     this.preferences = new Preferences(this.app);
     this.reviewCover = loadCoverState(this.preferences);
     this.sessionKey = REVIEW_SESSION_STORAGE_KEY + ":" + store.dataFolder;
@@ -191,6 +200,7 @@ export class MistakeNotebookView extends ItemView {
   }
 
   async onClose(): Promise<void> {
+    this.topicAnalysis.clear();
     this.destroyAnalysisChart();
     if (this.reviewSession) this.persistActiveSession();
     if (this.importTimer !== null) window.clearTimeout(this.importTimer);
@@ -230,6 +240,7 @@ export class MistakeNotebookView extends ItemView {
     if (key !== this.sessionKey) {
       if (this.reviewSession) this.persistActiveSession();
       this.sessionKey = key;
+      this.topicAnalysis.clear();
       this.library = new QuestionLibrary();
       this.reviewSession = null;
       this.reviewSummary = null;
@@ -1786,6 +1797,7 @@ export class MistakeNotebookView extends ItemView {
       void this.run(async () => {
         const result = await this.store.importPaper(this.importTitle, latest.items, this.importSourcePath, this.importSourcePath ? this.importSourceText : undefined);
         this.library.open("paper");
+        void this.topicAnalysis.start(result.paper.id);
         this.selectedPaperId = result.paper.id;
         this.vaultPaperId = result.paper.id;
         this.importText = "";
@@ -1848,6 +1860,7 @@ export class MistakeNotebookView extends ItemView {
   private renderLibrary(): void {
     const folder = this.store.dataFolder;
     this.library.render(this.app, this.bodyEl, this.state, this.currentPaper(), {
+      analysis: this.topicAnalysis,
       render: () => this.render(),
       hydrate: root => this.hydrateIcons(root),
       notebook: () => this.renderNotebook(),

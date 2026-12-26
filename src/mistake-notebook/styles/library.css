@@ -135,3 +135,41 @@
 .mn-modal .mn-suggestion-row .mn-topic-input {
   margin-top: 0;
 }
+
+.mn-modal .mn-ai-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+
+.mn-modal.mn-topic-suggestions summary {
+  cursor: pointer;
+  font-size: var(--mn-font-sm);
+  color: var(--mn-muted);
+}
+
+.mn-modal.mn-topic-suggestions details {
+  padding-top: 12px;
+  border-top: var(--mn-line);
+}
+
+.mn-modal.mn-topic-suggestions details button.mn-button {
+  margin-top: 12px;
+}
+
+.mn-modal.mn-topic-suggestions .mn-topic-hint,
+.mn-library-coverage .mn-topic-hint {
+  overflow-wrap: anywhere;
+}
+
+.mn-modal.mn-topic-connection .setting-item {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mn-modal.mn-topic-connection .setting-item-control {
+  max-width: 100%;
+}

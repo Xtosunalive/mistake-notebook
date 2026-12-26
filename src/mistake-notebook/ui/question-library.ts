@@ -1,4 +1,5 @@
 import { App, FuzzySuggestModal, Notice } from "obsidian";
+import type { TopicAnalysis } from "../adapters/topic-analysis";
 import { catalog, topicIndex, topics } from "../domain/knowledge";
 import type { ReviewSessionItem } from "../domain/review-queue";
 import type { NotebookState, Paper, Question } from "../types";
@@ -13,6 +14,7 @@ type Mode = keyof typeof modes;
 type Filter = keyof typeof filters;
 
 interface LibraryActions {
+  analysis: TopicAnalysis;
   render: () => void;
   hydrate: (root: HTMLElement) => void;
   notebook: () => void;
@@ -66,7 +68,17 @@ export class QuestionLibrary {
       actions.render();
     });
     bar.querySelector<HTMLButtonElement>("[data-new-question]").onclick = () => actions.edit();
-    if (this.mode === "mistakes") return;
+    if (this.mode === "mistakes") {
+      const ids = new Set(state.paper_links.filter(link => link.paper_id === paper?.id).map(link => link.qid));
+      const mistakes = new Set(state.cards.filter(card => card.in_notebook).map(card => card.qid));
+      const rows = state.questions.filter(q => ids.has(q.qid) && mistakes.has(q.qid));
+      bar.insertAdjacentHTML("beforeend", actionButton({ label: "AI 整理知识点", icon: "sparkles", size: "sm", attrs: "data-ai" }));
+      bar.querySelector<HTMLButtonElement>("[data-ai]").onclick = () => {
+        if (!rows.length) return void new Notice("本卷当前没有待做错题，请到按卷子查看全部题目");
+        new TopicSuggestions(app, rows, catalog(state), actions.save, q => "#" + q.question_no).open();
+      };
+      return;
+    }
 
     const byPaper = this.mode === "paper";
     const byTopic = this.mode === "topics";
@@ -88,6 +100,13 @@ export class QuestionLibrary {
     const answered = new Set(state.attempts.map(attempt => attempt.qid));
     const wrong = new Set(state.attempts.filter(attempt => !attempt.is_correct).map(attempt => attempt.qid));
     const pending = pool.filter(q => !topics(q.tags).length);
+    const job = byPaper && paper ? actions.analysis.status(paper.id, pending) : null;
+    let hint = pool.length ? "已全部分类，可复核已有知识点" : "可导入卷子或新增题目";
+    if (pending.length) hint = `还有 ${pending.length} 题未分类，可直接练习或先补充`;
+    if (job?.running) hint = `AI 正在整理 ${pending.length} 题，可继续练习`;
+    else if (job?.error && pending.length) hint = job.error;
+    else if (job && pending.length) hint = `AI 已补全 ${job.saved} 题，还有 ${pending.length} 题待确认`;
+    else if (job?.saved) hint = `AI 已补全 ${job.saved} 题，本卷已全部分类`;
     const panel = root.createDiv({ cls: "mn-card mn-library-panel" });
     const scopeName = byPaper ? paper?.title || "暂无卷子" : selectedPath;
     panel.innerHTML = `<div class="mn-library-bar">
@@ -96,9 +115,11 @@ export class QuestionLibrary {
     </div>
     <div class="mn-library-coverage">
       <div><strong>${pool.length - pending.length} / ${pool.length} 题已有知识点</strong>
-      <div class="mn-topic-hint">${pending.length ? `还有 ${pending.length} 题未分类，可直接练习或先补充` : pool.length ? "已全部分类" : "可导入卷子或新增题目"}</div></div>
-      ${pending.length ? actionButton({ label: "手动标注", size: "sm", attrs: "data-manual" }) +
-        actionButton({ label: "AI 辅助补全", icon: "sparkles", size: "sm", attrs: "data-ai" }) : ""}
+      <div class="mn-topic-hint" role="status">${escapeHtml(hint)}</div></div>
+      ${pending.length ? actionButton({ label: "手动标注", size: "sm", attrs: "data-manual" }) : ""}
+      ${job?.error && pending.length ? actionButton({ label: "重试", size: "sm", attrs: "data-ai-retry" }) : ""}
+      ${job?.suggestions.length ? actionButton({ label: `核对 ${job.suggestions.length} 题`, size: "sm", attrs: "data-review-ai" }) : ""}
+      ${actionButton({ label: "AI 整理知识点", icon: "sparkles", size: "sm", attrs: "data-ai" + (job?.running ? " disabled" : "") })}
     </div>
     <div class="mn-library-bar">
       ${searchBox({ placeholder: "搜索题干、题号、知识点", ariaLabel: "搜索题目", value: this.query, attrs: "data-query" })}
@@ -199,8 +220,18 @@ export class QuestionLibrary {
         filter("missing");
         if (pending.length === 1) actions.annotate(pending[0].qid);
       };
-      panel.querySelector<HTMLButtonElement>("[data-ai]").onclick = () => new TopicSuggestions(app, pending, catalog(state), actions.save, numberFor).open();
     }
+    panel.querySelector<HTMLButtonElement>("[data-ai]").onclick = () => {
+      if (!pool.length) return void new Notice("请先导入卷子或新增题目");
+      new TopicSuggestions(app, pool, catalog(state), actions.save, numberFor).open();
+    };
+    const retry = panel.querySelector<HTMLButtonElement>("[data-ai-retry]");
+    if (retry) retry.onclick = () => {
+      void actions.analysis.start(paper.id, true);
+      actions.render();
+    };
+    const review = panel.querySelector<HTMLButtonElement>("[data-review-ai]");
+    if (review) review.onclick = () => new TopicSuggestions(app, pool, catalog(state), actions.save, numberFor, job.suggestions).open();
     draw();
   }
 }

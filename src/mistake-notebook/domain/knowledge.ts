@@ -82,7 +82,7 @@ export function topicIndex(state: NotebookState) {
 }
 
 export type KnowledgeChange =
-  | { kind: "suggest"; entries: { question: Question; tags: string[] }[] }
+  | { kind: "suggest"; review?: boolean; entries: { question: Question; tags: string[] }[] }
   | { kind: "create"; path: string }
   | { kind: "move" | "merge"; from: string; to: string }
   | { kind: "add"; qids: string[]; path: string }
@@ -113,7 +113,7 @@ export function changeKnowledge(state: NotebookState, change: KnowledgeChange): 
     const updated = questions.map(question => {
       const entry = pending.get(question.qid);
       if (!entry) return question;
-      if (topics(question.tags).length || JSON.stringify(question) !== JSON.stringify(entry.question)) {
+      if ((!change.review && topics(question.tags).length) || JSON.stringify(question) !== JSON.stringify(entry.question)) {
         throw new Error("题目或知识点已更新，请重新核对建议");
       }
       if (!entry.tags.length) throw new Error("请填写知识点或取消勾选");

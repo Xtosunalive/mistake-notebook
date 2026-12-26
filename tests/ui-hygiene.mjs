@@ -21,7 +21,7 @@ const settingsTab = readFileSync(join(sourceRoot, "settings-tab.ts"), "utf8");
 // 界面文案来源包含设置页与示例正文：示例会被原样贴进导入框并出现在预览表格里。
 const topicManager = readFileSync(join(sourceRoot, "ui/topic-manager.ts"), "utf8");
 const topicEditor = readFileSync(join(sourceRoot, "ui/topic-editor.ts"), "utf8");
-const library = ["question-library", "topic-suggestions", "question-editor"].map(name => readFileSync(join(sourceRoot, "ui", name + ".ts"), "utf8")).join("\n");
+const library = ["question-library", "topic-suggestions", "question-editor", "topic-connection"].map(name => readFileSync(join(sourceRoot, "ui", name + ".ts"), "utf8")).join("\n");
 const uiSource = [view, components, modals, analysisCards, topicManager, topicEditor, library].join("\n");
 const uiTextSource = [uiSource, settings, settingsTab].join("\n");
 
@@ -405,6 +405,14 @@ test("巩固间隔按艾宾浩斯阶梯逐次拉长", () => {
   assert.match(scheduler, /2 \*\* step/, "间隔没有按次数翻倍");
   assert.match(scheduler, /Math\.min\([^)]*60\)/, "间隔缺少上限保护");
   assert.equal((scheduler.match(/consolidationIntervalDays\(config, card\.schedule\.streak\)/g) || []).length, 2, "两处巩固排期都应走扩张间隔");
+});
+
+test("全卷已分类时仍可复核，导入成功后触发自动整理", () => {
+  assert.match(library, /AI 整理知识点/);
+  assert.match(library, /this\.missing\.length \? "missing" : "review"/);
+  assert.match(library, /review \|\| this\.suggestions\.length \? "" : "checked"/);
+  assert.match(view, /await this\.store\.importPaper[\s\S]*?this\.topicAnalysis\.start\(result\.paper\.id\)/);
+  assert.match(settingsTab, /new TopicConnectionModal/);
 });
 
 test("知识点管理、导入提示和错因编辑入口贯通", () => {

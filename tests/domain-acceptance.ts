@@ -838,4 +838,24 @@ test("单题录入校验标答和选项，跨卷练习按指定卷子定位并�
   assert.deepEqual(restoreReviewSession(state, snapshot).items, [selected]);
 });
 
+test("AI 复核按勾选替换已有分类，保留错因，拒绝过期复核和虚假置信标识", () => {
+  const state = emptyState();
+  const item = parseBatchInput("She ___ here. | | is").items[0];
+  const q = { ...item, title: "test", question_no: 1, qid: "q1", stem_key: "key", tags: ["英语/动词", "错因/粗心"] };
+  state.questions = [q];
+  const prompt = suggestionPrompt([q], catalog(state), "review");
+  assert.doesNotMatch(prompt, /错因\/粗心/);
+  const [input] = JSON.parse(prompt.split("待分类题目 ").pop());
+  assert.deepEqual(input.current, ["英语/动词"]);
+  const response = JSON.stringify([{ id: input.id, tags: ["英语/语法/主谓一致"], confident: "true" }]);
+  assert.throws(() => parseSuggestions(response, [q]), /标识/);
+  const entries = parseSuggestions(response, [q], "review");
+  assert.equal(entries[0].confident, false);
+  assert.throws(() => changeKnowledge(state, { kind: "suggest", entries }));
+  const next = changeKnowledge(state, { kind: "suggest", review: true, entries });
+  assert.deepEqual(next.questions[0].tags, ["英语/语法/主谓一致", "错因/粗心"]);
+  assert.throws(() => changeKnowledge(next, { kind: "suggest", review: true, entries }), /更新/);
+  assert.deepEqual(q.tags, ["英语/动词", "错因/粗心"]);
+});
+
 console.log(`\nDomain acceptance passed: ${passed} tests`);

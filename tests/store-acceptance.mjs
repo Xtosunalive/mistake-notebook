@@ -5,7 +5,12 @@ import { build } from "esbuild";
 // Obsidian 的 npm 包只有类型声明。运行真实 Store，宿主文件操作只接入内存。
 const bundle = await build({
   stdin: {
-    contents: 'export { MistakeNotebookStore } from "./src/mistake-notebook/adapters/store"; export { TFile } from "obsidian";',
+    contents: `
+      export { MistakeNotebookStore } from "./src/mistake-notebook/adapters/store";
+      export { TopicAnalysis } from "./src/mistake-notebook/adapters/topic-analysis";
+      export { completionUrl, saveConnection } from "./src/mistake-notebook/adapters/topic-model";
+      export { TFile, setResponder } from "obsidian";
+    `,
     resolveDir: process.cwd(),
   },
   bundle: true,
@@ -18,6 +23,9 @@ const bundle = await build({
       builder.onResolve({ filter: /^obsidian$/ }, () => ({ path: "obsidian", namespace: "memory" }));
       builder.onLoad({ filter: /.*/, namespace: "memory" }, () => ({
         contents: `
+          let respond;
+          export const setResponder = fn => { respond = fn; };
+          export const requestUrl = request => respond(request);
           export class TFile {
             constructor(path) { this.path = path; }
           }
@@ -34,7 +42,7 @@ const bundle = await build({
 });
 
 const source = Buffer.from(bundle.outputFiles[0].contents).toString("base64");
-const { MistakeNotebookStore, TFile } = await import("data:text/javascript;base64," + source);
+const { MistakeNotebookStore, TFile, TopicAnalysis, completionUrl, saveConnection, setResponder } = await import("data:text/javascript;base64," + source);
 
 const question = {
   order: 1, type: "fill_blank", stem: "I ___ here.", answer: "am", student_answer: "is",
@@ -87,7 +95,7 @@ async function memoryVault() {
     await store.load();
     return store;
   };
-  return { adapter, files, open, notices, store: await open() };
+  return { adapter, files, open, notices, settings, store: await open() };
 }
 
 async function withOneMistake() {
@@ -417,4 +425,113 @@ test("新增单题并发去重，跨卷编辑保留原卷、题号和历史记�
   assert.deepEqual(snapshot.papers.map(p => files.get(p.path)), sources);
   assert.equal(snapshot.paper_links.length, 2);
   for (const paper of snapshot.papers) assert.match(files.get(paper.nb_path), /We ___ here/);
+});
+
+function modelResponse(request, tagsFor) {
+  const prompt = JSON.parse(request.body).messages[0].content;
+  const items = JSON.parse(prompt.split("待分类题目 ").pop());
+  const rows = items.map(({ id }, index) => ({ id, ...tagsFor(index) })).reverse();
+  return { status: 200, json: { choices: [{ message: { content: JSON.stringify(rows) } }] } };
+}
+
+async function aiFixture(count = 3) {
+  const { store, files, open, settings } = await memoryVault();
+  const items = Array.from({ length: count }, (_, i) => ({
+    ...question, order: i + 1, stem: `She ___ here today ${i}.`, tags: ["未分类"], student_answer: "",
+  }));
+  const { paper } = await store.importPaper("自动整理", [...items, { ...question, order: count + 1 }]);
+  const connection = { model: "sample", endpoint: "http://127.0.0.1:11434/v1", automatic: true, secretId: "test-id" };
+  const app = { loadLocalStorage: () => connection, secretStorage: { getSecret: () => "test-value" } };
+  const notices = [];
+  const analysis = new TopicAnalysis(app, store, (_, message) => notices.push(message));
+  return { store, files, open, paper, connection, notices, analysis, settings };
+}
+
+test("本机和 HTTPS 模型地址归一，密钥单独读取，连接信息按设备保存", () => {
+  assert.equal(completionUrl("https://example.org"), "https://example.org/v1/chat/completions");
+  assert.equal(completionUrl("http://localhost:11434/v1/"), "http://localhost:11434/v1/chat/completions");
+  assert.equal(completionUrl("https://example.org/api/chat/completions"), "https://example.org/api/chat/completions");
+  for (const url of ["https://user:pass@example.org", "http://example.org", "https://example.org?token=x", "file:///bad"]) {
+    assert.throws(() => completionUrl(url));
+  }
+  const connection = { model: "test", endpoint: "https://example.org/v1", secretId: "ref", automatic: true };
+  let saved;
+  const app = { saveLocalStorage: (_, data) => { saved = data; } };
+  assert.throws(() => saveConnection(app, connection), /密钥/);
+  saveConnection({ ...app, secretStorage: { getSecret: () => "test-value" } }, connection);
+  assert.deepEqual(saved, connection);
+});
+
+test("导入后分批分析，明确答案自动入库，保留人工改标和待核对建议", async () => {
+  const { store, files, open, paper, analysis, notices } = await aiFixture(21);
+  const original = files.get(paper.path);
+  const requests = [];
+  let resume;
+  const wait = new Promise(resolve => { resume = resolve; });
+  setResponder(async req => {
+    requests.push(req);
+    await wait;
+    return modelResponse(req, index => ({ tags: ["英语/语法/时态"], confident: index !== 2 }));
+  });
+  const task = analysis.start(paper.id);
+  await analysis.start(paper.id);
+  assert.ok(analysis.status(paper.id, []).running);
+  await store.updateKnowledge({ kind: "add", qids: [store.snapshot.questions[0].qid], path: "人工分类" });
+  resume();
+  await task;
+  assert.equal(requests.length, 2);
+  assert.equal(requests[0].headers.Authorization, "Bearer test-value");
+  assert.doesNotMatch(requests[0].body, /test-value|student_answer|I ___ here\.|paper_id|attempt_id/);
+  assert.match(notices[0], /已补全 19 题，还有 1 题待确认/);
+  const { snapshot } = await open();
+  assert.deepEqual(snapshot.questions[0].tags, ["人工分类"]);
+  assert.deepEqual(snapshot.questions[1].tags, ["英语/语法/时态"]);
+  assert.deepEqual(snapshot.questions[2].tags, ["未分类"]);
+  assert.deepEqual(snapshot.questions.at(-1).tags, ["语法"]);
+  assert.equal(analysis.status(paper.id, snapshot.questions).suggestions.length, 1);
+  assert.equal(files.get(paper.path), original);
+  assert.equal(snapshot.attempts.length, 1);
+});
+
+test("自动整理默认关闭，后续批次失败不写入部分结果，可重试，失效请求停止", async () => {
+  const { store, paper, analysis, notices, connection } = await aiFixture(21);
+  const before = structuredClone(store.snapshot);
+  let calls = 0;
+  setResponder(req => {
+    calls++;
+    if (calls === 2) return { status: 429 };
+    return modelResponse(req, () => ({ tags: ["英语/语法"], confident: true }));
+  });
+  connection.automatic = false;
+  await analysis.start(paper.id);
+  assert.equal(calls, 0);
+  connection.automatic = true;
+  await analysis.start(paper.id);
+  assert.match(notices[0], /受限/);
+  assert.deepEqual(store.snapshot, before);
+  const cancelled = analysis.start(paper.id);
+  analysis.clear();
+  await cancelled;
+  assert.deepEqual(store.snapshot, before);
+  const changed = analysis.start(paper.id);
+  connection.model = "other";
+  await changed;
+  assert.deepEqual(store.snapshot, before);
+  await analysis.start(paper.id, true);
+  assert.equal(analysis.status(paper.id, []).saved, 21);
+  assert.equal(store.snapshot.questions.filter(q => q.tags.includes("未分类")).length, 0);
+});
+
+test("后台请求返回时数据目录切换，整批作废且不向新库写入", async () => {
+  const { store, files, settings, analysis, paper, notices } = await aiFixture();
+  const before = structuredClone(store.snapshot);
+  const original = new Map(files);
+  setResponder(request => {
+    settings.dataFolder = "another";
+    return modelResponse(request, () => ({ tags: ["英语/语法"], confident: true }));
+  });
+  await analysis.start(paper.id);
+  assert.deepEqual(store.snapshot, before);
+  assert.deepEqual(files, original);
+  assert.deepEqual(notices, []);
 });
