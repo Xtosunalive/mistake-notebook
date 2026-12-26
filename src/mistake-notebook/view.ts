@@ -108,6 +108,7 @@ export class MistakeNotebookView extends ItemView {
   private importTitle = `新建卷-${todayString()}`;
   private importText = "";
   private importSourcePath = "";
+  private importSourceText?: string;
   private importDirty = false;
   private importTimer: number | null = null;
   private importFormat: "text" | "json" = "text";
@@ -285,17 +286,7 @@ export class MistakeNotebookView extends ItemView {
         }
       }),
     );
-    const paperParts = await Promise.all(
-      this.state.papers.map(async (paper) => {
-        try {
-          const exists = await this.app.vault.adapter.exists(paper.path);
-          return `${paper.id}:${exists ? "present" : "missing"}`;
-        } catch {
-          return `${paper.id}:missing`;
-        }
-      }),
-    );
-    return [...parts, ...paperParts].join("|");
+    return parts.join("|");
   }
 
   private async refreshDataFingerprint(): Promise<void> {
@@ -587,7 +578,6 @@ export class MistakeNotebookView extends ItemView {
     }
     try {
       await this.store.load();
-      const prunedCount = this.store.prunedPaperIdsLastLoad.length;
       const dueCount = await this.store.scanDue();
       this.ensurePaperSelection();
       this.loadPausedSession();
@@ -595,7 +585,6 @@ export class MistakeNotebookView extends ItemView {
       this.render();
       await this.refreshDataFingerprint();
       if (showNotice) new Notice(dueCount ? `已刷新，${dueCount} 道题到期重现` : "错题本已刷新");
-      else if (prunedCount) new Notice(`原卷已删除，同步清理了 ${prunedCount} 份卷子及其题目`);
     } catch (error) {
       this.loading = false;
       const message = error instanceof Error ? error.message : String(error);
@@ -1437,6 +1426,7 @@ export class MistakeNotebookView extends ItemView {
       this.importText = content;
       this.importTitle = file.basename;
       this.importSourcePath = file.path;
+      this.importSourceText = content;
       this.importFormat = "text";
       this.importDirty = true;
       this.importStep = 1;
@@ -1472,6 +1462,7 @@ export class MistakeNotebookView extends ItemView {
       this.importTitle = file.basename;
       this.importText = "";
       this.importSourcePath = file.path;
+      this.importSourceText = undefined;
       this.importDirty = false;
       this.importStep = 1;
       const leaf = this.app.workspace.getLeaf("tab");
@@ -1771,7 +1762,7 @@ export class MistakeNotebookView extends ItemView {
       const latest = parseBatchInput(this.importText);
       if (!latest.items.length || latest.error) return;
       void this.run(async () => {
-        const result = await this.store.importPaper(this.importTitle, latest.items, this.importSourcePath);
+        const result = await this.store.importPaper(this.importTitle, latest.items, this.importSourcePath, this.importSourcePath ? this.importSourceText : undefined);
         this.selectedPaperId = result.paper.id;
         this.vaultPaperId = result.paper.id;
         this.importText = "";
@@ -2155,13 +2146,14 @@ export class MistakeNotebookView extends ItemView {
 
   private async vaultContent(): Promise<{ path: string; body: string; markdownPath?: string }> {
     const paper = this.state.papers.find((item) => item.id === this.vaultPaperId) || this.state.papers[0];
-    if (this.vaultMode === "paper" && paper) {
-      const preview = await this.store.previewPaperMarkdown(paper.id);
-      return { ...preview, markdownPath: preview.path };
-    }
-    if (this.vaultMode === "notebook" && paper) {
-      const preview = await this.store.previewNotebookMarkdown(paper.id);
-      return { ...preview, markdownPath: preview.path };
+    if ((this.vaultMode === "paper" || this.vaultMode === "notebook") && paper) {
+      try {
+        const preview = await this.store.previewMarkdown(paper.id, this.vaultMode);
+        return { ...preview, markdownPath: preview.path };
+      } catch {
+        const path = this.vaultMode === "paper" ? paper.path : paper.nb_path;
+        return { path, body: "文件暂时无法读取，请核对路径或等待同步完成。" };
+      }
     }
     if (this.vaultMode === "attempts") return { path: this.store.path("attempts.jsonl"), body: this.state.attempts.map((item) => JSON.stringify(item)).join("\n") };
     if (this.vaultMode === "rounds") return { path: this.store.path("rounds.jsonl"), body: this.state.rounds.map((item) => JSON.stringify(item)).join("\n") };

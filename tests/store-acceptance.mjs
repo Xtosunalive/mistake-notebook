@@ -1,0 +1,229 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { build } from "esbuild";
+
+// Obsidian 的 npm 包只有类型声明。运行真实 Store，宿主文件操作只接入内存。
+const bundle = await build({
+  stdin: {
+    contents: 'export { MistakeNotebookStore } from "./src/mistake-notebook/adapters/store"; export { TFile } from "obsidian";',
+    resolveDir: process.cwd(),
+  },
+  bundle: true,
+  write: false,
+  platform: "node",
+  format: "esm",
+  plugins: [{
+    name: "memory-vault",
+    setup(builder) {
+      builder.onResolve({ filter: /^obsidian$/ }, () => ({ path: "obsidian", namespace: "memory" }));
+      builder.onLoad({ filter: /.*/, namespace: "memory" }, () => ({
+        contents: `
+          export class TFile {
+            constructor(path) { this.path = path; }
+          }
+          export const normalizePath = path => path;
+          export const getFrontMatterInfo = undefined;
+          export const parseYaml = yaml => Object.fromEntries(yaml.split("\\n").map(line => {
+            const i = line.indexOf(":");
+            return [line.slice(0, i), line.slice(i + 1).trim().replace(/^"|"$/g, "")];
+          }));
+        `,
+      }));
+    },
+  }],
+});
+
+const source = Buffer.from(bundle.outputFiles[0].contents).toString("base64");
+const { MistakeNotebookStore, TFile } = await import("data:text/javascript;base64," + source);
+
+const question = {
+  order: 1, type: "fill_blank", stem: "I ___ here.", answer: "am", student_answer: "is",
+  options: [], tags: ["语法"], explain: "",
+};
+
+async function memoryVault() {
+  const files = new Map();
+  const notices = [];
+  const adapter = {
+    exists: async path => files.has(path),
+    mkdir: async path => files.set(path, null),
+    write: async (path, text) => files.set(path, text),
+    read: async path => {
+      assert.ok(files.has(path), path);
+      return files.get(path);
+    },
+    remove: async path => files.delete(path),
+    append: async (path, text) => files.set(path, (files.get(path) ?? "") + text),
+    rename: async (from, to) => {
+      files.set(to, await adapter.read(from));
+      files.delete(from);
+    },
+  };
+  const vault = {
+    adapter,
+    getAbstractFileByPath: path => typeof files.get(path) === "string" ? new TFile(path) : null,
+    read: file => adapter.read(file.path),
+    create: async (path, text) => {
+      assert.ok(!files.has(path), path);
+      await adapter.write(path, text);
+      return new TFile(path);
+    },
+    modify: (file, text) => adapter.write(file.path, text),
+    process: async (file, fn) => adapter.write(file.path, fn(await adapter.read(file.path))),
+  };
+  const settings = { dataFolder: "data", paperFolder: "papers", templateFolder: "" };
+  const open = async () => {
+    const store = new MistakeNotebookStore({ vault }, () => settings, text => notices.push(text));
+    await store.load();
+    return store;
+  };
+  return { adapter, files, open, notices, store: await open() };
+}
+
+async function withOneMistake() {
+  const vault = await memoryVault();
+  const { paper } = await vault.store.importPaper("卷一", [question]);
+  const qid = vault.store.snapshot.questions[0].qid;
+  const judge = store => store.judge(qid, paper.id, false, "are", "auto");
+  return { ...vault, paper, judge };
+}
+
+test("原卷移动后旧路径暂时失联，重载保留卷、题和卡片", async () => {
+  const { adapter, open, paper, store } = await withOneMistake();
+  const before = structuredClone(store.snapshot);
+  await adapter.rename(paper.path, "papers/改名.md");
+  const { snapshot } = await open();
+  assert.deepEqual(snapshot.papers.map(item => item.id), [paper.id]);
+  assert.deepEqual(snapshot.questions, before.questions);
+  assert.deepEqual(snapshot.cards, before.cards);
+  assert.deepEqual(snapshot.paper_links, before.paper_links);
+  assert.deepEqual(snapshot.attempts, before.attempts);
+});
+
+for (const example of ["", "~~~yaml\npaper_id: example\nmistake_notebook_source: true\n~~~"]) {
+  test(example ? "正文中的 YAML 示例不能授权改写手写卷" : "手写卷预览与磁盘原文逐字一致", async () => {
+    const { adapter, store } = await memoryVault();
+    const path = "papers/我的卷.md";
+    const original = ["手写备注", example, "## Q1 Test", question.stem, "> **答案：** am"].join("\r\n");
+    await adapter.write(path, original);
+    const { paper } = await store.importPaper("我的卷", [question], path);
+    assert.equal(await adapter.read(path), original);
+    assert.deepEqual(await store.previewMarkdown(paper.id, "paper"), { path, body: original });
+  });
+}
+
+test("追加失败后重新打开并重试，卡片和每日记录各只增加一次", async () => {
+  const { adapter, open, store, judge } = await withOneMistake();
+  const append = adapter.append;
+  adapter.append = async () => { throw new Error("模拟追加失败"); };
+  await assert.rejects(judge(store), /模拟追加失败/);
+  adapter.append = append;
+  const reopened = await open();
+  await judge(reopened);
+  const { snapshot } = await open();
+  assert.equal(snapshot.attempts.length, 2);
+  assert.equal(snapshot.cards[0].schedule.lapses, 2);
+  assert.equal(Object.values(snapshot.daily_log).reduce((sum, day) => sum + day.wrong, 0), 2);
+});
+
+test("判分过程中请求刷新，完成后内存与磁盘保持一致", async () => {
+  const { adapter, open, store, judge } = await withOneMistake();
+  const write = adapter.write;
+  let refresh;
+  adapter.write = async (path, text) => {
+    if (!refresh) refresh = store.load();
+    await write(path, text);
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  await judge(store);
+  await refresh;
+  assert.ok(refresh, "已在写入中触发刷新");
+  const reopened = await open();
+  assert.equal(reopened.snapshot.attempts.length, 2);
+  assert.deepEqual(store.snapshot, reopened.snapshot);
+});
+
+for (const [label, ending] of [["CR", "\r"], ["CRLF", "\r\n"], ["LF", "\n"], ["末行缺换行", ""]]) {
+  test(`流水兼容 BOM 和 ${label}，追加后保留历史字节`, async () => {
+    const { adapter, open, store, judge } = await withOneMistake();
+    const path = store.path("attempts.jsonl");
+    const line = (await adapter.read(path)).trimEnd();
+    const original = "\uFEFF" + line + ending;
+    await adapter.write(path, original);
+    const reopened = await open();
+    await judge(reopened);
+    const saved = await adapter.read(path);
+    assert.ok(saved.startsWith(original));
+    assert.equal((await open()).snapshot.attempts.length, 2);
+  });
+}
+
+
+test("改名和整目录移动后按新地址写随卷笔记，确认删除时保留跨卷共用题", async () => {
+  const { adapter, open, store, paper, judge } = await withOneMistake();
+  const moved = "papers/重命名.md";
+  await adapter.rename(paper.nb_path, moved);
+  await store.renamePaperPath(paper.nb_path, moved);
+  await adapter.rename(moved, "new/重命名.md");
+  await adapter.rename(paper.path, "new/卷一.md");
+  await store.renamePaperPath("papers", "new");
+  const reopened = await open();
+  await judge(reopened);
+  assert.equal(reopened.snapshot.papers[0].path, "new/卷一.md");
+  assert.equal(reopened.snapshot.papers[0].nb_path, "new/重命名.md");
+  assert.equal(await adapter.exists(moved), false);
+  assert.equal(await adapter.exists(paper.nb_path), false);
+  assert.match(await adapter.read("new/重命名.md"), /new\/卷一/);
+  await reopened.importPaper("卷二", [question]);
+  await reopened.removeDeletedPaper("new/卷一.md");
+  assert.equal(reopened.snapshot.papers.length, 2);
+  await adapter.remove("new/卷一.md");
+  await reopened.removeDeletedPaper("new/卷一.md");
+  const { snapshot } = await open();
+  assert.equal(snapshot.papers.length, 1);
+  assert.equal(snapshot.cards.length, 1);
+  assert.equal(snapshot.attempts.length, 3);
+});
+
+test("仅补全自己的草稿，导入前检查原文版本", async () => {
+  const { adapter, store } = await memoryVault();
+  const { path } = await store.createPaperDraft("手填");
+  const raw = await adapter.read(path);
+  const edited = "\uFEFF" + raw.replaceAll("\n", "\r\n") + "\r\n## Q1 Test\r\nI ___ here.\r\n> **答案：** am";
+  await adapter.write(path, edited);
+  await assert.rejects(store.importPaper("手填", [question], path, raw), /已修改/);
+  assert.equal(store.snapshot.papers.length, 0);
+  const { paper } = await store.importPaper("手填", [question], path, edited);
+  assert.equal(paper.markdown_contract, "structured");
+  assert.ok((await adapter.read(path)).includes(paper.import_key));
+});
+
+for (const failure of ["部分追加", "追加后报错", "卡片写入", "笔记同步", "清理恢复记录"]) {
+  test(failure + "中断后恢复，流水只入账一次", async () => {
+    const { store, judge, adapter, open, paper, notices } = await withOneMistake();
+    const { append, write, remove } = adapter;
+    if (failure.includes("追加")) {
+      adapter.append = async (path, text) => {
+        adapter.append = append;
+        await append(path, failure === "部分追加" ? text.slice(0, 12) : text);
+        throw new Error(failure);
+      };
+    } else if (failure === "清理恢复记录") {
+      adapter.remove = async () => { throw new Error(failure); };
+    } else {
+      adapter.write = async (path, text) => {
+        if (path === (failure === "卡片写入" ? "data/cards.json.tmp" : paper.nb_path)) throw new Error(failure);
+        await write(path, text);
+      };
+    }
+    const result = await judge(store);
+    if (!failure.includes("追加")) assert.equal(notices.length, 1);
+    Object.assign(adapter, { append, write, remove });
+    const { snapshot } = await open();
+    assert.equal(snapshot.attempts.length, 2);
+    assert.equal(snapshot.attempts[1].attempt_id, result.attempt_id);
+    assert.equal(snapshot.cards[0].schedule.lapses, 2);
+    assert.equal(await adapter.exists("data/pending-save.json"), false);
+    assert.deepEqual((await open()).snapshot, snapshot);
+  });
+}

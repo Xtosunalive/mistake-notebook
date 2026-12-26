@@ -496,7 +496,7 @@ test("今日复习合并错题队列，只保留主入口和文件契约", () =>
   assert.match(importView, /const importControls = this\.importStep === 1 \? `[\s\S]*?mn-card-toolbar[\s\S]*?mn-import-markdown-source[\s\S]*?` : ""/, "第 2 步起需要隐藏导入控件");
   assert.doesNotMatch(importView, /mn-import-md-path|mn-import-path|读取路径|填写 Vault 内的 Markdown 路径/, "导入页不应再显示 Markdown 路径输入");
   assert.doesNotMatch(view, /mn-cover-dots|mn-cover-dot|data-cover-id/, "复习封面不应再渲染预设小圆点");
-  assert.match(readFileSync(join(sourceRoot, "adapters/store.ts"), "utf8"), /reconcileMissingPapers/, "载入时应按原卷文件存在性同步清理题库索引");
+  assert.match(readFileSync(join(sourceRoot, "adapters/store.ts"), "utf8"), /reconcileMissingPapers/, "确认删除后应同步清理题库索引");
   assert.match(view, /isTrackedPaperFile|allowTrackedPaper/, "原卷文件删除或移走时应触发重新核对");
   assert.match(view, /needsPaper && this\.state\.papers\.length \? this\.dropdownHtml/, "数据文件页没有卷子时不应渲染空白卷子下拉框");
   assert.match(view.slice(view.indexOf("private async renderVaultContent"), view.indexOf("function trendLabel")), /this\.hydrateIcons\(\);/, "数据文件页异步渲染后需要补水合图标");
@@ -712,7 +712,7 @@ test("会话控制与完成闭环：跳过、暂停续播、完成汇总与手�
   // S4 手动已掌握走独立写盘，不伪造 Attempt / 判分流水。
   assert.match(view, /new ConfirmActionModal\(\s*this\.app,\s*"标记为已掌握？"/, "手动已掌握需要确认弹窗");
   assert.match(view, /await this\.store\.markMastered\(currentItem\.qid\);/, "确认后需要调用 markMastered");
-  assert.match(store, /async markMastered\(qid: string\): Promise<void> \{[\s\S]*?applyManualMastered\(card, nowIso\(\)\)[\s\S]*?await this\.persist\(\)[\s\S]*?await this\.syncNotebooksForQuestions\(\[qid\]\)/, "markMastered 需要只改卡片并持久化同步随卷错题本");
+  assert.match(store, /async markMastered\(qid: string\): Promise<void> \{[\s\S]*?applyManualMastered\(card, nowIso\(\)\)[\s\S]*?await this\.persist\(\{ \.\.\.this\.state, cards \}, \[qid\]\)/, "markMastered 需要只改卡片并持久化同步随卷错题本");
   const masterStart = store.indexOf("async markMastered(qid: string): Promise<void> {");
   const masterEnd = store.indexOf("async completeRound(): Promise<RoundLog | null> {");
   const master = store.slice(masterStart, masterEnd);

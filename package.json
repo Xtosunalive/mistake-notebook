@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.test.json",
     "test:ui": "node --test tests/ui-hygiene.mjs",
     "test:visual": "npm run build && node tests/obsidian-ui-smoke.mjs",
-    "test:domain": "esbuild tests/domain-acceptance.ts --bundle --platform=node --format=cjs --outfile=.test-build/domain-acceptance.cjs --log-level=error && node .test-build/domain-acceptance.cjs",
+    "test:domain": "esbuild tests/domain-acceptance.ts --bundle --platform=node --format=cjs --outfile=.test-build/domain-acceptance.cjs --log-level=error && node .test-build/domain-acceptance.cjs && node --test tests/store-acceptance.mjs",
     "verify": "npm run test:ui && npm run typecheck && npm run test:domain && npm run build",
     "hooks:install": "git config core.hooksPath .githooks"
   },
