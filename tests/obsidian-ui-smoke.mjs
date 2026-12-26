@@ -284,6 +284,10 @@ try {
         const [wrong] = view.analysisChart.data.datasets;
         if (wrong.label !== '每日答错' || wrong.data.at(-1) !== 1) throw new Error('答错趋势错误');
         root.querySelector('[data-trend="accuracy"]').click();
+        const description = root.querySelector('#' + root.querySelector('.mn-analysis-canvas').getAttribute('aria-describedby'));
+        if (!description?.textContent.includes('近 ' + days + ' 天正确率0%') || description.textContent.includes('上期')) {
+          throw new Error('正确率摘要应同步区间，缺少上期记录时跳过比较');
+        }
         const [rate] = view.analysisChart.data.datasets;
         if (rate.data.at(-1) !== 0 || rate.data.at(-2) !== null) throw new Error('正确率应区分答错和未作答');
         root.querySelector('[data-trend="total"]').click();
@@ -311,7 +315,10 @@ try {
       if (root.querySelectorAll('[data-analysis-item]').length !== 1) throw new Error('反复错翻页错误');
       click('[data-priority-practice]');
       if (selected.join() !== 'test-5,test-4,test-3,test-2,test-1,test-0') throw new Error('跨页练习题目或顺序错误');
+      const order = root.querySelector('.mn-analysis-action-card .mn-card-head-sub');
+      if (!order.textContent.includes('答错次数')) throw new Error('缺少多次答错的排序依据');
       click('[data-priority-tab="returned"]');
+      if (!order.textContent.includes('到期')) throw new Error('巩固到期的排序依据未更新');
       click('[data-priority-practice]');
       if (selected.join() !== 'test-6') throw new Error('巩固到期练习队列错误');
       click('[data-priority-tab="leech"]');
@@ -322,6 +329,9 @@ try {
       }
       state.attempts = [];
       view.renderAnalysis(false);
+      if (root.querySelector('[data-analysis-tag-search]') || !root.querySelector('.mn-analysis-tag-footer [data-manage-topics]')) {
+        throw new Error('知识点空列表应保留管理入口并收起搜索框');
+      }
       if (view.analysisChart || root.querySelector('canvas,.mn-trend-summary') || !root.querySelector('[data-analysis-home]')) throw new Error('空态异常');
     } finally {
       view.startReviewSubset = startReview;
@@ -337,6 +347,9 @@ try {
     root.querySelector('[data-manage-topics]').click();
     const manager = document.querySelector('.mn-topic-manager');
     if (!manager || !manager.querySelector('[data-topic="未分类"]')) throw new Error('缺少未分类入口');
+    manager.querySelector('[data-topic]:not([data-topic=""]):not([data-topic="未分类"])').click();
+    if (manager.querySelector('[data-topic-menu]')?.textContent.trim() !== '更多操作') throw new Error('知识点菜单缺少可见文字');
+    manager.querySelector('[data-topic=""]').click();
     const select = manager.querySelector('[data-select-all]');
     select.click();
     if (manager.querySelector('[data-link]').disabled || !manager.querySelector('[data-unlink]').disabled) throw new Error('批量操作范围异常');
@@ -398,8 +411,23 @@ try {
 
   openTab("home");
 
-  // 筛选无结果时必须给出空状态说明，而不是留白；恢复筛选后列表要回来。
-  evaluate(`(async()=>{const r=${ACTIVE_ROOT};let view;app.workspace.iterateAllLeaves((candidate)=>{if(candidate.view?.getViewType?.()==='${pluginId}')view=candidate.view});if(!view)throw new Error('找不到错题本视图');view.bankTag='__none__';view.render();await new Promise(done=>setTimeout(done,150));const empty=r.querySelector('.mn-side-empty');if(!empty)throw new Error('筛选无结果时缺少空状态');if(!empty.textContent.trim())throw new Error('空状态没有说明文案');view.bankTag='all';view.render();await new Promise(done=>setTimeout(done,150));if(!r.querySelector('.mn-bank-row'))throw new Error('恢复筛选后复盘库列表未回归');return 'PASS'})()`);
+  // 从界面选择真实存在、但没有已掌握题目的标签。不存在的标签会被自动重置为全部。
+  evaluate(`(() => {
+    const root = ${ACTIVE_ROOT};
+    root.querySelector('[data-bank-card="mastered"]').click();
+    const count = root.querySelectorAll('.mn-tag-dropdown [data-dropdown-value]').length;
+    for (let i = 1; i < count; i++) {
+      root.querySelector('#mn-bank-tag').click();
+      root.querySelectorAll('.mn-tag-dropdown [data-dropdown-value]')[i].click();
+      if (!root.querySelector('.mn-bank-row')) break;
+    }
+    if (!root.querySelector('.mn-bank-list .mn-side-empty')?.textContent.trim()) throw new Error('筛选无结果时缺少空状态');
+    root.querySelector('#mn-bank-tag').click();
+    root.querySelector('.mn-tag-dropdown [data-dropdown-value="all"]').click();
+    root.querySelector('[data-bank-card="review"]').click();
+    if (!root.querySelector('.mn-bank-row')) throw new Error('清除筛选后列表未恢复');
+    return 'PASS';
+  })()`);
   console.log("PASS 复盘库空状态与恢复");
 
   // MD / JSON 页的生成 Markdown 是插件产物，真机也要过一遍模板变量和隐藏唯一标识。

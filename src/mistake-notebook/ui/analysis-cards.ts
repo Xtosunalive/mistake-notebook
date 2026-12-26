@@ -8,7 +8,7 @@ import {
 import type { NotebookState } from "../types";
 import { addDays, diffDays, escapeHtml, questionDisplayTitle } from "../utils";
 import { mountTagBar } from "./analysis-chart";
-import { actionButton, collapsibleCard, iconButton, searchBox, taskRow } from "./components";
+import { actionButton, collapsibleCard, iconButton, linkButton, searchBox, taskRow } from "./components";
 
 const PAGE_SIZE = 5;
 
@@ -124,7 +124,7 @@ export class AnalysisCards {
       subtitle: `近 ${days} 天`,
       collapsed: collapsed.has("analysis-tags"),
       className: "mn-analysis-tag-card",
-      actions: search + actionButton({ label: "管理", attrs: 'data-manage-topics aria-label="管理知识点"', size: "sm" }),
+      actions: tags.length > PAGE_SIZE || this.query ? search : "",
       body: `<div class="mn-analysis-tools">
         <div class="mn-seg" role="group" aria-label="知识点排序">
           <button type="button" class="mn-seg-btn" data-tag-metric="wrong">答错次数</button>
@@ -133,9 +133,8 @@ export class AnalysisCards {
       </div><div class="mn-analysis-results"></div>`,
     }));
     const card = root.querySelector<HTMLElement>(".mn-analysis-tag-card");
-    card.querySelector("[data-manage-topics]").addEventListener("click", actions.manage);
-    setIcon(card.querySelector<HTMLElement>(".mn-search-box-icon"), "search");
     const input = card.querySelector<HTMLInputElement>("[data-analysis-tag-search]");
+    if (input) setIcon(card.querySelector<HTMLElement>(".mn-search-box-icon"), "search");
     const results = card.querySelector<HTMLElement>(".mn-analysis-results");
     const render = () => {
       this.destroy();
@@ -146,7 +145,9 @@ export class AnalysisCards {
       const page = filtered.slice(offset, offset + PAGE_SIZE);
       const list = page.map(item => tagRow(item, counts.get(item.tag) ?? 0, this.metric)).join("");
       const empty = tags.length ? "没有匹配的知识点。" : "暂无已分类的错题";
-      renderList(results, list ? list + pager(filtered.length, this.tagPage, "tag") : `<div class="mn-side-empty">${empty}</div>`);
+      const footer = `<div class="mn-analysis-tag-footer">${pager(filtered.length, this.tagPage, "tag")}
+        ${linkButton({ label: "管理知识点", attrs: "data-manage-topics" })}</div>`;
+      renderList(results, (list || `<div class="mn-side-empty">${empty}</div>`) + footer);
       results.querySelectorAll<HTMLCanvasElement>("canvas").forEach((canvas, i) => {
         const item = page[i];
         const byRate = this.metric === "rate";
@@ -163,14 +164,15 @@ export class AnalysisCards {
       this.tagPage = 0;
       render();
     };
-    input.addEventListener("input", event => {
+    input?.addEventListener("input", event => {
       if (!(event as InputEvent).isComposing) updateQuery();
     });
-    input.addEventListener("compositionend", updateQuery);
+    input?.addEventListener("compositionend", updateQuery);
     card.addEventListener("click", event => {
       const button = (event.target as Element).closest("button");
       if (!button || button.disabled) return;
       const { tagMetric, analysisTagPractice, analysisTagPage } = button.dataset;
+      if (button.hasAttribute("data-manage-topics")) actions.manage();
       if (analysisTagPractice) actions.practice(tagQueueItems(state, analysisTagPractice));
       if (analysisTagPage !== undefined) {
         this.tagPage = Number(analysisTagPage);
@@ -190,6 +192,10 @@ export class AnalysisCards {
     updateMetric();
   }
 
+  private priorityOrder(): string {
+    return this.bucket === "leech" ? "答错次数多的在前" : "到期早的在前";
+  }
+
   private mountPriority(root: HTMLElement, rows: QueueRow[], actions: CardContext): void {
     const { state, today, collapsed } = actions;
     const groups = {
@@ -199,6 +205,7 @@ export class AnalysisCards {
     root.insertAdjacentHTML("beforeend", collapsibleCard({
       id: "analysis-priority",
       title: "优先复习",
+      subtitle: this.priorityOrder(),
       collapsed: collapsed.has("analysis-priority"),
       className: "mn-analysis-action-card",
       body: `<div class="mn-analysis-tools">
@@ -221,6 +228,7 @@ export class AnalysisCards {
       renderList(results, list ? list + pager(group.length, this.priorityPage, "priority") : `<div class="mn-side-empty">${empty}</div>`);
     };
     const updateBucket = () => {
+      card.querySelector(".mn-card-head-sub").textContent = this.priorityOrder();
       selectSegment(card, "priorityTab", this.bucket);
       const count = groups[this.bucket].length;
       card.querySelector(".mn-analysis-start").innerHTML = actionButton({

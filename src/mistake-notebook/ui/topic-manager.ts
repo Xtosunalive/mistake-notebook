@@ -3,7 +3,7 @@ import { belongsTo, catalog, topicIndex, topicPath, topics, UNCLASSIFIED, type K
 import { buildReviewQueue, type ReviewSessionItem } from "../domain/review-queue";
 import type { NotebookState, Question } from "../types";
 import { escapeHtml, questionDisplayTitle } from "../utils";
-import { actionButton, iconButton, searchBox } from "./components";
+import { actionButton, searchBox } from "./components";
 import { AppModal, ConfirmActionModal } from "./modals";
 import { TopicEditor, TopicPicker, type SaveKnowledge } from "./topic-editor";
 
@@ -178,16 +178,13 @@ export class TopicManager extends AppModal {
     const pane = this.contentEl.querySelector<HTMLElement>(".mn-topic-questions");
     pane.innerHTML = `<div class="mn-topic-heading">
       <strong>${escapeHtml(path || "全部题目")}</strong>
-      ${path && path !== UNCLASSIFIED ? iconButton({ icon: "more-horizontal", label: "管理当前知识点", attrs: "data-topic-menu" }) : ""}
+      ${path && path !== UNCLASSIFIED ? actionButton({ label: "更多操作", size: "sm", attrs: 'data-topic-menu aria-haspopup="menu"' }) : ""}
       ${actionButton({ label: items.length ? `练习 ${items.length} 题` : "暂无待复习题", attrs: "data-practice-topic" + (items.length ? "" : " disabled") })}
     </div>
     <label class="mn-topic-all"><input type="checkbox" data-select-all ${ids.size ? "" : "disabled"}>${ids.size ? `全选 ${ids.size} 题` : "全选"}${rate}</label>
     <div class="mn-topic-list"></div>`;
     const menu = pane.querySelector<HTMLButtonElement>("[data-topic-menu]");
-    if (menu) {
-      setIcon(menu, "more-horizontal");
-      menu.onclick = event => this.menu(path, event);
-    }
+    if (menu) menu.onclick = event => this.menu(path, event);
     pane.querySelector<HTMLButtonElement>("[data-practice-topic]").onclick = () => {
       if (this.state !== this.latest() || this.saving) {
         new Notice("题库正在更新，请重新打开知识点管理");
