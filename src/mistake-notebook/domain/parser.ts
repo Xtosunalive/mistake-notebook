@@ -40,12 +40,22 @@ function isMarkdownMetadataLine(line: string): boolean {
 }
 
 function parseMarkdownInput(text: string): ParseResult {
+  let fence = "";
   const lines = text
     .replace(/^\uFEFF/, "")
     .replace(/\r\n?/g, "\n")
     .replace(/<!--[\s\S]*?-->/g, "")
     .replace(/&lt;!--[\s\S]*?--&gt;/g, "")
-    .split("\n");
+    .split("\n")
+    .filter(line => {
+      const marker = line.trim().match(/^(`{3,}|~{3,})/u)?.[1];
+      if (fence) {
+        if (marker?.startsWith(fence) && line.trim() === marker) fence = "";
+        return false;
+      }
+      if (marker) fence = marker;
+      return !marker;
+    });
   const headingPattern = /^(#{2,4})\s+Q(\d+)\s+(.+?)\s*$/i;
   const starts: Array<{ line: number; order: number; title: string }> = [];
   lines.forEach((rawLine, line) => {
@@ -62,15 +72,23 @@ function parseMarkdownInput(text: string): ParseResult {
     const answerIndex = block.findIndex((line) => /^>\s*\*\*答案：?\*\*/.test(line));
     const explainIndex = block.findIndex((line) => /^>\s*\*\*解析：?\*\*/.test(line));
     const answer = answerIndex >= 0 ? markdownAnswer(block[answerIndex], "答案") : "";
-    const explain = explainIndex >= 0 ? markdownAnswer(block[explainIndex], "解析") : "";
-    const optionLines = block.filter((line) => /^[-*]\s+[A-Z][.、)]\s*/i.test(line));
+    const explanation: string[] = [];
+    if (explainIndex >= 0) {
+      explanation.push(markdownAnswer(block[explainIndex], "解析"));
+      for (const line of block.slice(explainIndex + 1)) {
+        if (!line.startsWith(">") || /^>\s*(?:\*\*答案|\[!)/.test(line)) break;
+        explanation.push(line.replace(/^>\s*/, ""));
+      }
+    }
+    const explain = explanation.join("\n").trim();
+    const optionLines = block.filter((line) => /^[-*]\s+[A-ZＡ-Ｚａ-ｚ][.、．:：)）]\s*/i.test(line));
     const options = optionLines.map((line) => line.replace(/^[-*]\s+/, "").trim());
     const tagLine = block.find((line) => /(?:^|\s)#[^\s#]+/.test(line) && !line.startsWith(">"));
     const tags = tagLine ? markdownTags(tagLine) : ["未分类"];
     const stop = [answerIndex, explainIndex].filter((value) => value >= 0).sort((left, right) => left - right)[0] ?? block.length;
     const stemLines = block
       .slice(0, stop)
-      .filter((line) => line && !isMarkdownMetadataLine(line) && !/^[-*]\s+[A-Z][.、)]\s*/i.test(line) && !/(?:^|\s)#[^\s#]+/.test(line) && !/^随卷错题本：/.test(line));
+      .filter((line) => line && !isMarkdownMetadataLine(line) && !/^>\s*\[!answer\]/i.test(line) && !/^[-*]\s+[A-ZＡ-Ｚａ-ｚ][.、．:：)）]\s*/i.test(line) && !/(?:^|\s)#[^\s#]+/.test(line) && !/^随卷错题本：/.test(line));
     const stem = stemLines.join(" ").trim();
     if (!stem) warnings.push(`Q${entry.order} 缺少题干`);
     if (!answer) warnings.push(`Q${entry.order} 缺少标准答案`);
@@ -143,6 +161,10 @@ export function parseBatchInput(raw: string): ParseResult {
     const line = rawLine.trim();
     if (!line || line.startsWith("#")) return;
     const parts = line.split("|").map((part) => part.trim());
+    if (parts.length > 6) {
+      warnings.push("第 " + (lineIndex + 1) + " 行超过 6 列，已跳过。多个填空答案请用中文逗号分隔或改用 JSON");
+      return;
+    }
     if (parts.length < 3) {
       warnings.push(`第 ${lineIndex + 1} 行少于 3 列，已跳过`);
       return;

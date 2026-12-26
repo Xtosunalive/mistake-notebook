@@ -23,7 +23,8 @@ import {
 } from "./ui/cover";
 import type { ReviewCoverState } from "./ui/cover";
 import { displayAnswer, questionHeading } from "./adapters/markdown";
-import { gradeAnswer } from "./domain/grading";
+import { planImport } from "./domain/import-plan";
+import { choiceKey, choiceOptions, gradeAnswer } from "./domain/grading";
 import { parseBatchInput } from "./domain/parser";
 import { attemptsForQuestion, tagStats } from "./domain/review";
 import {
@@ -59,7 +60,6 @@ import type {
   NotebookState,
   Paper,
   PaperLink,
-  ParseResult,
   Question,
 } from "./types";
 import {
@@ -67,7 +67,6 @@ import {
   diffDays,
   escapeHtml,
   questionDisplayTitle,
-  stemKey,
   todayString,
   typeLabel,
   withoutMd,
@@ -525,34 +524,32 @@ export class MistakeNotebookView extends ItemView {
     activate();
   }
 
-  private replaceImportDraft(text: string, title: string, format: "text" | "json"): void {
-    const replace = () => {
+  private confirmDraftChange(replace: () => void): void {
+    if (!this.importDirty || !this.importText) {
+      replace();
+      return;
+    }
+    new ConfirmActionModal(this.app, "替换当前草稿？", "当前导入内容将被替换，此操作无法撤销。", "替换草稿", replace, true).open();
+  }
+
+  private replaceImportDraft(text: string, title: string, format: "text" | "json", path = ""): void {
+    this.confirmDraftChange(() => {
       this.importText = text;
       this.importTitle = title;
-      this.importSourcePath = "";
+      this.importSourcePath = path;
+      this.importSourceText = path ? text : undefined;
       this.importFormat = format;
       this.importDirty = true;
       this.importStep = 1;
       this.renderImport();
-    };
-    if (this.importDirty) {
-      new ConfirmActionModal(
-        this.app,
-        "替换当前草稿？",
-        "当前导入内容将被示例覆盖，此操作无法撤销。",
-        "替换草稿",
-        replace,
-        true,
-      ).open();
-      return;
-    }
-    replace();
+    });
   }
 
   private clearImportDraft(): void {
     const clear = () => {
       this.importText = "";
       this.importSourcePath = "";
+      this.importSourceText = undefined;
       this.importDirty = false;
       this.importStep = 1;
       this.renderImport();
@@ -842,9 +839,9 @@ export class MistakeNotebookView extends ItemView {
     const raw = (answer || "").trim();
     if (!raw || raw.startsWith("[")) return raw;
     if (question.type === "single_choice") {
-      const key = raw.charAt(0).toUpperCase();
-      const option = question.options.find((entry) => entry.trim().charAt(0).toUpperCase() === key);
-      if (option) return option;
+      const key = choiceKey(question.options, raw);
+      const option = choiceOptions(question.options).find(entry => entry.key === key);
+      if (option) return key + ". " + option.text;
     }
     return displayAnswer(raw);
   }
@@ -914,7 +911,7 @@ export class MistakeNotebookView extends ItemView {
   private handleReviewShortcut(evt: KeyboardEvent): boolean | void {
     const session = this.reviewSession;
     if (!session || !this.rootEl || this.loading || this.busy) return true;
-    if (evt.metaKey || evt.ctrlKey || evt.altKey) return true;
+    if (evt.isComposing || evt.metaKey || evt.ctrlKey || evt.altKey) return true;
     if (document.querySelector(".modal-container")) return true;
     if (this.bodyEl?.querySelector(".mn-dropdown.is-open")) return true;
     const item = this.currentReviewSessionItem();
@@ -953,7 +950,7 @@ export class MistakeNotebookView extends ItemView {
     if (lower.length === 1 && "abcd".includes(lower)) choice = lower.toUpperCase();
     else if (["1", "2", "3", "4"].includes(key)) choice = ["A", "B", "C", "D"][Number(key) - 1];
     if (choice && question.type === "single_choice") {
-      const exists = question.options.some((option) => option.trim().charAt(0).toUpperCase() === choice);
+      const exists = choiceOptions(question.options).some(option => option.key === choice);
       if (!exists) return true;
       evt.preventDefault();
       this.applyReviewChoice(question, choice);
@@ -984,12 +981,10 @@ export class MistakeNotebookView extends ItemView {
     const submitted = this.reviewSession.submitted;
     const result = this.reviewSession.result;
     const submittedAnswer = this.reviewSession.submittedAnswer;
-    const userChoice = submitted && !submittedAnswer.startsWith("[") ? submittedAnswer.trim().charAt(0).toUpperCase() : answer;
-    const correctChoice = question.answer.trim().charAt(0).toUpperCase();
+    const userChoice = submitted && !submittedAnswer.startsWith("[") ? choiceKey(question.options, submittedAnswer) : answer;
+    const correctChoice = choiceKey(question.options, question.answer);
     const answerField = question.type === "single_choice"
-      ? `<div class="mn-options${submitted ? " is-disabled" : ""}">${question.options.map((option) => {
-          const choice = option.trim().charAt(0).toUpperCase();
-          const optionText = option.replace(/^[A-Z][.、)]\s*/i, "");
+      ? `<div class="mn-options${submitted ? " is-disabled" : ""}">${choiceOptions(question.options).map(({ key: choice, text: optionText }) => {
           let stateClass = "";
           let mark = "";
           if (submitted) {
@@ -1095,7 +1090,7 @@ export class MistakeNotebookView extends ItemView {
     });
     this.bind("[data-session-answer]", "keydown", (element, event) => {
       const input = element as HTMLInputElement;
-      if (input.type === "radio" || (event as KeyboardEvent).key !== "Enter") return;
+      if (input.type === "radio" || (event as KeyboardEvent).isComposing || (event as KeyboardEvent).key !== "Enter") return;
       event.preventDefault();
       this.submitDraftReviewAnswer(question);
     });
@@ -1423,14 +1418,7 @@ export class MistakeNotebookView extends ItemView {
   private async loadMarkdownFile(file: TFile): Promise<void> {
     try {
       const content = await this.app.vault.read(file);
-      this.importText = content;
-      this.importTitle = file.basename;
-      this.importSourcePath = file.path;
-      this.importSourceText = content;
-      this.importFormat = "text";
-      this.importDirty = true;
-      this.importStep = 1;
-      this.renderImport();
+      this.replaceImportDraft(content, file.basename, "text", file.path);
       const parsed = parseBatchInput(content);
       if (!parsed.items.length) new Notice(`未在 ${file.path} 中找到可导入的 Q1 题目结构`, 6000);
     } catch (error) {
@@ -1561,39 +1549,7 @@ export class MistakeNotebookView extends ItemView {
     }
   }
 
-  private importRows(parsed: ParseResult): Array<{
-    item: ParseResult["items"][number];
-    existing: Question | null;
-    result: ReturnType<typeof gradeAnswer> | null;
-  }> {
-    const seen = new Map<string, Question>();
-    return parsed.items.map((item) => {
-      const key = stemKey(item.stem);
-      const existing = this.state.questions.find((question) => question.stem_key === key) || seen.get(key) || null;
-      if (!existing) {
-        seen.set(key, {
-          qid: "new",
-          question_no: 0,
-          title: "",
-          type: item.type,
-          stem: item.stem,
-          stem_key: key,
-          options: item.options,
-          answer: item.answer,
-          explain: item.explain,
-          tags: item.tags,
-        });
-      }
-      return {
-        item,
-        existing,
-        result: item.student_answer ? gradeAnswer(item, item.student_answer) : null,
-      };
-    });
-  }
-
-  private importPreviewHtml(parsed: ParseResult): string {
-    const rows = this.importRows(parsed);
+  private importPreviewHtml(rows: ReturnType<typeof planImport>["rows"]): string {
     return `
       ${dataTable({
         columns: [
@@ -1605,15 +1561,15 @@ export class MistakeNotebookView extends ItemView {
           { key: "result", label: TABLE_LABELS.result, width: "92px" },
           { key: "pool", label: TABLE_LABELS.pool, width: "104px" },
         ],
-        rows: rows.map(({ item, existing, result }) => ({
+        rows: rows.map(({ item, existing, result, skipped }) => ({
           order: String(item.order),
-          type: `<span class="mn-pill">${typeLabel(item.type)}</span>`,
+          type: `<span class="mn-pill">${typeLabel(existing?.type ?? item.type)}</span>`,
           stem: escapeHtml(item.stem),
           stemTitle: escapeHtml(item.stem),
-          answer: escapeHtml(item.answer || "—"),
+          answer: escapeHtml(existing?.answer || item.answer || "—"),
           responded: escapeHtml(item.student_answer || "—"),
-          result: !result ? '<span class="mn-pill">暂存</span>' : resultStatus(result.ok),
-          pool: existing ? `<span class="mn-pill" title="沿用已有题目的错题状态">${existing.qid === "new" ? "复用本批" : "复用已有"}</span>` : '<span class="mn-pill">新题</span>',
+          result: skipped ? "—" : !result ? '<span class="mn-pill">暂存</span>' : resultStatus(result.ok),
+          pool: skipped ? "本批跳过" : existing ? `<span class="mn-pill" title="沿用已有题目的错题状态">复用已有</span>` : '<span class="mn-pill">新题</span>',
         })),
         empty: "粘贴内容后在此实时预览",
       })}
@@ -1623,9 +1579,9 @@ export class MistakeNotebookView extends ItemView {
   private renderImport(): void {
     if (!this.bodyEl) return;
     const parsed = parseBatchInput(this.importText);
-    const rows = this.importRows(parsed);
-    const newCount = rows.filter((row) => !row.existing).length;
-    const wrongCount = rows.filter((row) => row.result && !row.result.ok).length;
+    const plan = planImport(this.state.questions, parsed.items);
+    const warnings = [...parsed.warnings, ...plan.warnings];
+    const warningHtml = warnings.length ? '<div class="mn-import-notice">' + escapeHtml(warnings.join("；")) + "</div>" : "";
     const missingAnswerCount = parsed.items.filter((item) => !item.answer.trim()).length;
     const hasValidItems = parsed.items.length > 0 && !parsed.error;
     const formatLabel = parsed.format === "JSON" ? "JSON" : parsed.format === "PIPE" ? "逐行文本" : parsed.format === "MARKDOWN" ? "Markdown" : "等待输入";
@@ -1664,7 +1620,8 @@ export class MistakeNotebookView extends ItemView {
     `;
     const previewContent = `
       <div class="mn-import-step-heading"><div><h2>检查解析结果</h2></div></div>
-      <div id="mn-import-preview">${this.importPreviewHtml(parsed)}</div>
+      <div id="mn-import-preview">${this.importPreviewHtml(plan.rows)}</div>
+      ${warningHtml}
       ${missingAnswerCount ? `<div class="mn-import-notice mn-import-notice-warning">有 ${missingAnswerCount} 题缺少标准答案，补齐后才能导入。</div>` : ""}
       <div class="mn-import-actions">${actionButton({ label: "返回修改", variant: "subtle", attrs: 'id="mn-import-edit"' })}${actionButton({ label: "进入确认", variant: "primary", attrs: `id="mn-import-confirm"${missingAnswerCount ? " disabled" : ""}` })}</div>
     `;
@@ -1673,12 +1630,12 @@ export class MistakeNotebookView extends ItemView {
       <div class="mn-import-confirm-card">
         <div class="mn-import-confirm-title"><strong>${escapeHtml(this.importTitle.trim() || "未命名卷子")}</strong></div>
         <div class="mn-import-confirm-grid">
-          <div><span>题目总数</span><strong>${rows.length}</strong></div>
-          <div><span>新增题目</span><strong>${newCount}</strong></div>
-          <div><span>首做错题</span><strong>${wrongCount}</strong></div>
+          <div><span>导入题数</span><strong>${plan.accepted.length}</strong></div>
+          <div><span>新增题目</span><strong>${plan.added}</strong></div>
+          <div><span>首做错题</span><strong>${plan.wrong}</strong></div>
         </div>
       </div>
-      ${parsed.warnings.length ? `<div class="mn-import-notice">解析提示：${escapeHtml(parsed.warnings.join("；"))}</div>` : ""}
+      ${warningHtml}
       <div class="mn-import-actions">${actionButton({ label: "返回检查解析", variant: "subtle", attrs: 'id="mn-import-review"' })}${actionButton({ label: "导入卷子", variant: "primary", attrs: `id="mn-import-commit"${!hasValidItems || missingAnswerCount ? " disabled" : ""}` })}</div>
     `;
     const stepContent = this.importStep === 1 ? prepareContent : this.importStep === 2 ? previewContent : confirmContent;
@@ -1723,6 +1680,7 @@ export class MistakeNotebookView extends ItemView {
     });
     this.bindOne("#mn-import-raw", "input", (element) => {
       this.importText = (element as HTMLTextAreaElement).value;
+      if (this.importSourceText === undefined) this.importSourcePath = "";
       this.importDirty = true;
       if (this.importTimer !== null) window.clearTimeout(this.importTimer);
       this.importTimer = window.setTimeout(() => {
@@ -1731,7 +1689,7 @@ export class MistakeNotebookView extends ItemView {
         if (status) {
           const latestFormat = latest.format === "JSON" ? "JSON" : latest.format === "PIPE" ? "逐行文本" : latest.format === "MARKDOWN" ? "Markdown" : "等待输入";
           status.className = `mn-import-live-status${latest.items.length || latest.warnings.length ? "" : " is-empty"}`;
-        status.innerHTML = `<span>${latestFormat}</span><strong>${latest.items.length ? `已识别 ${latest.items.length} 题` : ""}</strong>${latest.warnings.length ? `<em>${escapeHtml(latest.warnings.join("；"))}</em>` : ""}`;
+          status.innerHTML = `<span>${latestFormat}</span><strong>${latest.items.length ? `已识别 ${latest.items.length} 题` : ""}</strong>${latest.warnings.length ? `<em>${escapeHtml(latest.warnings.join("；"))}</em>` : ""}`;
         }
         const check = this.bodyEl?.querySelector<HTMLButtonElement>("#mn-import-check");
         if (check) check.disabled = !latest.items.length || Boolean(latest.error);
@@ -1742,7 +1700,7 @@ export class MistakeNotebookView extends ItemView {
     this.bindOne("#mn-import-edit", "click", () => this.setImportStep(1));
     this.bindOne("#mn-import-confirm", "click", () => this.setImportStep(3));
     this.bindOne("#mn-import-review", "click", () => this.setImportStep(2));
-    this.bindOne("#mn-import-create-paper", "click", () => void this.createPaperDraftFromTemplate());
+    this.bindOne("#mn-import-create-paper", "click", () => this.confirmDraftChange(() => void this.createPaperDraftFromTemplate()));
     this.bindOne("#mn-import-current", "click", () => void this.loadCurrentMarkdown());
     this.bind("[data-import-format]", "click", (element) => {
       const next = element.dataset.importFormat === "json" ? "json" : "text";
@@ -1767,6 +1725,7 @@ export class MistakeNotebookView extends ItemView {
         this.vaultPaperId = result.paper.id;
         this.importText = "";
         this.importSourcePath = "";
+        this.importSourceText = undefined;
         this.importFormat = "text";
         this.importDirty = false;
         this.activeTab = "notebook";
@@ -1782,9 +1741,7 @@ export class MistakeNotebookView extends ItemView {
     const answer = this.draftAnswers.get(question.qid) || "";
     const open = this.answerOpenQids.has(question.qid);
     const answerField = question.type === "single_choice"
-      ? `<div class="mn-options">${question.options.map((option) => {
-          const choice = option.trim().charAt(0).toUpperCase();
-          const optionText = option.replace(/^[A-Z][.、)]\s*/i, "");
+      ? `<div class="mn-options">${choiceOptions(question.options).map(({ key: choice, text: optionText }) => {
           return `<label class="mn-option ${answer === choice ? "is-selected" : ""}"><input type="radio" name="mn-answer-${question.qid}" value="${escapeHtml(choice)}" data-answer="${question.qid}" ${answer === choice ? "checked" : ""}><span class="mn-option-letter">${choice}</span><span class="mn-option-copy">${escapeHtml(optionText)}</span></label>`;
         }).join("")}</div>`
       : `<input class="mn-text-answer" type="text" data-answer="${question.qid}" value="${escapeHtml(answer)}" placeholder="${question.type === "spelling" ? "输入正确拼写" : "在这里输入答案"}" autocomplete="off">`;
@@ -1966,7 +1923,7 @@ export class MistakeNotebookView extends ItemView {
       ? tags.map((item, index) => {
         const practiceItems = tagQueueItems(this.state, item.tag);
         const priorityClass = !query && page === 0 && index < 3 ? " is-priority" : "";
-        return `<div class="mn-analysis-tag-row${priorityClass}"><span class="mn-analysis-tag-name">${priorityClass ? '<span class="mn-analysis-tag-flag">优先</span>' : ""}${tagLabel(item.tag)}</span><span class="mn-analysis-tag-bar"><i style="width:${Math.round((item.wrong / maxWrong) * 100)}%"></i></span><span class="mn-analysis-tag-value">${item.wrong} 题</span>${actionButton({ label: `练这组 ${practiceItems.length} 题`, variant: "subtle", size: "sm", attrs: `data-analysis-tag-practice="${escapeHtml(item.tag)}"${practiceItems.length ? "" : " disabled"}` })}</div>`;
+        return `<div class="mn-analysis-tag-row${priorityClass}"><span class="mn-analysis-tag-name">${priorityClass ? '<span class="mn-analysis-tag-flag">优先</span>' : ""}${tagLabel(item.tag)}</span><span class="mn-analysis-tag-bar"><i style="width:${Math.round((item.wrong / maxWrong) * 100)}%"></i></span><span class="mn-analysis-tag-value">答错 ${item.wrong} 次</span>${actionButton({ label: `练这组 ${practiceItems.length} 题`, variant: "subtle", size: "sm", attrs: `data-analysis-tag-practice="${escapeHtml(item.tag)}"${practiceItems.length ? "" : " disabled"}` })}</div>`;
       }).join("")
       : `<div class="mn-side-empty mn-padded">${allTags.length ? "没有匹配的知识点标签。" : "本期还没有可分析的知识点错误。"}</div>`;
     const pager = filtered.length
@@ -1978,7 +1935,7 @@ export class MistakeNotebookView extends ItemView {
     return collapsibleCard({
       id: "analysis-tags",
       title: "薄弱知识点",
-      titleAttr: "支持搜索与翻页，按错题数排序",
+      titleAttr: "支持搜索与翻页，按答错次数排序",
       collapsed: this.collapsedCards.has("analysis-tags"),
       className: "mn-analysis-tag-card",
       actions: search,

@@ -98,16 +98,18 @@ export function restoreReviewSession(state: NotebookState, raw: unknown): Review
 
   const items: ReviewSessionItem[] = [];
   const seen = new Set<string>();
-  for (const candidate of record.items) {
+  let nextIndex = 0;
+  for (const [position, candidate] of record.items.entries()) {
     const item = validItem(state, candidate, questionIds, paperIds, linkKeys);
     if (!item || seen.has(item.qid)) continue;
+    if (position < rawIndex) nextIndex += 1;
     seen.add(item.qid);
     items.push(item);
   }
   if (!items.length) return null;
 
   let index = currentQid ? items.findIndex((item) => item.qid === currentQid) : -1;
-  if (index < 0) index = Math.min(rawIndex, items.length - 1);
+  if (index < 0) index = Math.min(nextIndex, items.length - 1);
 
   const rawOutcomes = record.outcomes && typeof record.outcomes === "object"
     ? record.outcomes as Record<string, unknown>
@@ -118,8 +120,8 @@ export function restoreReviewSession(state: NotebookState, raw: unknown): Review
     if (isOutcome(outcome)) outcomes[item.qid] = outcome;
   }
 
-  const submitted = record.submitted === true;
-  let result = typeof record.result === "boolean" ? record.result : null;
+  const submitted = currentQid === items[index].qid && record.submitted === true;
+  let result = submitted && typeof record.result === "boolean" ? record.result : null;
   const currentQidAfter = items[index].qid;
   if (submitted && !outcomes[currentQidAfter] && result !== null) {
     outcomes[currentQidAfter] = result ? "correct" : "wrong";
@@ -149,8 +151,8 @@ export function restoreReviewSession(state: NotebookState, raw: unknown): Review
     index,
     submitted,
     result,
-    submittedAnswer: typeof record.submittedAnswer === "string" ? record.submittedAnswer : "",
-    previousAnswer: typeof record.previousAnswer === "string" ? record.previousAnswer : "",
+    submittedAnswer: submitted && typeof record.submittedAnswer === "string" ? record.submittedAnswer : "",
+    previousAnswer: submitted && typeof record.previousAnswer === "string" ? record.previousAnswer : "",
     outcomes,
     drafts,
   };

@@ -33,7 +33,7 @@ import {
   stripBom,
   todayString,
 } from "../utils";
-import { gradeAnswer } from "../domain/grading";
+import { planImport } from "../domain/import-plan";
 import {
   applyCorrect,
   applyManualMastered,
@@ -476,19 +476,8 @@ export class MistakeNotebookStore {
       const date = todayString();
       const timestamp = nowIso();
       const paperTitle = safeFileName(title.trim() || `新建卷-${date}`);
-      const uniqueItems: ParsedQuestion[] = [];
-      const batchKeys = new Set<string>();
-      let skipped = 0;
-      for (const item of items) {
-        const key = stemKey(item.stem);
-        if (batchKeys.has(key)) {
-          skipped += 1;
-          continue;
-        }
-        batchKeys.add(key);
-        uniqueItems.push(item);
-      }
-      const importKey = stemKey(`${paperTitle}\n${uniqueItems.map((item) => stemKey(item.stem)).join("\n")}`);
+      const { accepted, skipped, wrong, added, reused } = planImport(this.state.questions, items);
+      const importKey = stemKey(`${paperTitle}\n${accepted.map(row => row.key).join("\n")}`);
       const existingPaper = this.state.papers.find((entry) => entry.import_key === importKey);
       if (existingPaper) throw new Error(`该批次已导入过：${existingPaper.title}。如需重导，请先修改卷子标题或内容`);
       const rawSourcePath = sourcePath.trim();
@@ -541,15 +530,9 @@ export class MistakeNotebookStore {
         daily_log: { ...this.state.daily_log },
       };
       const newAttempts: Attempt[] = [];
-      let added = 0;
-      let reused = 0;
-      let wrong = 0;
-
-      for (const item of uniqueItems) {
-        const key = stemKey(item.stem);
-        let question = next.questions.find((entry) => entry.stem_key === key);
-        if (question) reused += 1;
-        else {
+      for (const { item, key, existing, result } of accepted) {
+        let question = existing;
+        if (!question) {
           question = {
             qid: this.nextQuestionId(next, key),
             question_no: this.nextQuestionNo(next),
@@ -563,7 +546,6 @@ export class MistakeNotebookStore {
             tags: [...item.tags],
           };
           next.questions.push(question);
-          added += 1;
         }
 
         const localBlockId = `q${String(item.order).padStart(2, "0")}-${question.qid.replace(/^q-/, "").slice(0, 8)}`;
@@ -575,13 +557,10 @@ export class MistakeNotebookStore {
             local_block_id: localBlockId,
           });
         }
-        if (!item.student_answer) continue;
-
-        const result = gradeAnswer(question, item.student_answer);
+        if (!result) continue;
         let dueAfter: string | null = null;
         let actionTaken = "首作答对；不收录错题本";
         if (!result.ok) {
-          wrong += 1;
           let card = next.cards.find((entry) => entry.qid === question.qid);
           if (card) {
             const transition = applyWrong(card, item.student_answer, next.config, date, timestamp);

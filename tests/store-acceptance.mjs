@@ -227,3 +227,15 @@ for (const failure of ["部分追加", "追加后报错", "卡片写入", "笔�
     assert.deepEqual((await open()).snapshot, snapshot);
   });
 }
+
+
+test("导入按题库标答判分，本批重复错题只记一次", async () => {
+  const { store } = await withOneMistake();
+  const conflicting = { ...question, answer: "is" };
+  const result = await store.importPaper("卷二", [conflicting, { ...conflicting, order: 2 }]);
+  assert.equal(result.wrong, 1);
+  assert.equal(result.skipped, 1);
+  assert.equal(result.reused, 1);
+  assert.equal(result.attempts, 1);
+  assert.equal(store.snapshot.attempts.at(-1).is_correct, false);
+});

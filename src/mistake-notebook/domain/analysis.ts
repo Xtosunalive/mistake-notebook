@@ -1,5 +1,5 @@
 import type { Attempt, NotebookState } from "../types";
-import { addDays } from "../utils";
+import { addDays, todayString } from "../utils";
 
 export interface DayPoint {
   date: string;
@@ -8,9 +8,11 @@ export interface DayPoint {
   wrong: number;
 }
 
-function dayKey(timestamp: string): string {
+export function dayKey(timestamp: string): string {
   const value = String(timestamp || "");
-  return value.length >= 10 ? value.slice(0, 10) : value;
+  if (value.length <= 10) return value;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value.slice(0, 10) : todayString(date);
 }
 
 /** 按真实日期聚合作答流水；daily_log 可能滞后，统计一律以 attempts 为准。 */

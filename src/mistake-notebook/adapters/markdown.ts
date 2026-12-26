@@ -1,3 +1,4 @@
+import { choiceOptions } from "../domain/grading";
 import type { Card, NotebookState, Paper, PaperLink, Question } from "../types";
 import { liveStatus } from "../domain/scheduler";
 import { nowIso, todayString, withoutMd } from "../utils";
@@ -245,7 +246,7 @@ function paperQuestionBlock(
   const heading = questionHeading(link.order, question);
   const lines: string[] = [`## ${heading}`, "", oneLine(question.stem) || "—", ""];
   if (question.options.length) {
-    lines.push(...question.options.map((option) => `- ${oneLine(option)}`), "");
+    lines.push(...choiceOptions(question.options).map(option => "- " + option.key + ". " + oneLine(option.text)), "");
   }
   const tags = tagText(question.tags);
   if (tags) lines.push(tags, "");

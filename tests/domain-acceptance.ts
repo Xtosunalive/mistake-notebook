@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { gradeAnswer } from "../src/mistake-notebook/domain/grading";
+import { planImport } from "../src/mistake-notebook/domain/import-plan";
+import { choiceOptions, gradeAnswer } from "../src/mistake-notebook/domain/grading";
 import { parseBatchInput } from "../src/mistake-notebook/domain/parser";
-import { errorDistribution, reviewMetrics } from "../src/mistake-notebook/domain/review";
+import { errorDistribution, reviewMetrics, tagStats } from "../src/mistake-notebook/domain/review";
 import { dailySeries, previousSeries, rangeStats } from "../src/mistake-notebook/domain/analysis";
 import { buildReviewQueue, filterQueueRows, itemsForRows, priorityQueueItems, queueCounts, reviewItemForQuestion, tagQueueItems } from "../src/mistake-notebook/domain/review-queue";
 import {
@@ -562,6 +563,18 @@ test("复习会话快照恢复：校验失效题、越界与损坏回退", () =>
   assert.equal(pruned.drafts.q2, undefined, "失效题的草稿一并丢弃");
   assert.equal(pruned.drafts.q3, "C");
 
+  const lost = restoreReviewSession(prunedState, {
+    ...snapshot, submitted: true, submittedAnswer: "D", previousAnswer: "A", result: true, outcomes: { q2: "correct" },
+  });
+  assert.ok(lost);
+  assert.equal(lost.items[lost.index].qid, "q3");
+  assert.equal(lost.drafts.q3, "C");
+  assert.equal(lost.submitted, false);
+  assert.equal(lost.submittedAnswer, "");
+  assert.equal(lost.result, null);
+  assert.equal(lost.previousAnswer, "");
+  assert.deepEqual(lost.outcomes, {});
+
   const submitted = createReviewSession(items);
   submitted.index = 0;
   submitted.submitted = true;
@@ -631,6 +644,60 @@ test("手动已掌握：移出待复习并停排，不伪造作答历史", () =>
   assert.equal(card.schedule.last_attempt_at, before.last_attempt_at, "不伪造作答时间");
   assert.equal(card.schedule.total_planned_appearances, before.total_planned_appearances);
   assert.equal(liveStatus(card, today), "mastered");
+});
+
+test("同题复用标答和选项，本批重复行跳过判分", () => {
+  const [item] = parseBatchInput("I ___ here | A. am; B. is | B | B").items;
+  const old = { ...item, answer: "A", qid: "old", question_no: 1, title: "test", stem_key: stemKey(item.stem) };
+  const plan = planImport([old], [item, { ...item, order: 2 }]);
+  assert.equal(plan.warnings.length, 2);
+  assert.equal(plan.reused, 1);
+  assert.equal(plan.wrong, 1);
+  assert.equal(plan.skipped, 1);
+  assert.equal(plan.rows[0].result?.ok, false);
+  assert.equal(plan.rows[1].result, null);
+});
+
+test("无编号、全角编号、文字标答及导出后重读使用相同选项", () => {
+  const [item] = parseBatchInput(JSON.stringify([{
+    stem: "Animal?", options: ["cat", "cow"], answer: "cow",
+  }])).items;
+  assert.deepEqual(choiceOptions(item.options).map(option => option.key), ["A", "B"]);
+  assert.equal(gradeAnswer(item, "B").ok, true);
+  assert.equal(gradeAnswer(item, "cat").ok, false);
+  assert.equal(gradeAnswer({ ...item, options: ["Ａ．cat", "Ｂ）cow"] }, "（Ｂ）").ok, true);
+  const state = emptyState();
+  const paper = { id: "p", title: "test", path: "p.md", nb_path: "n.md", created_at: today };
+  state.questions.push({ ...item, title: "test", qid: "q", question_no: 1, stem_key: stemKey(item.stem) });
+  state.paper_links.push({ qid: "q", paper_id: "p", order: 1, local_block_id: "q1" });
+  const [restored] = parseBatchInput(generatePaperMarkdown(state, paper)).items;
+  assert.equal(restored.stem, item.stem);
+  assert.equal(gradeAnswer(restored, "B").ok, true);
+});
+
+test("拒绝多余列，保留 Markdown 解析续行并跳过围栏示例", () => {
+  const pipe = parseBatchInput("I ___ here. | | was|am | am | 例句 | 语法");
+  assert.equal(pipe.items.length, 0);
+  assert.match(pipe.warnings[0], /第 1 行超过 6 列/);
+  const md = parseBatchInput(["~~~md", "## Q1 示例", "~~~", "## Q2 真题", "I ___ here.",
+    "> **答案：** am", "> **解析：** 第一行", "> 第二行", "#语法"].join("\r"));
+  assert.equal(md.items.length, 1);
+  assert.equal(md.items[0].explain, "第一行\n第二行");
+});
+
+test("趋势和知识点均按本地自然日，兼容只有日期的旧流水", () => {
+  const state = emptyState();
+  state.questions = [{ qid: "q", question_no: 1, title: "t", type: "spelling", stem: "s", stem_key: "k", options: [], answer: "a", explain: "", tags: ["tag"] }];
+  state.attempts = [
+    attemptOf("q", new Date(2026, 11, 24, 0, 30).toISOString(), false),
+    attemptOf("q", new Date(2026, 11, 24, 23, 30).toISOString(), false),
+    attemptOf("q", today, true),
+  ];
+  const [point] = dailySeries(state, today, 1);
+  assert.equal(point.attempts, 3);
+  const [tag] = tagStats(state, today, today);
+  assert.equal(tag.wrong, 2);
+  assert.equal(tag.questions, 1);
 });
 
 console.log(`\nDomain acceptance passed: ${passed} tests`);
