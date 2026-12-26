@@ -1,6 +1,6 @@
 import { App, TFile, normalizePath } from "obsidian";
 import { VaultTransaction, writeAtomic, type PendingSave } from "./transaction";
-import { draftId, isPaperDraft, movedPath } from "./paper-source";
+import { draftId, isPaperDraft, movedPath, reconnectPapers } from "./paper-source";
 import { DEFAULT_REVIEW_CONFIG } from "../settings";
 import type {
   Attempt,
@@ -291,6 +291,8 @@ export class MistakeNotebookStore {
     }
     this.state = state;
     if (pending) await this.finishSave(transaction, pending);
+    const reconnected = await reconnectPapers(this.app, papers);
+    if (reconnected !== papers) await this.savePaperPaths(reconnected);
     this.loadedFolder = this.dataFolder;
     return this.state;
   }
@@ -351,18 +353,22 @@ export class MistakeNotebookStore {
         path: movedPath(paper.path, from, to),
         nb_path: movedPath(paper.nb_path, from, to),
       }));
-      const changed = papers.filter((paper, i) =>
-        paper.path !== this.state.papers[i].path || paper.nb_path !== this.state.papers[i].nb_path,
-      );
-      if (!changed.length) return false;
-      const paths = papers.flatMap(paper => [paper.path, paper.nb_path]);
-      if (new Set(paths).size !== paths.length) throw new Error("目标路径已登记，请核对卷子路径");
-      const ids = changed
-        .filter(paper => this.app.vault.getAbstractFileByPath(paper.nb_path) instanceof TFile)
-        .map(paper => paper.id);
-      await this.persist({ ...this.state, papers }, [], undefined, ids);
-      return true;
+      return this.savePaperPaths(papers);
     });
+  }
+
+  private async savePaperPaths(papers: Paper[]): Promise<boolean> {
+    const changed = papers.filter((paper, i) =>
+      paper.path !== this.state.papers[i].path || paper.nb_path !== this.state.papers[i].nb_path,
+    );
+    if (!changed.length) return false;
+    const paths = papers.flatMap(paper => [paper.path, paper.nb_path]);
+    if (new Set(paths).size !== paths.length) throw new Error("目标路径已登记，请核对卷子路径");
+    const ids = changed
+      .filter(paper => this.app.vault.getAbstractFileByPath(paper.nb_path) instanceof TFile)
+      .map(paper => paper.id);
+    await this.persist({ ...this.state, papers }, [], undefined, ids);
+    return true;
   }
 
   async removeDeletedPaper(path: string, paperId: string): Promise<void> {
@@ -370,7 +376,7 @@ export class MistakeNotebookStore {
       if (!this.state.papers.some(paper => paper.id === paperId && paper.path === path)) return;
       if (await this.app.vault.adapter.exists(path)) return;
       const next = { ...this.state };
-      const result = reconcileMissingPapers(next, (_, source) => source !== path);
+      const result = reconcileMissingPapers(next, id => id !== paperId);
       if (result.removedPaperIds.length) await this.persist(next);
     });
   }

@@ -26,7 +26,7 @@ import {
 import { generateNotebookMarkdown, generatePaperMarkdown, questionHeading } from "../src/mistake-notebook/adapters/markdown";
 import { DEFAULT_REVIEW_CONFIG } from "../src/mistake-notebook/settings";
 import type { Attempt, NotebookState, Question, RoundLog } from "../src/mistake-notebook/types";
-import { addDays, emptyState, joinPath, reconcileMissingPapers, safeFileName, stemKey, stripBom } from "../src/mistake-notebook/utils";
+import { addDays, emptyState, hash16, joinPath, reconcileMissingPapers, safeFileName, stemKey, stripBom } from "../src/mistake-notebook/utils";
 
 let passed = 0;
 function test(name: string, run: () => void): void {
@@ -96,6 +96,7 @@ test("JSON 解析、去重与错误提示", () => {
   assert.equal(parsed.format, "JSON");
   assert.equal(parsed.items.length, 2);
   assert.equal(stemKey(parsed.items[0].stem), stemKey(parsed.items[1].stem));
+  assert.notEqual(hash16("A."), hash16("a"), "文件变动检查要保留大小写和标点差异");
   assert.ok(parsed.warnings.length >= 1);
   const broken = parseBatchInput("[not json");
   assert.ok(broken.error);

@@ -61,6 +61,7 @@ async function memoryVault() {
   };
   const vault = {
     adapter,
+    getMarkdownFiles: () => [...files.keys()].filter(path => path.endsWith(".md")).map(path => new TFile(path)),
     getAbstractFileByPath: path => typeof files.get(path) === "string" ? new TFile(path) : null,
     read: file => adapter.read(file.path),
     create: async (path, text) => {
@@ -71,9 +72,18 @@ async function memoryVault() {
     modify: (file, text) => adapter.write(file.path, text),
     process: async (file, fn) => adapter.write(file.path, fn(await adapter.read(file.path))),
   };
+  const metadataCache = {
+    getFileCache(file) {
+      const text = files.get(file.path);
+      return { frontmatter: {
+        paper_id: text.match(/^paper_id: "(.*)"/m)?.[1],
+        source_hash: text.match(/^source_hash: "(.*)"/m)?.[1],
+      } };
+    },
+  };
   const settings = { dataFolder: "data", paperFolder: "papers", templateFolder: "" };
   const open = async () => {
-    const store = new MistakeNotebookStore({ vault }, () => settings, text => notices.push(text));
+    const store = new MistakeNotebookStore({ vault, metadataCache }, () => settings, text => notices.push(text));
     await store.load();
     return store;
   };
@@ -94,6 +104,7 @@ test("原卷移动后旧路径暂时失联，重载保留卷、题和卡片", as
   await adapter.rename(paper.path, "papers/改名.md");
   const { snapshot } = await open();
   assert.deepEqual(snapshot.papers.map(item => item.id), [paper.id]);
+  assert.equal(snapshot.papers[0].path, "papers/改名.md");
   assert.deepEqual(snapshot.questions, before.questions);
   assert.deepEqual(snapshot.cards, before.cards);
   assert.deepEqual(snapshot.paper_links, before.paper_links);
@@ -240,4 +251,66 @@ test("导入按题库标答判分，本批重复错题只记一次", async () =>
   assert.equal(result.reused, 1);
   assert.equal(result.attempts, 1);
   assert.equal(store.snapshot.attempts.at(-1).is_correct, false);
+});
+
+test("离线移动的随卷笔记按唯一标识重连，原卷有多个候选时保持登记", async () => {
+  const { adapter, open, paper, judge } = await withOneMistake();
+  await adapter.rename(paper.nb_path, "new/随卷.md");
+  await adapter.rename(paper.path, "new/原卷.md");
+  await adapter.write("另一个目录/原卷.md", await adapter.read("new/原卷.md"));
+  const reopened = await open();
+  assert.equal(reopened.snapshot.papers[0].path, paper.path);
+  assert.equal(reopened.snapshot.papers[0].nb_path, "new/随卷.md");
+  await judge(reopened);
+  assert.equal(await adapter.exists(paper.nb_path), false);
+  assert.equal(reopened.snapshot.attempts.length, 2);
+});
+
+test("恢复遇到外部修改时保留磁盘内容和恢复记录", async () => {
+  const { store, judge, adapter, open, paper } = await withOneMistake();
+  const write = adapter.write;
+  adapter.write = async (path, text) => {
+    if (path === paper.nb_path) throw new Error("笔记同步中断");
+    await write(path, text);
+  };
+  await judge(store);
+  adapter.write = write;
+  const saved = await adapter.read("data/cards.json");
+  const changed = JSON.parse(saved);
+  changed[0].last_student_answer = "外部更改";
+  const external = JSON.stringify(changed);
+  await write("data/cards.json", external);
+  await assert.rejects(open(), /已被其他操作修改/);
+  assert.equal(await adapter.read("data/cards.json"), external);
+  assert.equal(await adapter.exists("data/pending-save.json"), true);
+  await write("data/cards.json", saved);
+  assert.equal((await open()).snapshot.attempts.length, 2);
+});
+
+test("轮次写入中断后再次完成不会重复追加", async () => {
+  const { store, adapter, open, judge } = await withOneMistake();
+  await judge(store);
+  const remove = adapter.remove;
+  adapter.remove = async () => { throw new Error("中断"); };
+  const round = await store.completeRound();
+  adapter.remove = remove;
+  const reopened = await open();
+  assert.ok(round);
+  assert.equal(await reopened.completeRound(), null);
+  assert.deepEqual(reopened.snapshot.rounds, [round]);
+});
+
+test("恢复前历史流水被等长替换也应停止，保留外部更改", async () => {
+  const { store, adapter, open, judge } = await withOneMistake();
+  const remove = adapter.remove;
+  adapter.remove = async () => { throw new Error("中断"); };
+  await judge(store);
+  adapter.remove = remove;
+  const path = "data/attempts.jsonl";
+  const saved = await adapter.read(path);
+  const changed = saved.replace('"is"', '"am"');
+  assert.notEqual(changed, saved);
+  await adapter.write(path, changed);
+  await assert.rejects(open(), /已被其他操作修改/);
+  assert.equal(await adapter.read(path), changed);
 });

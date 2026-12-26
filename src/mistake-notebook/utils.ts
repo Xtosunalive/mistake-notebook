@@ -20,7 +20,7 @@ export function stripNumberPrefix(stem: string): string {
   return String(stem || "").replace(/^\s*(q?\d+[\s.、:：)\]-]+)+/i, "").trim();
 }
 
-function hash16(value: string): string {
+export function hash16(value: string): string {
   let h1 = 0xdeadbeef ^ value.length;
   let h2 = 0x41c6ce57 ^ value.length;
   for (let index = 0; index < value.length; index += 1) {

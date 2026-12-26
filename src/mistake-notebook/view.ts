@@ -1524,6 +1524,10 @@ export class MistakeNotebookView extends ItemView {
 
   private async openMarkdown(path: string, heading = ""): Promise<void> {
     try {
+      if (!(this.app.vault.getAbstractFileByPath(path) instanceof TFile)) {
+        new Notice("笔记暂时找不到，已保留登记。请核对路径或等待同步后刷新：" + path);
+        return;
+      }
       await this.app.workspace.openLinkText(`${withoutMd(path)}${heading ? `#${heading}` : ""}`, "", false);
     } catch (error) {
       new Notice(`打开笔记失败：${error instanceof Error ? error.message : String(error)}`);
