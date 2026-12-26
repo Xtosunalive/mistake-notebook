@@ -127,12 +127,26 @@ export class TopicSuggestions extends AppModal {
     const note = review ? "保存后，关联卷子中的分类也会更新。" : "";
     this.setFrame({
       header: `<h2 class="mn-app-modal-title">核对知识点（${entries.length} 题）</h2>`,
-      body: `<div class="mn-topic-hint">${missing ? `另有 ${missing} 题没有建议。` : ""}${note}多个知识点用逗号分隔。</div>
-        ${entries.map(({ question, tags }) => `<div class="mn-suggestion-row">
-          <label><input type="checkbox" ${review || this.suggestions.length ? "" : "checked"}> ${escapeHtml(this.number(question))}　${escapeHtml(question.stem)}</label>
-          ${review ? `<span class="mn-topic-hint">已有分类　${escapeHtml(topics(question.tags).join("、") || "未分类")}</span>` : ""}
-          <input class="mn-topic-input" type="text" aria-label="${escapeHtml(this.number(question))}知识点" value="${escapeHtml(tags.join("，"))}">
-        </div>`).join("")}`,
+      body: `<div class="mn-topic-hint mn-suggestion-summary" role="status">
+          ${missing ? `另有 ${missing} 题没有建议。` : "所有题目都有建议。"}
+          ${note}${note ? " " : ""}多个知识点用逗号分隔。
+        </div>
+        <fieldset class="mn-suggestion-list">
+          <legend class="mn-visually-hidden">选择要保存的知识点建议</legend>
+          ${entries.map(({ question, tags }) => {
+            const number = this.number(question);
+            const current = topics(question.tags).join("、") || "未分类";
+            return `<div class="mn-suggestion-row">
+              <label class="mn-suggestion-question">
+                <input type="checkbox" ${review || this.suggestions.length ? "" : "checked"} aria-label="选择 ${escapeHtml(number)}">
+                <span class="mn-suggestion-number">${escapeHtml(number)}</span>
+                <span class="mn-suggestion-stem">${escapeHtml(question.stem)}</span>
+              </label>
+              ${review ? `<span class="mn-topic-hint mn-suggestion-current">已有分类：${escapeHtml(current)}</span>` : ""}
+              <input class="mn-topic-input" type="text" aria-label="${escapeHtml(number)}知识点" value="${escapeHtml(tags.join("，"))}">
+            </div>`;
+          }).join("")}
+        </fieldset>`,
       footer: actionButton({ label: "返回", attrs: "data-back" }) + actionButton({ label: "保存所选", variant: "primary", attrs: "data-apply" }),
     });
     this.contentEl.querySelector<HTMLButtonElement>("[data-back]").onclick = () => this.setup();

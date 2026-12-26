@@ -92,6 +92,14 @@ export function trendCaption(stats: RangeStats, metric: TrendMetric): string {
   return `每日${metric === "wrong" ? "答错" : "作答"}次数<span class="mn-area-mean">日均 ${average} 次</span>`;
 }
 
+export function trendDescription(stats: RangeStats, metric: TrendMetric): string {
+  const label = metric === "accuracy" ? "正确率" : metric === "wrong" ? "答错次数" : "作答次数";
+  const value = metric === "accuracy" ? `${stats.accuracy}%` : `${metric === "wrong" ? stats.wrong : stats.total} 次`;
+  const delta = metric === "accuracy" ? stats.accuracyDelta : metric === "wrong" ? stats.wrongDelta : stats.totalDelta;
+  const comparison = delta === null || delta === 0 ? "与上一个相同区间持平" : `较上一个相同区间${delta > 0 ? "增加" : "减少"}${Math.abs(delta)}${metric === "accuracy" ? " 个百分点" : " 次"}`;
+  return `近 ${stats.days} 天${label}${value}，${comparison}。共活跃 ${stats.activeDays} 天，连续学习 ${stats.streak} 天。`;
+}
+
 export function mountAnswerTrendChart(
   canvas: HTMLCanvasElement,
   root: HTMLElement,

@@ -120,6 +120,56 @@
   overflow-wrap: anywhere;
 }
 
+.mn-modal .mn-suggestion-list {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.mn-modal .mn-suggestion-row {
+  padding: 12px 0;
+  border-top: var(--mn-line);
+}
+
+.mn-modal .mn-suggestion-row:first-child {
+  border-top: 0;
+}
+
+.mn-modal .mn-suggestion-question {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+}
+
+.mn-modal .mn-suggestion-question input {
+  margin-top: 2px;
+}
+
+.mn-suggestion-number {
+  color: var(--mn-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.mn-suggestion-stem {
+  min-width: 0;
+  color: var(--mn-text);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.mn-modal .mn-suggestion-current {
+  padding-left: 24px;
+}
+
+.mn-modal .mn-suggestion-summary {
+  margin-bottom: 2px;
+}
+
 .mn-modal .mn-library-field textarea {
   resize: vertical;
   width: 100%;
