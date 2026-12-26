@@ -23,7 +23,7 @@ interface CardContext {
 }
 
 function pager(total: number, page: number, kind: "tag" | "priority"): string {
-  if (!total) return "";
+  if (!total || (kind === "priority" && total <= PAGE_SIZE)) return "";
   const unit = kind === "tag" ? "个知识点" : "题";
   const start = page * PAGE_SIZE;
   const end = Math.min(start + PAGE_SIZE, total);
@@ -42,7 +42,7 @@ function tagRow(item: TagStat, count: number, metric: TagMetric): string {
     ? `<strong>${item.rate}%</strong>　${item.attempts} 次中错 ${item.wrong} 次`
     : `共 ${item.attempts} 次，<strong>错 ${item.wrong} 次</strong>`;
   const practice = actionButton({
-    label: count ? `练 ${count} 题` : "暂无待练",
+    label: count ? `练习 ${count} 题` : "暂无待复习题",
     variant: "subtle", size: "sm",
     attrs: `data-analysis-tag-practice="${tag}"${count ? "" : " disabled"}`,
   });
@@ -130,7 +130,6 @@ export class AnalysisCards {
           <button type="button" class="mn-seg-btn" data-tag-metric="wrong">答错次数</button>
           <button type="button" class="mn-seg-btn" data-tag-metric="rate">错误率</button>
         </div>
-        <span class="mn-analysis-sort"></span>
       </div><div class="mn-analysis-results"></div>`,
     }));
     const card = root.querySelector<HTMLElement>(".mn-analysis-tag-card");
@@ -146,7 +145,7 @@ export class AnalysisCards {
       const offset = this.tagPage * PAGE_SIZE;
       const page = filtered.slice(offset, offset + PAGE_SIZE);
       const list = page.map(item => tagRow(item, counts.get(item.tag) ?? 0, this.metric)).join("");
-      const empty = tags.length ? "没有匹配的知识点。" : "本期还没有可分析的知识点错误。";
+      const empty = tags.length ? "没有匹配的知识点。" : "暂无已分类的错题";
       renderList(results, list ? list + pager(filtered.length, this.tagPage, "tag") : `<div class="mn-side-empty">${empty}</div>`);
       results.querySelectorAll<HTMLCanvasElement>("canvas").forEach((canvas, i) => {
         const item = page[i];
@@ -186,7 +185,6 @@ export class AnalysisCards {
     });
     const updateMetric = () => {
       selectSegment(card, "tagMetric", this.metric);
-      card.querySelector(".mn-analysis-sort").textContent = this.metric === "rate" ? "按错误率从高到低" : "按次数从高到低";
       render();
     };
     updateMetric();
@@ -200,13 +198,12 @@ export class AnalysisCards {
     };
     root.insertAdjacentHTML("beforeend", collapsibleCard({
       id: "analysis-priority",
-      title: "优先处理",
+      title: "优先复习",
       collapsed: collapsed.has("analysis-priority"),
       className: "mn-analysis-action-card",
-      actions: '<span class="mn-analysis-live">实时待办</span>',
       body: `<div class="mn-analysis-tools">
-        <div class="mn-seg" role="group" aria-label="优先处理分类">
-          <button type="button" class="mn-seg-btn" data-priority-tab="leech">反复错 <b>${groups.leech.length}</b></button>
+        <div class="mn-seg" role="group" aria-label="优先复习分类">
+          <button type="button" class="mn-seg-btn" data-priority-tab="leech">多次答错 <b>${groups.leech.length}</b></button>
           <button type="button" class="mn-seg-btn" data-priority-tab="returned">巩固到期 <b>${groups.returned.length}</b></button>
         </div>
         <span class="mn-analysis-start"></span>
@@ -220,14 +217,14 @@ export class AnalysisCards {
       const offset = this.priorityPage * PAGE_SIZE;
       const page = group.slice(offset, offset + PAGE_SIZE);
       const list = page.map(row => priorityRow(row, this.bucket, today)).join("");
-      const empty = this.bucket === "leech" ? "当前没有反复错的题。" : "当前没有到期的巩固题。";
+      const empty = this.bucket === "leech" ? "暂无多次答错的题目" : "暂无到期的巩固题";
       renderList(results, list ? list + pager(group.length, this.priorityPage, "priority") : `<div class="mn-side-empty">${empty}</div>`);
     };
     const updateBucket = () => {
       selectSegment(card, "priorityTab", this.bucket);
       const count = groups[this.bucket].length;
       card.querySelector(".mn-analysis-start").innerHTML = actionButton({
-        label: count ? `练这组 ${count} 题` : "暂无待练", variant: "primary", size: "sm",
+        label: count ? `练习 ${count} 题` : "开始练习", variant: "primary", size: "sm",
         attrs: `data-priority-practice="${this.bucket}"${count ? "" : " disabled"}`,
       });
       render();

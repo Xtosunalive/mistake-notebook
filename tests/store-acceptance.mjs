@@ -381,7 +381,7 @@ test("无卡练习答对只记流水，答错建卡，手动掌握后再次练�
   const source = files.get(paper.path);
   const current = store.snapshot.questions[0];
   const judge = correct => store.judge(current.qid, paper.id, correct, correct ? "am" : "is", "auto");
-  await assert.rejects(store.judge(current.qid, "missing", false, "are", "auto"), /挂载关系/);
+  await assert.rejects(store.judge(current.qid, "missing", false, "are", "auto"), /关联卷子/);
   assert.equal((await judge(true)).due_after, null);
   assert.equal(store.snapshot.cards.length, 0);
   await judge(false);
@@ -482,7 +482,7 @@ test("导入后分批分析，明确答案自动入库，保留人工改标和�
   assert.equal(requests.length, 2);
   assert.equal(requests[0].headers.Authorization, "Bearer test-value");
   assert.doesNotMatch(requests[0].body, /test-value|student_answer|I ___ here\.|paper_id|attempt_id/);
-  assert.match(notices[0], /已补全 19 题，还有 1 题待确认/);
+  assert.match(notices[0], /已补全 19 题，1 题待核对/);
   const { snapshot } = await open();
   assert.deepEqual(snapshot.questions[0].tags, ["人工分类"]);
   assert.deepEqual(snapshot.questions[1].tags, ["英语/语法/时态"]);
@@ -491,6 +491,13 @@ test("导入后分批分析，明确答案自动入库，保留人工改标和�
   assert.equal(analysis.status(paper.id, snapshot.questions).suggestions.length, 1);
   assert.equal(files.get(paper.path), original);
   assert.equal(snapshot.attempts.length, 1);
+});
+
+test("自动整理分别提示需要核对的建议和未返回分类的题目", async () => {
+  const { paper, analysis, notices } = await aiFixture();
+  setResponder(req => modelResponse(req, index => ({ tags: index === 0 ? ["语法"] : [], confident: false })));
+  await analysis.start(paper.id);
+  assert.equal(notices[0], "1 题待核对，2 题需手动标注");
 });
 
 test("自动整理默认关闭，后续批次失败不写入部分结果，可重试，失效请求停止", async () => {

@@ -131,7 +131,7 @@ export function parseBatchInput(raw: string): ParseResult {
         }
         const options = parseOptions(value.options);
         const answer = String(value.answer ?? "").trim();
-        if (!answer) warnings.push(`第 ${index + 1} 项缺少标答`);
+        if (!answer) warnings.push(`第 ${index + 1} 项缺少标准答案`);
         items.push({
           order: items.length + 1,
           stem,
@@ -148,7 +148,7 @@ export function parseBatchInput(raw: string): ParseResult {
       return {
         items: [],
         format: "JSON",
-        error: error instanceof Error ? error.message : String(error),
+        error: error instanceof SyntaxError ? "JSON 格式有误，请检查括号、引号和逗号" : String(error),
         warnings: [],
       };
     }
@@ -174,7 +174,7 @@ export function parseBatchInput(raw: string): ParseResult {
       warnings.push(`第 ${lineIndex + 1} 行缺少题干，已跳过`);
       return;
     }
-    if (!answer) warnings.push(`第 ${lineIndex + 1} 行缺少标答`);
+    if (!answer) warnings.push(`第 ${lineIndex + 1} 行缺少标准答案`);
     const options = parseOptions(optionText);
     items.push({
       order: items.length + 1,

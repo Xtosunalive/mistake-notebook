@@ -18,15 +18,6 @@
   gap: 16px;
 }
 
-.mn-analysis-cards .mn-card-head {
-  min-height: 56px;
-  border-bottom: 0;
-}
-
-.mn-analysis-cards .mn-card-head-title {
-  font-size: var(--mn-font-md);
-}
-
 .mn-analysis-cards .mn-card-body {
   --mn-body-pad-y: 4px;
 }
@@ -68,8 +59,6 @@
   margin-left: 4px;
 }
 
-.mn-analysis-sort,
-.mn-analysis-live,
 .mn-analysis-tag-value,
 .mn-analysis-pager {
   font-size: var(--mn-font-xs);
@@ -270,8 +259,10 @@
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  margin: 2px 0 4px;
-  padding-left: 30px;
+  gap: 14px;
+  margin: 14px 0 4px;
+  font-size: var(--mn-font-xs);
+  color: var(--mn-muted);
 }
 
 .mn-chart-wrap {
@@ -314,33 +305,73 @@
   font-size: var(--mn-font-xs);
 }
 
-.mn-area-legend {
-  display: flex;
-  flex-wrap: wrap;
+.mn-area-mean {
+  display: inline-flex;
+  gap: 6px;
   align-items: center;
-  gap: 14px;
+}
+
+.mn-area-mean::before {
+  content: "";
+  width: 16px;
+  border-top: var(--mn-line);
+  border-color: var(--mn-border-strong);
+  border-top-style: dashed;
+}
+
+.mn-trend-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.mn-root button.mn-trend-option {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  height: auto;
+  padding: 10px 12px;
+  gap: 4px;
+  border-radius: var(--mn-radius-sm);
+  box-shadow: var(--mn-shadow);
+  background: transparent;
+  text-align: left;
+  white-space: normal;
+  font-variant-numeric: tabular-nums;
   color: var(--mn-muted);
   font-size: var(--mn-font-xs);
 }
 
-.mn-area-legend > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+.mn-root button.mn-trend-option:hover {
+  background: var(--mn-hover);
 }
 
-.mn-area-key {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--mn-accent);
+.mn-root button.mn-trend-option[aria-pressed="true"] {
+  background: var(--mn-accent-soft);
+  color: var(--mn-accent);
 }
 
-.mn-area-key.is-wrong {
-  background: var(--mn-danger);
+.mn-root button.mn-trend-option strong {
+  font-size: var(--mn-font-stat);
+  color: var(--mn-text);
+  font-weight: 600;
 }
 
-.mn-area-mean {
+.mn-root button.mn-trend-option small {
+  font-size: var(--mn-font-xs);
   color: var(--mn-muted);
+}
+
+@container mn (max-width: 520px) {
+  .mn-root button.mn-trend-option {
+    padding: 8px 6px;
+  }
+
+  .mn-root button.mn-trend-option small span {
+    display: block;
+  }
+
+  .mn-root button.mn-trend-option strong {
+    font-size: var(--mn-font-lg);
+  }
 }

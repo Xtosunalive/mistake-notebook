@@ -30,7 +30,7 @@ interface LibraryActions {
 class ScopePicker extends FuzzySuggestModal<string> {
   constructor(app: App, private choices: Map<string, string>, private choose: (value: string) => void) {
     super(app);
-    this.setPlaceholder("搜索范围");
+    this.setPlaceholder("搜索");
   }
   getItems() { return [...this.choices.keys()]; }
   getItemText(key: string) { return this.choices.get(key); }
@@ -74,7 +74,7 @@ export class QuestionLibrary {
       const rows = state.questions.filter(q => ids.has(q.qid) && mistakes.has(q.qid));
       bar.insertAdjacentHTML("beforeend", actionButton({ label: "AI 整理知识点", icon: "sparkles", size: "sm", attrs: "data-ai" }));
       bar.querySelector<HTMLButtonElement>("[data-ai]").onclick = () => {
-        if (!rows.length) return void new Notice("本卷当前没有待做错题，请到按卷子查看全部题目");
+        if (!rows.length) return void new Notice("本卷暂无待复习题目。可在「按卷子」中整理整卷");
         new TopicSuggestions(app, rows, catalog(state), actions.save, q => "#" + q.question_no).open();
       };
       return;
@@ -101,25 +101,19 @@ export class QuestionLibrary {
     const wrong = new Set(state.attempts.filter(attempt => !attempt.is_correct).map(attempt => attempt.qid));
     const pending = pool.filter(q => !topics(q.tags).length);
     const job = byPaper && paper ? actions.analysis.status(paper.id, pending) : null;
-    let hint = pool.length ? "已全部分类，可复核已有知识点" : "可导入卷子或新增题目";
-    if (pending.length) hint = `还有 ${pending.length} 题未分类，可直接练习或先补充`;
-    if (job?.running) hint = `AI 正在整理 ${pending.length} 题，可继续练习`;
-    else if (job?.error && pending.length) hint = job.error;
-    else if (job && pending.length) hint = `AI 已补全 ${job.saved} 题，还有 ${pending.length} 题待确认`;
-    else if (job?.saved) hint = `AI 已补全 ${job.saved} 题，本卷已全部分类`;
+    const coverage = pending.length ? `${pending.length} 题未分类` : `已分类 ${pool.length} 题`;
+    const hint = job?.running ? "AI 正在分析…" : job?.error && pending.length ? job.error : "";
     const panel = root.createDiv({ cls: "mn-card mn-library-panel" });
     const scopeName = byPaper ? paper?.title || "暂无卷子" : selectedPath;
-    panel.innerHTML = `<div class="mn-library-bar">
-      ${this.mode === "all" ? "<strong>题库</strong>" : actionButton({ label: escapeHtml(scopeName), icon: "chevrons-up-down", attrs: "data-scope" })}
+    panel.innerHTML = `<div class="mn-library-coverage">
+      ${this.mode === "all" ? "" : actionButton({ label: escapeHtml(scopeName), icon: "chevrons-up-down", attrs: "data-scope" })}
+      <div><strong>${pool.length ? coverage : ""}</strong>
+      ${hint ? `<div class="mn-topic-hint" role="status">${escapeHtml(hint)}</div>` : ""}</div>
       ${linkButton({ label: "管理知识点", attrs: "data-manage-topics" })}
-    </div>
-    <div class="mn-library-coverage">
-      <div><strong>${pool.length - pending.length} / ${pool.length} 题已有知识点</strong>
-      <div class="mn-topic-hint" role="status">${escapeHtml(hint)}</div></div>
       ${pending.length ? actionButton({ label: "手动标注", size: "sm", attrs: "data-manual" }) : ""}
       ${job?.error && pending.length ? actionButton({ label: "重试", size: "sm", attrs: "data-ai-retry" }) : ""}
-      ${job?.suggestions.length ? actionButton({ label: `核对 ${job.suggestions.length} 题`, size: "sm", attrs: "data-review-ai" }) : ""}
-      ${actionButton({ label: "AI 整理知识点", icon: "sparkles", size: "sm", attrs: "data-ai" + (job?.running ? " disabled" : "") })}
+      ${job?.suggestions.length ? actionButton({ label: `核对 ${job.suggestions.length} 题`, variant: "primary", size: "sm", attrs: "data-review-ai" }) : ""}
+      ${actionButton({ label: "AI 整理知识点", icon: "sparkles", size: "sm", attrs: "data-ai" + (!pool.length || job?.running ? " disabled" : "") })}
     </div>
     <div class="mn-library-bar">
       ${searchBox({ placeholder: "搜索题干、题号、知识点", ariaLabel: "搜索题目", value: this.query, attrs: "data-query" })}
@@ -222,7 +216,6 @@ export class QuestionLibrary {
       };
     }
     panel.querySelector<HTMLButtonElement>("[data-ai]").onclick = () => {
-      if (!pool.length) return void new Notice("请先导入卷子或新增题目");
       new TopicSuggestions(app, pool, catalog(state), actions.save, numberFor).open();
     };
     const retry = panel.querySelector<HTMLButtonElement>("[data-ai-retry]");

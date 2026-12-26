@@ -46,19 +46,19 @@ export const TABLE_LABELS = {
   time: "时间",
   type: "题型",
   stem: "题干",
-  answer: "标答",
+  answer: "标准答案",
   responded: "作答",
   result: "判分",
   topics: "知识点",
   causes: "本次错因",
-  pool: "题目池",
+  pool: "导入方式",
   title: "错题",
   links: "关联卷",
   status: "状态",
   timeline: "作答时间线",
-  due: "下次",
+  due: "下次复习",
   action: "操作",
-  scene: "场景 / 方式",
+  scene: "来源 / 判分",
 } as const;
 
 export interface DataTableColumn {
@@ -104,7 +104,7 @@ export function dataTable({ columns, rows, empty }: DataTableOptions): string {
 }
 
 export function paperListItem(paper: Paper, questionCount: number, wrongCount: number): string {
-  return `<button type="button" class="mn-paper-item" data-open-paper="${escapeHtml(paper.id)}"><span><strong>${escapeHtml(paper.title)}</strong><small>${escapeHtml(paper.created_at)}，共 ${questionCount} 题</small></span><span class="mn-paper-due">待做 ${wrongCount}</span></button>`;
+  return `<button type="button" class="mn-paper-item" data-open-paper="${escapeHtml(paper.id)}"><span><strong>${escapeHtml(paper.title)}</strong><small>${escapeHtml(paper.created_at)}，共 ${questionCount} 题</small></span><span class="mn-paper-due">待复习 ${wrongCount} 题</span></button>`;
 }
 
 

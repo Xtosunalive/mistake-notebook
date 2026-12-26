@@ -15,8 +15,8 @@ class PathEditor extends AppModal {
   onOpen(): void {
     this.setFrame({
       header: `<h2 class="mn-app-modal-title">${this.original ? "重命名或移动" : "新建知识点"}</h2>`,
-      body: `<label>完整路径<input class="mn-topic-input" type="text" placeholder="英语/语法/时态" value="${escapeHtml(this.original)}"></label>
-        <p class="mn-topic-hint">用 / 分隔层级。${this.original ? "修改路径会同步移动下级知识点和关联题目。" : ""}</p>`,
+      body: `<label>知识点名称<input class="mn-topic-input" type="text" placeholder="英语/语法/时态" value="${escapeHtml(this.original)}"></label>
+        <p class="mn-topic-hint">用 / 分隔层级。${this.original ? "子知识点和关联题目会一起移动。" : ""}</p>`,
       footer: actionButton({ label: "取消", attrs: "data-cancel" }) + actionButton({ label: "保存", variant: "primary", attrs: "data-save" }),
     });
     const input = this.contentEl.querySelector("input");
@@ -73,7 +73,7 @@ export class TopicManager extends AppModal {
     this.contentEl.querySelector<HTMLButtonElement>("[data-unlink]").onclick = () => {
       const path = this.path;
       const qids = [...this.selected];
-      new ConfirmActionModal(this.app, "移出分类？", `将从 ${qids.length} 道题中移除「${path}」及其下级标签，保留题目和作答记录。`,
+      new ConfirmActionModal(this.app, "移出分类？", `将从 ${qids.length} 道题中移除「${path}」及其子知识点，保留题目和作答记录。`,
         "移出分类", () => this.commit({ kind: "remove", path, qids }, path), true).open();
     };
     this.groups = topicIndex(this.state);
@@ -155,7 +155,7 @@ export class TopicManager extends AppModal {
     }));
     menu.addItem(item => item.setTitle("合并到其他知识点").setIcon("merge").setDisabled(!targets.length).onClick(() => {
       new TopicPicker(this.app, targets, to => {
-        new ConfirmActionModal(this.app, "合并知识点？", `「${from}」的 ${this.groups.get(from).questions.length} 道题将归入「${to}」，下级路径一起移入。`,
+        new ConfirmActionModal(this.app, "合并知识点？", `「${from}」的 ${this.groups.get(from).questions.length} 道题将归入「${to}」，子知识点也会移入。`,
           "合并", () => this.commit({ kind: "merge", from, to }, to)).open();
       }, false).open();
     }));
@@ -179,9 +179,9 @@ export class TopicManager extends AppModal {
     pane.innerHTML = `<div class="mn-topic-heading">
       <strong>${escapeHtml(path || "全部题目")}</strong>
       ${path && path !== UNCLASSIFIED ? iconButton({ icon: "more-horizontal", label: "管理当前知识点", attrs: "data-topic-menu" }) : ""}
-      ${actionButton({ label: items.length ? `练 ${items.length} 题` : "暂无待练", attrs: "data-practice-topic" + (items.length ? "" : " disabled") })}
+      ${actionButton({ label: items.length ? `练习 ${items.length} 题` : "暂无待复习题", attrs: "data-practice-topic" + (items.length ? "" : " disabled") })}
     </div>
-    <label class="mn-topic-all"><input type="checkbox" data-select-all ${ids.size ? "" : "disabled"}>全选 ${ids.size} 题${rate}</label>
+    <label class="mn-topic-all"><input type="checkbox" data-select-all ${ids.size ? "" : "disabled"}>${ids.size ? `全选 ${ids.size} 题` : "全选"}${rate}</label>
     <div class="mn-topic-list"></div>`;
     const menu = pane.querySelector<HTMLButtonElement>("[data-topic-menu]");
     if (menu) {
@@ -207,7 +207,10 @@ export class TopicManager extends AppModal {
       }
     };
     append();
-    if (!ids.size) list.createDiv({ cls: "mn-topic-hint", text: path === UNCLASSIFIED ? "所有题目都已分类" : "从全部题目勾选题目，再关联到这里。" });
+    if (!ids.size) {
+      const empty = path === UNCLASSIFIED ? "所有题目都已分类" : "在「全部题目」中勾选题目，再点「关联知识点」。";
+      list.createDiv({ cls: "mn-topic-hint", text: path && this.state.questions.length ? empty : "请先导入卷子或新增题目" });
+    }
     const all = pane.querySelector<HTMLInputElement>("[data-select-all]");
     all.onchange = () => {
       this.selected = all.checked ? new Set(ids) : new Set();
@@ -238,7 +241,7 @@ export class TopicManager extends AppModal {
     const all = this.contentEl.querySelector<HTMLInputElement>("[data-select-all]");
     all.checked = size > 0 && size === this.groups.get(this.path).questions.length;
     all.indeterminate = size > 0 && !all.checked;
-    this.contentEl.querySelector(".mn-topic-selected").textContent = `已选 ${size} 题`;
+    this.contentEl.querySelector(".mn-topic-selected").textContent = size ? `已选 ${size} 题` : "";
     this.contentEl.querySelector<HTMLButtonElement>("[data-link]").disabled = !size;
     this.contentEl.querySelector<HTMLButtonElement>("[data-unlink]").disabled = !size || !this.path || this.path === UNCLASSIFIED;
   }

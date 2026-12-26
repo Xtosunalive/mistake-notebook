@@ -15,7 +15,8 @@ import type { DayPoint, RangeStats } from "../domain/analysis";
 
 Chart.register(BarController, BarElement, CategoryScale, LinearScale, LineController, LineElement, PointElement, Filler, Tooltip);
 
-export type AnswerTrendChart = Chart<"line", number[], string>;
+export type TrendMetric = "total" | "wrong" | "accuracy";
+export type AnswerTrendChart = Chart<"line", (number | null)[], string>;
 
 /** 让宿主解析主题颜色（包括 color-mix 和 oklch），Canvas 只接收计算值。 */
 function readColors(root: HTMLElement) {
@@ -66,17 +67,49 @@ function countScale(maxValue: number): { max: number; step: number } {
   return { max: Math.max(step * 2, max), step };
 }
 
+export function trendSummary(stats: RangeStats, metric: TrendMetric): string {
+  const values = [
+    { key: "total", name: "作答次数", value: stats.total, delta: stats.totalDelta },
+    { key: "wrong", name: "答错次数", value: stats.wrong, delta: stats.wrongDelta },
+    { key: "accuracy", name: "正确率", value: stats.accuracy + "%", delta: stats.accuracyDelta },
+  ];
+  return `<div class="mn-trend-summary" role="group" aria-label="选择趋势指标">${values.map(item => {
+    const unit = item.key === "accuracy" ? " 个百分点" : " 次";
+    const difference = item.delta === 0 ? "持平" : (item.delta > 0 ? "+" : "") + item.delta + unit;
+    return `<button type="button" class="mn-trend-option" data-trend="${item.key}" aria-pressed="${metric === item.key}">
+      <span>${item.name}</span><strong>${item.value}</strong>
+      ${stats.prevTotal ? `<small>较上期 <span>${difference}</span></small>` : ""}</button>`;
+  }).join("")}</div>`;
+}
+
+function dailyMean(stats: RangeStats, metric: TrendMetric): number {
+  return metric === "wrong" ? Number((stats.wrong / stats.days).toFixed(1)) : stats.dailyAverage;
+}
+
+export function trendCaption(stats: RangeStats, metric: TrendMetric): string {
+  if (metric === "accuracy") return "每日正确率";
+  const average = dailyMean(stats, metric);
+  return `每日${metric === "wrong" ? "答错" : "作答"}次数<span class="mn-area-mean">日均 ${average} 次</span>`;
+}
+
 export function mountAnswerTrendChart(
   canvas: HTMLCanvasElement,
   root: HTMLElement,
   series: DayPoint[],
   stats: RangeStats,
   animate: boolean,
+  metric: TrendMetric,
 ): AnswerTrendChart {
   const colors = readColors(root);
-  const average = stats.dailyAverage;
-  const maxAttempts = Math.max(1, ...series.map((point) => point.attempts));
-  const scale = countScale(maxAttempts);
+  const rate = metric === "accuracy";
+  const wrong = metric === "wrong";
+  const daily = series.map(point => {
+    if (rate) return point.attempts ? Math.round(100 * point.correct / point.attempts) : null;
+    return wrong ? point.wrong : point.attempts;
+  });
+  const color = wrong ? colors.danger : colors.accent;
+  const average = dailyMean(stats, metric);
+  const scale = rate ? { max: 100, step: 50 } : countScale(Math.max(...daily));
   const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
   const playIntro = animate && !canvas.ownerDocument.hidden;
   const chartWidth = canvas.parentElement?.clientWidth || canvas.clientWidth || 600;
@@ -84,46 +117,30 @@ export function mountAnswerTrendChart(
   const labels = series.map((point) => point.date.slice(5));
   const maxTicks = series.length <= 7 ? 7 : series.length <= 30 ? 6 : 5;
 
-  const config: ChartConfiguration<"line", number[], string> = {
+  const config: ChartConfiguration<"line", (number | null)[], string> = {
     type: "line",
     data: {
       labels,
       datasets: [
         {
-          label: "每日作答",
-          data: series.map((point) => point.attempts),
-          borderColor: colors.accent,
-          backgroundColor: areaGradient(colors.top, colors.bottom),
-          fill: true,
+          label: rate ? "每日正确率" : wrong ? "每日答错" : "每日作答",
+          data: daily,
+          borderColor: color,
+          backgroundColor: wrong ? "transparent" : areaGradient(colors.top, colors.bottom),
+          fill: !wrong,
+          cubicInterpolationMode: "monotone",
           tension: 0.4,
           borderWidth: 2.5,
           pointRadius: 3,
           pointHoverRadius: 6,
           pointHitRadius: narrow ? 18 : 12,
-          pointBackgroundColor: colors.accent,
+          pointBackgroundColor: color,
           pointBorderColor: colors.surface,
           pointBorderWidth: 2,
           clip: 8,
           order: 2,
         },
-        {
-          label: "错题",
-          data: series.map((point) => point.wrong),
-          borderColor: colors.danger,
-          backgroundColor: "transparent",
-          fill: false,
-          tension: 0.4,
-          borderWidth: 2,
-          pointRadius: 2,
-          pointHoverRadius: 5,
-          pointHitRadius: narrow ? 18 : 12,
-          pointBackgroundColor: colors.danger,
-          pointBorderColor: colors.surface,
-          pointBorderWidth: 2,
-          clip: 8,
-          order: 1,
-        },
-        {
+        ...(rate ? [] : [{
           label: "均值",
           data: series.map(() => average),
           borderColor: colors.mean,
@@ -137,7 +154,7 @@ export function mountAnswerTrendChart(
           pointHitRadius: 0,
           order: 0,
           animations: { x: { duration: 0 }, y: { duration: 0 } },
-        },
+        }]),
       ],
     },
     options: {
@@ -174,9 +191,8 @@ export function mountAnswerTrendChart(
             label: (item) => {
               const point = series[item.dataIndex];
               if (!point) return "";
-              if (item.dataset.label === "错题") return `答错 ${point.wrong} 次`;
-              if (item.dataset.label === "每日作答") return `作答 ${point.attempts} 次，答对 ${point.correct}，答错 ${point.wrong}`;
-              return "";
+              if (rate) return `正确率 ${item.parsed.y}%（${point.attempts} 次中答对 ${point.correct} 次）`;
+              return `作答 ${point.attempts} 次，答错 ${point.wrong} 次`;
             },
           },
         },
@@ -199,6 +215,7 @@ export function mountAnswerTrendChart(
           grid: { color: colors.grid, drawTicks: false },
           border: { display: false },
           ticks: {
+            callback: value => rate ? value + "%" : value,
             stepSize: scale.step,
             precision: 0,
             color: colors.muted,

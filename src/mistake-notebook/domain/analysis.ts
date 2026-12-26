@@ -48,6 +48,8 @@ export interface RangeStats {
   /** 与前一个等长区间相比的绝对差值。 */
   prevTotal: number;
   totalDelta: number;
+  wrongDelta: number;
+  accuracyDelta: number | null;
 }
 
 /** 当前连续活跃天数：从今天（或昨天）往前数，中间断一天就停。 */
@@ -80,6 +82,9 @@ export function rangeStats(series: DayPoint[], prevSeries: DayPoint[]): RangeSta
   const correct = series.reduce((value, point) => value + point.correct, 0);
   const wrong = sum(series, "wrong");
   const prevTotal = sum(prevSeries, "attempts");
+  const prevWrong = sum(prevSeries, "wrong");
+  const accuracy = total ? Math.round((correct / total) * 100) : 0;
+  const prevAccuracy = prevTotal ? Math.round(((prevTotal - prevWrong) / prevTotal) * 100) : 0;
   const best = series.reduce<DayPoint | null>((top, point) => (point.attempts > (top?.attempts || 0) ? point : top), null);
   return {
     days: series.length,
@@ -87,13 +92,15 @@ export function rangeStats(series: DayPoint[], prevSeries: DayPoint[]): RangeSta
     dailyAverage: series.length ? Number((total / series.length).toFixed(1)) : 0,
     correct,
     wrong,
-    accuracy: total ? Math.round((correct / total) * 100) : 0,
+    accuracy,
     activeDays: series.filter((point) => point.attempts > 0).length,
     streak: streakOf(series),
     longestStreak: longestStreakOf(series),
     best,
     prevTotal,
     totalDelta: total - prevTotal,
+    wrongDelta: wrong - prevWrong,
+    accuracyDelta: total && prevTotal ? accuracy - prevAccuracy : null,
   };
 }
 

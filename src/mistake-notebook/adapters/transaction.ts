@@ -78,7 +78,7 @@ export class VaultTransaction {
   }
 
   private async finishAppend(entry: Append): Promise<void> {
-    if (entry.name !== "attempts" && entry.name !== "rounds") throw new Error("未知流水类型");
+    if (entry.name !== "attempts" && entry.name !== "rounds") throw new Error("无法识别记录类型");
     const path = this.folder + "/" + entry.name + ".jsonl";
     const raw = await this.adapter.read(path);
     const suffix = raw.slice(entry.offset);

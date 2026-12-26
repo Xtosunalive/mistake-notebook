@@ -33,7 +33,7 @@ export class TopicAnalysis {
     const connection = readConnection(this.app);
     if (this.jobs.get(paperId)?.running) return;
     if (!connection.automatic) {
-      if (retry) this.notify(paperId, "请在 AI 整理设置中开启导入后自动整理，或手动开始分析");
+      if (retry) this.notify(paperId, "请在「模型设置」中开启自动整理，或手动开始分析");
       return;
     }
     const state = this.store.snapshot;
@@ -63,9 +63,15 @@ export class TopicAnalysis {
     } finally {
       job.running = false;
       if (this.jobs.get(paperId) === job && this.store.dataFolder === folder) {
-        const count = this.store.snapshot.questions.filter(q => ids.has(q.qid) && !topics(q.tags).length).length;
-        const remaining = count ? `还有 ${count} 题待确认` : "本卷已全部分类";
-        this.notify(paperId, job.error || `AI 已补全 ${job.saved} 题，${remaining}`);
+        const pending = this.store.snapshot.questions.filter(q => ids.has(q.qid) && !topics(q.tags).length);
+        const review = this.status(paperId, pending).suggestions.length;
+        const missing = pending.length - review;
+        const result = [
+          job.saved && `AI 已补全 ${job.saved} 题`,
+          review && `${review} 题待核对`,
+          missing && `${missing} 题需手动标注`,
+        ].filter(Boolean);
+        this.notify(paperId, job.error || result.join("，") || "本卷已全部分类");
       }
     }
   }
