@@ -11,6 +11,8 @@ export interface MistakeNotebookSettings {
   /** 原卷 / 随卷错题本 Markdown 模板目录；留空只用内置模板 */
   templateFolder: string;
   openOnStartup: boolean;
+  /** Mose-Isolate 外观主题预设编号 "00"–"09"，缺省或非法值按 "00" 处理 */
+  themePreset: string;
 }
 
 export interface Question {

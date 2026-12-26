@@ -2,7 +2,7 @@ import { App, Notice, PluginSettingTab, Setting } from "obsidian";
 import { TopicConnectionModal } from "./ui/topic-connection";
 import type MistakeNotebookPlugin from "./main";
 import { cleanFolder } from "./utils";
-import { DEFAULT_SETTINGS } from "./settings";
+import { DEFAULT_SETTINGS, THEME_PRESETS, normalizeThemePreset } from "./settings";
 
 export class MistakeNotebookSettingTab extends PluginSettingTab {
   private plugin: MistakeNotebookPlugin;
@@ -94,6 +94,16 @@ export class MistakeNotebookSettingTab extends PluginSettingTab {
           await this.plugin.updateSettings({ ...this.plugin.settings, openOnStartup: value });
         }),
       );
+
+    new Setting(containerEl)
+      .setName("外观主题")
+      .setDesc("只换强调色，界面骨架不变；深浅跟随 Obsidian。")
+      .addDropdown((dropdown) => {
+        for (const preset of THEME_PRESETS) dropdown.addOption(preset.value, preset.label);
+        dropdown.setValue(normalizeThemePreset(this.plugin.settings.themePreset)).onChange(async (value) => {
+          await this.plugin.updateSettings({ ...this.plugin.settings, themePreset: value });
+        });
+      });
 
     new Setting(containerEl)
       .setName("AI 整理知识点")

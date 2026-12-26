@@ -9,7 +9,37 @@ export const DEFAULT_SETTINGS: MistakeNotebookSettings = {
   paperFolder: "04-项目/英语/试卷",
   templateFolder: "07-模板/错题本",
   openOnStartup: false,
+  themePreset: "00",
 };
+
+/** Mose-Isolate 外观主题预设：编号与设置页显示名，色值在 styles/tokens.css。 */
+export const THEME_PRESETS: ReadonlyArray<{ value: string; label: string }> = [
+  { value: "00", label: "00 黑白原版" },
+  { value: "01", label: "01 烟灰珊瑚" },
+  { value: "02", label: "02 紫雾莓果" },
+  { value: "03", label: "03 松墨灰紫" },
+  { value: "04", label: "04 松烟栗棕" },
+  { value: "05", label: "05 暮色藤紫" },
+  { value: "06", label: "06 杏橙焙茶" },
+  { value: "07", label: "07 米白莓红" },
+  { value: "08", label: "08 松绿绯樱" },
+  { value: "09", label: "09 银灰陶土" },
+];
+
+/** 校验主题预设编号，旧数据缺字段或非法值一律回落黑白原版。 */
+export function normalizeThemePreset(value: unknown): string {
+  return typeof value === "string" && THEME_PRESETS.some(preset => preset.value === value) ? value : "00";
+}
+
+// 当前主题预设的进程内镜像：弹窗没有插件引用，统一从这里取，保证与主视图一致。
+let currentThemePreset = "00";
+export function setCurrentThemePreset(value: unknown): string {
+  currentThemePreset = normalizeThemePreset(value);
+  return currentThemePreset;
+}
+export function getCurrentThemePreset(): string {
+  return currentThemePreset;
+}
 
 export const DEFAULT_REVIEW_CONFIG: ReviewConfig = {
   wrong_delay_days: 2,

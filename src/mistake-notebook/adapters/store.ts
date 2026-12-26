@@ -75,6 +75,10 @@ export class MistakeNotebookStore {
     return this.state;
   }
 
+  get themePreset(): string {
+    return this.getSettings().themePreset;
+  }
+
   get dataFolder(): string {
     return cleanFolder(this.getSettings().dataFolder) || ".mistake-notebook/english-srs";
   }

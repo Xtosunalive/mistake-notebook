@@ -59,7 +59,7 @@ import {
   wrongRetryItems,
 } from "./domain/review-session";
 import type { ReviewSessionState, SessionSummary } from "./domain/review-session";
-import { SAMPLE_JSON, SAMPLE_PIPE, VIEW_TYPE_MISTAKE_NOTEBOOK } from "./settings";
+import { SAMPLE_JSON, SAMPLE_PIPE, VIEW_TYPE_MISTAKE_NOTEBOOK, normalizeThemePreset } from "./settings";
 import type {
   Card,
   MainTab,
@@ -163,6 +163,11 @@ export class MistakeNotebookView extends ItemView {
     this.sessionKey = REVIEW_SESSION_STORAGE_KEY + ":" + store.dataFolder;
   }
 
+  /** 把当前外观主题预设挂到根元素，accent 只进隔离区，骨架不随主题变色。 */
+  applyThemePreset(): void {
+    if (this.rootEl) this.rootEl.dataset.theme = normalizeThemePreset(this.store.themePreset);
+  }
+
   getViewType(): string {
     return VIEW_TYPE_MISTAKE_NOTEBOOK;
   }
@@ -179,6 +184,7 @@ export class MistakeNotebookView extends ItemView {
     this.contentEl.addClass("mistake-notebook-container");
     this.contentEl.empty();
     this.rootEl = this.contentEl.createDiv({ cls: "mn-root" });
+    this.applyThemePreset();
     this.loadCollapsedCards();
     this.buildShell();
     this.scope = new Scope(this.app.scope);

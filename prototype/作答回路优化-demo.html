@@ -1,0 +1,1125 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>错题本 · 作答回路优化 Demo</title>
+<style>
+/* ===== 模拟 Obsidian 宿主变量（还原插件截图里的浅色主题与强调色） ===== */
+:root{
+  --background-primary:#ffffff;
+  --background-secondary:#f6f6f8;
+  --background-modifier-border:#e4e4ea;
+  --background-modifier-border-hover:#cdcdd8;
+  --background-modifier-hover:#f1f1f6;
+  --text-normal:#20222a;
+  --text-muted:#6b7080;
+  --text-faint:#9aa0ae;
+  --text-error:#d64545;
+  --text-on-accent:#ffffff;
+  --interactive-accent:#7c5cf0;
+  --interactive-accent-hover:#6a4be0;
+  --color-red:#e5484d;
+  --color-green:#2f9e63;
+  --color-orange:#d9822b;
+  --modal-background:#ffffff;
+  --font-interface:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Segoe UI",sans-serif;
+  --font-monospace:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;height:100%}
+body{font-family:var(--font-interface);background:#eceef3;color:#1c1e26;overflow:hidden;-webkit-font-smoothing:antialiased}
+
+/* ===== 插件当前构建产物（原样内嵌，保证 Demo 与插件视觉一致） ===== */
+.mistake-notebook-container{height:100%;overflow:hidden}.modal:has(.mn-modal){--mn-modal-radius: 10px}.mn-root,.mn-modal{--sh-background: var(--background-primary);--sh-foreground: var(--text-normal);--sh-card: var(--background-primary);--sh-card-foreground: var(--text-normal);--sh-muted: var(--background-secondary);--sh-muted-foreground: var(--text-muted);--sh-border: var(--background-modifier-border);--sh-border-strong: var(--background-modifier-border-hover);--sh-primary: var(--interactive-accent);--sh-primary-hover: var(--interactive-accent-hover, var(--interactive-accent));--sh-primary-foreground: var(--text-on-accent);--sh-ring: var(--interactive-accent);--sh-destructive: var(--text-error, var(--color-red));--sh-success: var(--color-green);--sh-warning: var(--color-orange);--sh-hover: var(--background-modifier-hover);--sh-shadow: none;--sh-card-shadow: 0 1px 2px rgba(0, 0, 0, .025), 0 4px 14px rgba(0, 0, 0, .03);--sh-card-shadow-hover: 0 2px 4px rgba(0, 0, 0, .04), 0 6px 18px rgba(0, 0, 0, .06);--sh-cover-text: #ffffff;--sh-cover-muted: rgba(255, 255, 255, .8);--sh-cover-scrim: linear-gradient(180deg, rgba(10, 14, 24, .16) 0%, rgba(10, 14, 24, .58) 100%);--sh-cover-chip: rgba(255, 255, 255, .16);--sh-cover-chip-hover: rgba(255, 255, 255, .28);--sh-cover-track: rgba(8, 12, 22, .34);--sh-cover-progress: rgba(255, 255, 255, .94);--mn-accent: var(--sh-primary);--mn-accent-hover: var(--sh-primary-hover);--mn-accent-soft: color-mix(in srgb, var(--mn-accent) 12%, transparent);--mn-accent-soft-strong: color-mix(in srgb, var(--mn-accent) 28%, transparent);--mn-warning-soft: color-mix(in srgb, var(--sh-warning) 14%, transparent);--mn-danger-soft: color-mix(in srgb, var(--sh-destructive) 9%, transparent);--mn-success-soft: color-mix(in srgb, var(--sh-success) 9%, transparent);--mn-success-dot: color-mix(in srgb, var(--sh-success) 62%, transparent);--mn-danger-dot: color-mix(in srgb, var(--sh-destructive) 55%, transparent);--mn-success: var(--sh-success);--mn-warning: var(--sh-warning);--mn-danger: var(--sh-destructive);--mn-on-accent: var(--sh-primary-foreground);--mn-surface: var(--sh-card);--mn-surface-alt: var(--sh-muted);--mn-canvas: var(--sh-muted);--mn-hover: var(--sh-hover);--mn-border: var(--sh-border);--mn-border-strong: var(--sh-border-strong);--mn-text: var(--sh-foreground);--mn-muted: var(--sh-muted-foreground);--mn-font: var(--font-interface, -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif);--mn-font-mono: var(--font-monospace, ui-monospace, "Cascadia Mono", Consolas, SFMono-Regular, Menlo, monospace);--mn-font-xs: 12px;--mn-font-sm: 14px;--mn-font-md: 16px;--mn-font-lg: 18px;--mn-font-stat: 24px;--mn-font-card-title: 14px;--mn-font-task: 12.5px;--mn-radius: 10px;--mn-radius-sm: 6px;--mn-radius-pill: 999px;--mn-control-radius: 6px;--mn-button-radius: 6px;--mn-code-radius: 6px;--mn-modal-radius: 10px;--mn-line: 1px solid var(--mn-border);--mn-tab-underline: color-mix(in srgb, var(--mn-text) 72%, transparent);--mn-line-strong: 1px solid var(--mn-border-strong);--mn-line-transparent: 1px solid transparent;--mn-focus-ring: 2px solid var(--mn-accent);--mn-focus-ring-soft: 2px solid var(--mn-accent-soft);--mn-focus-ring-offset: 2px;--mn-shadow: var(--sh-shadow);--mn-card-shadow: var(--sh-card-shadow);--mn-card-shadow-hover: var(--sh-card-shadow-hover);--mn-inset-shadow: none;--mn-cover-text: var(--sh-cover-text);--mn-cover-muted: var(--sh-cover-muted);--mn-cover-scrim: var(--sh-cover-scrim);--mn-cover-chip: var(--sh-cover-chip);--mn-cover-chip-hover: var(--sh-cover-chip-hover);--mn-cover-track: var(--sh-cover-track);--mn-cover-progress: var(--sh-cover-progress);--mn-input-height: 36px;--mn-control-height-sm: 32px;--mn-button-height: 32px;--mn-button-height-sm: 32px;--mn-icon-button-size: 32px;--mn-icon-button-size-sm: 32px;--mn-table-cell-x: 16px;--mn-table-cell-y: 11px;--mn-duration-fast: .16s;--mn-duration: .2s;--mn-ease: cubic-bezier(.22, .61, .36, 1);--mn-content-width: 896px;--mn-reading-width: 672px;--mn-table-min: 680px}.mn-root{container:mn / inline-size;display:flex;flex-direction:column;height:100%;min-height:0;color:var(--mn-text);background:var(--mn-surface);font-family:var(--mn-font);font-size:var(--mn-font-sm);line-height:1.65}.mn-modal{color:var(--mn-text);font-family:var(--mn-font);font-size:var(--mn-font-sm);line-height:1.65}.mn-header{position:relative;flex:0 0 auto;border-bottom:var(--mn-line);background:var(--mn-surface)}.mn-header-inner{position:relative;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:12px;box-sizing:border-box;width:min(100%,var(--mn-content-width));height:48px;margin:0 auto;padding:0 24px}.mn-header-actions{display:flex;align-items:center;flex:0 0 auto;gap:2px}.mn-root button.mn-button.mn-nav-import{flex:0 0 auto;height:var(--mn-control-height-sm);min-height:0;padding:0 12px;margin-right:6px;gap:6px}.mn-root button.mn-button.mn-nav-import.is-active{color:var(--mn-text);background:var(--mn-surface-alt);cursor:default}.mn-root button.mn-button.mn-nav-import svg{width:14px;height:14px}.mn-root .mn-header-actions button.mn-link-button.mn-icon-link{border:var(--mn-line);color:var(--mn-text);background:var(--mn-surface-alt)}.mn-card-toolbar,.mn-notebook-toolbar,.mn-policy-bar,.mn-filter-bar,.mn-vault-toolbar,.mn-code-path,.mn-modal-actions,.mn-judge-row,.mn-card-title{display:flex;align-items:center;justify-content:space-between;gap:12px}.mn-button-row,.mn-paper-switch,.mn-modal-heading{display:flex;align-items:center;gap:8px;min-width:0}.mn-root .mn-icon-button{position:relative;display:grid;place-items:center;width:var(--mn-control-height-sm);height:var(--mn-control-height-sm);padding:0;border:0;border-radius:var(--mn-button-radius);color:var(--mn-muted);background:transparent;box-shadow:var(--mn-shadow)}.mn-root .mn-icon-button svg{width:16px;height:16px}.mn-root button.mn-icon-button:hover{color:var(--mn-text);background:var(--mn-hover)}.mn-nav{display:flex;align-items:stretch;gap:2px;height:100%;min-width:0;overflow-x:auto;scrollbar-width:none}.mn-nav::-webkit-scrollbar{display:none}.mn-body,.mn-code{scrollbar-width:thin;scrollbar-color:var(--mn-border) transparent}.mn-body::-webkit-scrollbar,.mn-code::-webkit-scrollbar{width:6px;height:6px}.mn-body::-webkit-scrollbar-track,.mn-code::-webkit-scrollbar-track{background:transparent}.mn-body::-webkit-scrollbar-thumb,.mn-code::-webkit-scrollbar-thumb{border-radius:var(--mn-radius-sm);background:var(--mn-border)}.mn-root .mn-tab,.mn-root .mn-button,.mn-modal .mn-button,.mn-root .mn-icon-button,.mn-root .mn-link-button,.mn-root .mn-paper-item,.mn-root .mn-question-link{border:0;color:inherit;font:inherit;cursor:pointer}.mn-root button.mn-tab{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:0 0 auto;height:100%;padding:0 12px;border-radius:0;color:var(--mn-muted);background:transparent;box-shadow:var(--mn-shadow);font-size:var(--mn-font-sm);font-weight:600;white-space:nowrap;transition:color var(--mn-duration-fast) var(--mn-ease)}.mn-root button.mn-tab:hover{color:var(--mn-text)}.mn-root button.mn-tab.is-active{color:var(--mn-text);font-weight:600}.mn-root button.mn-tab.is-active:after{position:absolute;right:12px;bottom:0;left:12px;height:2px;border-radius:0;background:var(--mn-accent);content:""}.mn-badge{color:var(--mn-muted);font-family:var(--mn-font-mono);font-size:var(--mn-font-xs);font-variant-numeric:tabular-nums}.mn-root .mn-tab.is-active .mn-badge,.mn-root button.mn-link-button.mn-icon-link.is-active{color:var(--mn-accent)}.mn-body{flex:1 1 auto;min-height:0;overflow:auto;padding:24px 24px 40px;background:var(--mn-surface)}.mn-body-inner{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:20px;width:min(100%,var(--mn-content-width));margin:0 auto}.mn-loading,.mn-empty{display:grid;place-items:center;align-content:center;gap:10px;min-height:240px;padding:36px;color:var(--mn-muted);background:transparent;text-align:center}.mn-empty strong{color:var(--mn-text);font-size:var(--mn-font-md);font-weight:600}.mn-empty p{max-width:480px;margin:0;font-size:var(--mn-font-sm)}.mn-operation-notice{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:var(--mn-line);border-radius:var(--mn-radius-sm);color:var(--mn-danger);background:var(--mn-surface);font-size:var(--mn-font-sm)}.mn-root small,.mn-modal small{font-size:var(--mn-font-xs)}.mn-card{min-width:0;padding:20px;border:var(--mn-line);border-radius:var(--mn-radius);background:var(--mn-surface);box-shadow:var(--mn-card-shadow)}.mn-card.mn-collapse-card{padding:0;overflow:hidden}.mn-card.mn-card--nested{margin-top:14px;border:0;border-top:var(--mn-line);border-radius:0;background:transparent;box-shadow:var(--mn-shadow)}.mn-card--nested .mn-card-head{padding-right:0;padding-left:0}.mn-card--nested .mn-card-body{padding:0 0 2px}.mn-card-head{display:flex;align-items:center;gap:8px;min-height:46px;padding:0 14px;border-bottom:var(--mn-line);user-select:none}.mn-collapse-card.is-collapsible .mn-card-head{cursor:pointer}.mn-card-head:focus,.mn-card-head:focus-visible,.mn-card-head:focus-within{outline:none;background:transparent}.mn-card-head:focus-visible{outline:var(--mn-focus-ring);outline-offset:var(--mn-focus-ring-offset)}.mn-card-head-title{color:var(--mn-text);font-size:var(--mn-font-card-title);font-weight:600;letter-spacing:.01em;flex-shrink:0}.mn-card-head-sub{min-width:0;overflow:hidden;color:var(--mn-muted);font-size:var(--mn-font-xs);font-weight:400;text-overflow:ellipsis;white-space:nowrap}.mn-card-head-extra{display:flex;align-items:stretch;align-self:stretch;height:auto;min-width:0;margin-left:12px;overflow-x:auto;scrollbar-width:none}.mn-card-head-extra::-webkit-scrollbar{display:none}.mn-header-tabs{display:flex;align-items:stretch;flex:0 0 auto;gap:20px;height:100%}.mn-root button.mn-header-tab,.mn-modal button.mn-header-tab{appearance:none;position:relative;display:inline-flex;align-items:center;flex:0 0 auto;gap:4px;height:100%;margin:0;padding:0;border:0;border-radius:0;color:var(--mn-muted);background:transparent;box-shadow:var(--mn-shadow);font-family:var(--mn-font);font-size:var(--mn-font-sm);font-weight:500;line-height:1;white-space:nowrap;cursor:pointer}.mn-root button.mn-header-tab:hover,.mn-root button.mn-header-tab:active{color:var(--mn-text);background:transparent;box-shadow:var(--mn-shadow)}.mn-root button.mn-header-tab.is-active{color:var(--mn-text);font-weight:600}.mn-root button.mn-header-tab.is-active:after{position:absolute;right:0;bottom:4px;left:0;height:1px;border-radius:var(--mn-radius-pill);background:var(--mn-tab-underline);content:""}.mn-header-tab-count{margin-left:2px;color:var(--mn-muted);font-family:var(--mn-font);font-size:var(--mn-font-xs);font-weight:500;font-variant-numeric:tabular-nums}.mn-root button.mn-header-tab.is-active .mn-header-tab-count{color:var(--mn-muted)}.mn-card-head-actions{display:flex;align-items:center;flex-wrap:nowrap;justify-content:flex-end;gap:2px;margin-left:auto}.mn-root .mn-card-head-actions .mn-button,.mn-modal .mn-card-head-actions .mn-button{min-height:var(--mn-button-height);height:var(--mn-button-height);padding:0 12px;font-size:var(--mn-font-sm)}.mn-root .mn-card-head-actions .mn-dropdown-trigger{height:var(--mn-button-height);min-height:var(--mn-button-height);padding:0 10px 0 12px;font-size:var(--mn-font-sm)}.mn-collapse-card.is-collapsed .mn-card-head{border-bottom:0}.mn-card-body{--mn-body-pad-y: 12px;padding:var(--mn-body-pad-y) 14px;overflow:hidden}.mn-card-body[hidden]{display:none}.mn-collapse-card.is-collapsed .mn-card-body{padding-top:0;padding-bottom:0;opacity:0}.mn-task-list{display:flex;flex-direction:column;gap:1px}.mn-task-row{position:relative;box-sizing:border-box;display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px;min-height:54px;padding:5px 8px;border-radius:var(--mn-radius-sm);transition:background-color var(--mn-duration-fast) var(--mn-ease)}.mn-task-row:hover{background:var(--mn-hover)}.mn-root button.mn-task-row,.mn-modal button.mn-task-row{box-sizing:border-box;width:100%;height:auto;min-height:54px;padding:5px 8px;border:0;border-radius:var(--mn-radius-sm);color:var(--mn-text);background:transparent;box-shadow:var(--mn-shadow);font-size:var(--mn-font-task);text-align:left;cursor:pointer}.mn-task-title-line{display:flex;flex-wrap:nowrap;align-items:center;gap:8px;min-width:0;width:100%}.mn-root .mn-task-title-line .mn-question-link{flex:0 1 auto;max-width:100%;min-width:0;overflow:hidden;color:var(--mn-text);font-size:var(--mn-font-task);font-weight:500;line-height:1.55;text-overflow:ellipsis;white-space:nowrap}.mn-root .mn-task-title-line strong{max-width:100%;overflow:hidden;font-size:var(--mn-font-task);font-weight:500;line-height:1.55;text-overflow:ellipsis;white-space:nowrap}.mn-task-actions{position:absolute;top:4px;right:8px;display:flex;align-items:center;gap:2px}.mn-task-row:has(.mn-task-actions),.mn-root button.mn-task-row:has(.mn-task-actions){padding-right:78px}.mn-root .mn-task-actions button.mn-link-button.mn-icon-link{width:var(--mn-icon-button-size);height:var(--mn-icon-button-size);min-height:0;border-radius:var(--mn-control-radius)}.mn-root .mn-task-actions button.mn-link-button.mn-icon-link svg{width:14px;height:14px}.mn-root .mn-task-index,.mn-modal .mn-task-index{flex:0 0 auto;min-width:20px;margin-top:1px;color:var(--mn-muted);font-family:var(--mn-font);font-size:var(--mn-font-xs);font-weight:500;font-variant-numeric:tabular-nums;line-height:1.55;white-space:nowrap}.mn-task-text{flex:1;min-width:0;color:var(--mn-text);font-size:var(--mn-font-task);line-height:1.55;word-break:break-word}.mn-task-due{display:inline-flex;align-items:center;gap:4px;margin-left:4px;padding:0 6px;border-radius:var(--mn-radius-pill);color:var(--mn-muted);background:var(--mn-surface-alt);font-size:var(--mn-font-xs);line-height:1.5;white-space:nowrap}.mn-task-due.is-overdue{color:var(--mn-danger);background:var(--mn-danger-soft)}.mn-task-src{order:3;flex:1 1 100%;min-width:0;margin-left:24px;overflow:hidden;color:var(--mn-muted);font-size:var(--mn-font-xs);line-height:1.4;white-space:nowrap;text-overflow:ellipsis}.mn-home{display:grid;gap:20px}.mn-stack{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:16px;min-width:0}.mn-import-layout,.mn-bank-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:20px;align-items:start}.mn-notebook-toolbar,.mn-policy-bar{padding:20px}.mn-import-markdown-source{display:grid;gap:8px;margin-top:12px}.mn-import-source-actions{display:grid;grid-template-columns:auto auto;gap:8px;align-items:center;justify-content:start}.mn-card-toolbar{flex-wrap:wrap}.mn-title-field{display:grid;gap:6px;color:var(--mn-muted);font-size:var(--mn-font-xs);font-weight:500}.mn-search-box{display:flex;align-items:center;gap:6px;box-sizing:border-box;height:var(--mn-button-height);padding:0 10px;border:var(--mn-line-transparent);border-radius:var(--mn-control-radius);background:var(--mn-surface-alt);color:var(--mn-muted);transition:border-color var(--mn-duration-fast) var(--mn-ease),background var(--mn-duration-fast) var(--mn-ease),box-shadow var(--mn-duration-fast) var(--mn-ease)}.mn-search-box:focus-within{border-color:var(--mn-accent);background:var(--mn-surface);outline:var(--mn-focus-ring-soft);outline-offset:var(--mn-focus-ring-offset)}.mn-search-box-icon{display:inline-flex;flex:0 0 auto;align-items:center;justify-content:center;width:14px;height:14px;color:var(--mn-muted)}.mn-root .mn-search-box-icon svg,.mn-modal .mn-search-box-icon svg{width:14px;height:14px}.mn-root .mn-search-box input[type=search],.mn-modal .mn-search-box input[type=search]{width:100%;height:100%;min-width:0;margin:0;padding:0;border:0;border-radius:0;outline:none;appearance:none;background:transparent;box-shadow:var(--mn-shadow);color:var(--mn-text);font-family:var(--mn-font);font-size:var(--mn-font-xs);line-height:1.4}.mn-root .mn-search-box input::placeholder,.mn-modal .mn-search-box input::placeholder{color:var(--mn-muted)}.mn-root .mn-input,.mn-modal .mn-input{box-sizing:border-box;min-height:var(--mn-button-height);padding:0 10px;border:var(--mn-line);border-radius:var(--mn-control-radius);color:var(--mn-text);background:var(--mn-surface);box-shadow:var(--mn-inset-shadow);font-size:var(--mn-font-sm);transition:border-color var(--mn-duration-fast) var(--mn-ease)}.mn-root .mn-input:focus,.mn-modal .mn-input:focus{border-color:var(--mn-accent);outline:none}.mn-title-field input,.mn-root .mn-text-answer,.mn-filter-bar select,.mn-paper-switch select,.mn-vault-toolbar select{min-height:var(--mn-input-height);border:var(--mn-line);border-radius:var(--mn-control-radius);color:var(--mn-text);background:var(--mn-surface);box-shadow:var(--mn-inset-shadow);font-size:var(--mn-font-sm);transition:border-color var(--mn-duration-fast) var(--mn-ease)}.mn-title-field input{width:min(300px,40vw);padding:4px 10px;font-weight:500}.mn-import-editor-bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px 12px;margin-top:16px}.mn-import-editor-left{display:flex;align-items:center;flex-wrap:wrap;gap:10px;min-width:0}.mn-root .mn-format-switch{display:inline-flex;align-items:center;gap:2px;box-sizing:border-box;height:var(--mn-button-height);padding:2px;border:var(--mn-line);border-radius:var(--mn-control-radius);background:var(--mn-surface-alt)}.mn-root .mn-format-option{height:26px;min-height:26px;padding:0 10px;border:0;border-radius:var(--mn-radius-sm);color:var(--mn-muted);background:transparent;box-shadow:var(--mn-shadow);font-size:var(--mn-font-xs);font-weight:500;cursor:pointer}.mn-root .mn-format-option:hover{color:var(--mn-text)}.mn-root .mn-format-option:focus-visible{outline:var(--mn-focus-ring-soft);outline-offset:var(--mn-focus-ring-offset)}.mn-root .mn-format-option.is-active{color:var(--mn-text);background:var(--mn-surface);box-shadow:var(--mn-shadow)}.mn-import-format-hint{color:var(--mn-muted);font-size:var(--mn-font-xs);font-weight:500;line-height:1.5}.mn-import-input{box-sizing:border-box;width:100%;min-height:230px;margin-top:8px;padding:14px;resize:vertical;border:var(--mn-line);border-radius:var(--mn-code-radius);color:var(--mn-text);background:var(--mn-canvas);font-family:var(--mn-font-mono);font-size:var(--mn-font-xs);line-height:1.7;tab-size:2}.mn-import-input:focus,.mn-title-field input:focus,.mn-root .mn-text-answer:focus,.mn-filter-bar select:focus,.mn-paper-switch select:focus{border-color:var(--mn-accent);outline:var(--mn-focus-ring-soft)}.mn-import-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:12px;margin-top:16px;padding-top:16px;border-top:var(--mn-line)}.mn-root .mn-import-stepper{display:flex;align-items:center;gap:10px;margin:0 0 20px;padding-bottom:14px;border-bottom:var(--mn-line)}.mn-root .mn-import-step{display:inline-flex;align-items:center;gap:8px;min-width:0;height:var(--mn-button-height);padding:0;border:0;color:var(--mn-muted);background:transparent;box-shadow:var(--mn-shadow);font-size:var(--mn-font-xs);white-space:nowrap}.mn-root .mn-import-step span{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border:var(--mn-line);border-radius:50%;color:var(--mn-muted);background:var(--mn-surface);font-family:var(--mn-font-mono);font-size:var(--mn-font-xs)}.mn-root .mn-import-step.is-current,.mn-root .mn-import-step.is-complete{color:var(--mn-text)}.mn-root .mn-import-step.is-current span,.mn-root .mn-import-step.is-complete span{border-color:var(--mn-accent);color:var(--mn-on-accent);background:var(--mn-accent)}.mn-root .mn-import-step:disabled{cursor:not-allowed;opacity:.45}.mn-root .mn-import-step-divider{flex:0 1 44px;height:1px;background:var(--mn-border)}.mn-root .mn-import-step-content{min-width:0}.mn-root .mn-import-live-status,.mn-root .mn-import-notice{display:flex;align-items:baseline;flex-wrap:wrap;gap:8px 14px;margin-top:12px;padding:10px 12px;border:var(--mn-line);border-radius:var(--mn-radius-sm);color:var(--mn-muted);background:var(--mn-surface-alt);font-size:var(--mn-font-xs)}.mn-root .mn-import-live-status strong{color:var(--mn-text);font-weight:500}.mn-root .mn-import-live-status em{flex:1 1 100%;color:var(--mn-warning);font-style:normal}.mn-root .mn-import-step-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:12px}.mn-root .mn-import-step-heading h2{margin:2px 0 4px;color:var(--mn-text);font-size:var(--mn-font-md);font-weight:600}.mn-root .mn-import-step-heading p{margin:0;color:var(--mn-muted);font-size:var(--mn-font-xs)}.mn-root .mn-import-notice-warning{color:var(--mn-danger);border-color:var(--mn-border-strong)}.mn-root .mn-import-confirm-card{padding:16px;border:var(--mn-line);border-radius:var(--mn-radius-sm);background:var(--mn-surface-alt)}.mn-root .mn-import-confirm-title{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding-bottom:12px;border-bottom:var(--mn-line)}.mn-root .mn-import-confirm-title strong{overflow:hidden;color:var(--mn-text);font-size:var(--mn-font-md);font-weight:600;text-overflow:ellipsis;white-space:nowrap}.mn-root .mn-import-confirm-title span{color:var(--mn-muted);font-size:var(--mn-font-xs);white-space:nowrap}.mn-root .mn-import-confirm-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin-top:14px}.mn-root .mn-import-confirm-grid div{display:grid;gap:2px;min-width:0}.mn-root .mn-import-confirm-grid span{color:var(--mn-muted);font-size:var(--mn-font-xs)}.mn-root .mn-import-confirm-grid strong{color:var(--mn-text);font-family:var(--mn-font-mono);font-size:var(--mn-font-md);font-weight:600}.mn-root .mn-danger-text{color:var(--mn-danger)!important}.mn-muted,.mn-help,.mn-card-title span,.mn-side-card p{color:var(--mn-muted);font-size:var(--mn-font-xs)}.mn-root button.mn-button,.mn-modal button.mn-button{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:6px;height:var(--mn-button-height);min-height:var(--mn-button-height);padding:0 12px;border:var(--mn-line-transparent);border-radius:var(--mn-button-radius);background:transparent;box-shadow:var(--mn-shadow);font-size:var(--mn-font-sm);font-weight:500;white-space:nowrap;transition:color var(--mn-duration-fast) var(--mn-ease),background-color var(--mn-duration-fast) var(--mn-ease),border-color var(--mn-duration-fast) var(--mn-ease)}.mn-root button.mn-button.mn-button-sm,.mn-modal button.mn-button.mn-button-sm{height:var(--mn-button-height-sm);min-height:var(--mn-button-height-sm);padding:0 12px;font-size:var(--mn-font-sm)}.mn-root button.mn-button.mn-primary,.mn-modal button.mn-button.mn-primary{color:var(--mn-on-accent);background:var(--mn-accent);box-shadow:var(--mn-shadow)}.mn-root button.mn-button.mn-primary:hover,.mn-modal button.mn-button.mn-primary:hover{background:var(--mn-accent-hover)}.mn-root button.mn-button.mn-subtle,.mn-modal button.mn-button.mn-subtle{border-color:transparent;color:var(--mn-text);background:var(--mn-surface-alt)}.mn-root button.mn-button.mn-danger-button,.mn-modal button.mn-button.mn-danger-button{color:var(--mn-on-accent);background:var(--mn-danger)}.mn-root .mn-button:disabled,.mn-modal .mn-button:disabled{cursor:not-allowed;opacity:.45}.mn-root button.mn-link-button,.mn-root button.mn-question-link{display:inline-flex;align-items:center;gap:4px;height:auto;min-height:0;padding:4px 6px;border:0;border-radius:var(--mn-button-radius);color:var(--mn-muted);background:transparent;box-shadow:var(--mn-shadow);font-size:var(--mn-font-xs);font-weight:400;line-height:1.5;text-align:left;text-decoration:none;white-space:nowrap;transition:color var(--mn-duration-fast) var(--mn-ease),background var(--mn-duration-fast) var(--mn-ease)}.mn-root button.mn-link-button{height:var(--mn-button-height);padding:0 8px}.mn-root button.mn-link-button:hover,.mn-root button.mn-question-link:hover{color:var(--mn-text);background:var(--mn-hover);text-decoration:none}.mn-root button.mn-question-link{padding:0;border-radius:0;color:var(--mn-text);font-size:var(--mn-font-sm);font-weight:500}.mn-root button.mn-question-link:hover{color:var(--mn-accent);background:transparent}.mn-root button.mn-question-link{font-size:var(--mn-font-sm)}.mn-root [data-icon],.mn-modal [data-icon]{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto}.mn-root [data-icon] svg,.mn-modal [data-icon] svg{width:16px;height:16px}.mn-root button [data-icon] svg,.mn-modal button [data-icon] svg{width:14px;height:14px}.mn-root button.mn-link-button.mn-icon-link{display:inline-flex;align-items:center;justify-content:center;gap:4px;width:var(--mn-icon-button-size);height:var(--mn-icon-button-size);min-height:0;padding:0;border-radius:var(--mn-control-radius);color:var(--mn-muted)}.mn-root button.mn-link-button.mn-icon-link.mn-icon-button-sm,.mn-modal button.mn-link-button.mn-icon-link.mn-icon-button-sm{width:var(--mn-icon-button-size-sm);height:var(--mn-icon-button-size-sm)}.mn-root button.mn-link-button.mn-icon-link:hover{color:var(--mn-text);background:var(--mn-hover);text-decoration:none}.mn-select-with-icon{position:relative;display:inline-flex;align-items:center}.mn-select-with-icon>[data-icon]{position:absolute;left:9px;color:var(--mn-muted);pointer-events:none}.mn-root .mn-select-with-icon>select,.mn-modal .mn-select-with-icon>select{padding-left:30px}.mn-dropdown{position:relative;display:inline-flex;min-width:0;max-width:100%}.mn-root button.mn-dropdown-trigger{display:inline-flex;align-items:center;justify-content:space-between;gap:8px;box-sizing:border-box;max-width:100%;height:var(--mn-button-height);min-height:var(--mn-button-height);padding:0 10px 0 12px;border:var(--mn-line);border-radius:var(--mn-control-radius);color:var(--mn-text);background:var(--mn-surface);box-shadow:var(--mn-shadow);font-family:var(--mn-font);font-size:var(--mn-font-sm);font-weight:400;cursor:pointer;transition:border-color var(--mn-duration-fast) var(--mn-ease),background var(--mn-duration-fast) var(--mn-ease)}.mn-root button.mn-dropdown-trigger:hover{border-color:var(--mn-border-strong)}.mn-root button.mn-dropdown-trigger:focus{outline:none}.mn-root button.mn-dropdown-trigger:focus-visible{outline:var(--mn-focus-ring-soft);outline-offset:var(--mn-focus-ring-offset)}.mn-root .mn-dropdown.is-open button.mn-dropdown-trigger{border-color:var(--mn-accent);outline:none;box-shadow:var(--mn-shadow)}.mn-dropdown-value{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mn-dropdown-chevron{display:inline-flex;flex:0 0 auto;color:var(--mn-muted);transition:transform var(--mn-duration-fast) var(--mn-ease)}.mn-dropdown.is-open .mn-dropdown-chevron{transform:rotate(180deg)}.mn-card.is-dropdown-open,.mn-card.is-dropdown-open .mn-card-body{overflow:visible}.mn-dropdown-panel{position:absolute;top:calc(100% + 6px);left:0;z-index:40;display:flex;flex-direction:column;box-sizing:border-box;min-width:100%;width:max-content;max-width:min(420px,calc(100vw - 48px));max-height:280px;overflow:hidden;border:var(--mn-line);border-radius:var(--mn-radius);background:var(--mn-surface);box-shadow:var(--mn-card-shadow)}.mn-dropdown-panel.has-search{width:228px;max-width:min(260px,calc(100vw - 48px))}.mn-dropdown.is-right .mn-dropdown-panel{right:0;left:auto}.mn-dropdown-panel[hidden],.mn-root button.mn-dropdown-option[hidden],.mn-dropdown-empty[hidden]{display:none}.mn-dropdown-header{flex:0 0 auto;padding:8px;border-bottom:var(--mn-line)}.mn-dropdown-list{display:flex;flex-direction:column;gap:2px;min-height:0;max-height:240px;overflow-y:auto;padding:4px;scrollbar-width:thin;scrollbar-color:var(--mn-border) transparent}.mn-dropdown-list::-webkit-scrollbar{width:4px}.mn-dropdown-list::-webkit-scrollbar-track{background:transparent}.mn-dropdown-list::-webkit-scrollbar-thumb{border-radius:var(--mn-radius-sm);background:var(--mn-border)}.mn-root button.mn-dropdown-option{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;height:auto;min-height:32px;padding:4px 10px;border:0;border-radius:var(--mn-radius-sm);color:var(--mn-text);background:transparent;box-shadow:var(--mn-shadow);font-family:var(--mn-font);font-size:var(--mn-font-xs);font-weight:400;line-height:1.4;text-align:left;white-space:normal;cursor:pointer;transition:background var(--mn-duration-fast) var(--mn-ease),color var(--mn-duration-fast) var(--mn-ease)}.mn-root button.mn-dropdown-option:hover,.mn-root button.mn-dropdown-option:focus-visible{background:var(--mn-hover);outline:none}.mn-root button.mn-dropdown-option.is-active{color:var(--mn-accent);background:var(--mn-accent-soft);font-weight:500}.mn-root button.mn-dropdown-option.is-active:hover{background:var(--mn-accent-soft)}.mn-dropdown-option-label{min-width:0;line-height:1.4;overflow-wrap:anywhere}.mn-dropdown-empty{padding:10px;color:var(--mn-muted);font-size:var(--mn-font-xs);text-align:center}.mn-dropdown-check{display:inline-flex;flex:0 0 auto;width:16px;height:16px;color:var(--mn-accent);opacity:0}.mn-dropdown-option.is-active .mn-dropdown-check{opacity:1}.mn-pill{display:inline-flex;align-items:center;gap:4px;padding:0;color:var(--mn-muted);background:transparent;font-size:var(--mn-font-xs);font-weight:400;white-space:nowrap}.mn-tag{display:inline-flex;align-items:center;padding:2px 8px;border-radius:var(--mn-radius-sm);color:var(--mn-muted);background:var(--mn-surface-alt);font-size:var(--mn-font-xs);font-weight:400;line-height:1.6;white-space:nowrap}.mn-status{display:inline-flex;align-items:center;gap:6px;padding:2px 8px;border:var(--mn-line);border-radius:var(--mn-radius-sm);color:var(--mn-muted);background:var(--mn-canvas);font-size:var(--mn-font-xs);line-height:1.6;white-space:nowrap}.mn-status i{flex:0 0 auto;width:6px;height:6px;border-radius:50%;background:var(--mn-muted)}.mn-correct i,.mn-status-mastered i{background:var(--mn-success)}.mn-wrong,.mn-overdue{color:var(--mn-text)}.mn-wrong i,.mn-overdue i{background:var(--mn-danger)}.mn-status-scheduled i{background:var(--mn-warning)}.mn-new,.mn-reuse{color:var(--mn-muted);background:transparent}.mn-mono,.mn-code,.mn-qid{font-family:var(--mn-font-mono)}.mn-inline-error{color:var(--mn-danger);font-size:var(--mn-font-xs);margin-top:8px}.mn-table-wrap{overflow:auto;border:var(--mn-line);border-radius:var(--mn-radius-sm);background:var(--mn-surface)}.mn-table-wrap table{width:100%;min-width:var(--mn-table-min);border-collapse:collapse;table-layout:fixed;font-size:var(--mn-font-xs)}.mn-table-wrap th,.mn-table-wrap td{padding:var(--mn-table-cell-y) var(--mn-table-cell-x);border-bottom:var(--mn-line);text-align:left;vertical-align:middle}.mn-table-wrap .mn-num{text-align:right;font-variant-numeric:tabular-nums}.mn-table-wrap .mn-nowrap{white-space:nowrap}.mn-table-wrap .mn-cell-clip{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mn-table-wrap .mn-table-note{margin-left:6px;color:var(--mn-muted);font-size:var(--mn-font-xs)}.mn-root .mn-table-wrap button,.mn-modal .mn-table-wrap button{font-size:var(--mn-font-xs)}.mn-table-title{font-weight:500}.mn-table-wrap .mn-attempt-chips{display:inline-flex;vertical-align:middle;flex-wrap:nowrap}.mn-table-wrap th{color:var(--mn-muted);background:var(--mn-canvas);font-size:var(--mn-font-xs);font-weight:500}.mn-table-wrap tbody tr:hover{background:var(--mn-hover)}.mn-table-wrap tr:last-child td{border-bottom:0}.mn-stem-cell{max-width:330px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}.mn-table-empty,.mn-side-empty{color:var(--mn-muted);text-align:center}.mn-padded{padding:28px 14px}.mn-card-title{margin-bottom:14px;font-size:var(--mn-font-sm)}.mn-card-title>strong{font-weight:600}.mn-stat-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.mn-root button.mn-stat-btn{display:block;box-sizing:border-box;width:100%;height:auto;min-height:0;padding:10px 12px;border:var(--mn-line);border-radius:var(--mn-radius);color:var(--mn-text);background:var(--mn-surface);box-shadow:var(--mn-card-shadow);font:inherit;text-align:left;cursor:pointer;transition:border-color var(--mn-duration-fast) var(--mn-ease),box-shadow var(--mn-duration-fast) var(--mn-ease),background var(--mn-duration-fast) var(--mn-ease),transform var(--mn-duration-fast) var(--mn-ease)}.mn-root button.mn-stat-btn:hover{border-color:var(--mn-border-strong);background:var(--mn-surface);box-shadow:var(--mn-card-shadow-hover);transform:translateY(-2px)}.mn-root button.mn-stat-btn.is-active{border-color:var(--mn-accent);background:var(--mn-surface)}.mn-stat-content{display:grid;min-width:0}.mn-root button.mn-stat-btn strong{display:block;color:var(--mn-text);font-family:var(--mn-font);font-size:var(--mn-font-stat);font-weight:600;line-height:1.2;font-variant-numeric:tabular-nums;white-space:nowrap}.mn-stat-label{display:block;margin-top:1px;color:var(--mn-text);font-size:var(--mn-font-xs);font-weight:400;line-height:1.4;white-space:nowrap}.mn-root .mn-import-live-status.is-empty{display:none}.mn-warning-number{color:var(--mn-warning)}.mn-error-number{color:var(--mn-danger)}.mn-count-label{color:var(--mn-muted);font-size:var(--mn-font-xs);font-weight:400;white-space:nowrap}.mn-success-number{color:var(--mn-success)}.mn-paper-list{display:grid;gap:4px}.mn-root button.mn-paper-item{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;height:auto;min-height:0;padding:8px;border:0;border-radius:var(--mn-radius-sm);color:var(--mn-text);background:transparent;box-shadow:var(--mn-shadow);font-size:var(--mn-font-sm);font-weight:400;line-height:1.5;text-align:left;white-space:normal;transition:background var(--mn-duration-fast) var(--mn-ease)}.mn-root button.mn-paper-item>span:first-child{flex:1 1 auto;min-width:0}.mn-root button.mn-paper-item:hover{background:var(--mn-hover);color:var(--mn-text)}.mn-root .mn-paper-item strong,.mn-root .mn-paper-item small{display:block}.mn-root .mn-paper-item strong{overflow:hidden;font-size:var(--mn-font-sm);font-weight:500;text-overflow:ellipsis;white-space:nowrap}.mn-root .mn-paper-item small,.mn-paper-due{margin-top:4px;color:var(--mn-muted);font-size:var(--mn-font-xs)}.mn-paper-due{flex:0 0 auto;margin-top:0}.mn-root :is(button,input,select,textarea,summary,a):focus-visible,.mn-modal :is(button,input,select,textarea,summary,a):focus-visible{outline:var(--mn-focus-ring);outline-offset:var(--mn-focus-ring-offset)}.mn-root .mn-button:not(.mn-primary):not(.mn-danger-button):not(:disabled):hover,.mn-modal .mn-button:not(.mn-primary):not(.mn-danger-button):not(:disabled):hover{border-color:var(--mn-border-strong);color:var(--mn-text);background:var(--mn-hover)}.mn-notebook-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px;min-width:0}.mn-notebook-title-group{display:flex;align-items:center;flex-wrap:wrap;gap:2px 10px;min-width:0}.mn-root button.mn-back-button{display:inline-grid;place-items:center;flex:0 0 auto;box-sizing:border-box;width:var(--mn-control-height-sm);height:var(--mn-control-height-sm);padding:0;border:var(--mn-line);border-radius:var(--mn-control-radius);font-size:var(--mn-font-sm);line-height:1;color:var(--mn-muted);background:var(--mn-surface);box-shadow:var(--mn-shadow);cursor:pointer;transition:color var(--mn-duration-fast) var(--mn-ease),border-color var(--mn-duration-fast) var(--mn-ease),background var(--mn-duration-fast) var(--mn-ease)}.mn-root button.mn-back-button:hover{border-color:var(--mn-border-strong);color:var(--mn-text);background:var(--mn-hover)}.mn-root button.mn-back-button:focus-visible{outline:var(--mn-focus-ring);outline-offset:var(--mn-focus-ring-offset)}.mn-paper-dropdown{flex:0 1 auto}.mn-root button.mn-paper-trigger{height:var(--mn-control-height-sm);min-height:var(--mn-control-height-sm);padding:0 8px 0 6px;border:0;background:transparent;font-size:var(--mn-font-sm);font-weight:600;line-height:1.4}.mn-root button.mn-paper-trigger:hover{background:var(--mn-hover)}.mn-paper-dropdown .mn-dropdown-chevron{margin-left:2px}.mn-page-meta{color:var(--mn-muted);font-size:var(--mn-font-xs);font-variant-numeric:tabular-nums;white-space:nowrap}.mn-notebook-actions{display:flex;align-items:center;flex:0 0 auto;gap:2px}.mn-notebook-list{display:grid;gap:16px}.mn-question-card{display:grid;gap:14px;min-width:0;padding:20px;border:var(--mn-line);border-radius:var(--mn-radius);background:var(--mn-surface);box-shadow:var(--mn-card-shadow)}.mn-question-card.mn-pulse{background:var(--mn-accent-soft)}.mn-question-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px}.mn-question-heading{display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-width:0}.mn-qid{color:var(--mn-text);background:transparent;font-size:var(--mn-font-sm);font-weight:600;line-height:1.4}.mn-question-type{display:inline-flex;align-items:center;padding:2px 8px;border-radius:var(--mn-radius-sm);color:var(--mn-muted);background:var(--mn-surface-alt);font-size:var(--mn-font-xs);font-weight:400;line-height:1.6}.mn-question-body{display:grid;gap:10px;min-width:0}.mn-stem-text{margin:0;color:var(--mn-text);font-size:var(--mn-font-md);font-weight:500;line-height:1.6}.mn-tag-row{display:flex;align-items:center;flex-wrap:wrap;gap:6px}.mn-answer-field{min-width:0}.mn-options{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}.mn-option{position:relative;display:flex;align-items:center;gap:12px;min-height:48px;box-sizing:border-box;padding:10px 14px;border:var(--mn-line-transparent);border-radius:var(--mn-radius-sm);color:var(--mn-text);background:var(--mn-surface-alt);cursor:pointer;font-size:var(--mn-font-sm);line-height:1.5;transition:border-color var(--mn-duration-fast) var(--mn-ease),background var(--mn-duration-fast) var(--mn-ease)}.mn-option:hover{border-color:var(--mn-border-strong);background:var(--mn-hover)}.mn-option.is-selected{border-color:var(--mn-accent);background:var(--mn-accent-soft)}.mn-option input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;font-size:var(--mn-font-sm)}.mn-option:has(input:focus-visible){outline:var(--mn-focus-ring);outline-offset:var(--mn-focus-ring-offset)}.mn-option-letter{display:inline-grid;place-items:center;flex:0 0 auto;width:28px;height:28px;border:var(--mn-line-transparent);border-radius:50%;color:var(--mn-muted);background:var(--mn-surface);font-family:var(--mn-font-mono);font-size:var(--mn-font-xs);font-weight:600}.mn-option.is-selected .mn-option-letter{color:var(--mn-on-accent);background:var(--mn-accent)}.mn-option-copy{flex:1 1 auto;min-width:0}.mn-root .mn-text-answer{box-sizing:border-box;width:100%;min-height:44px;padding:8px 12px;border:var(--mn-line);border-radius:var(--mn-control-radius);color:var(--mn-text);background:var(--mn-surface);font-size:var(--mn-font-sm)}.mn-answer-panel{display:none;gap:8px;padding:14px 16px;border-radius:var(--mn-radius-sm);background:var(--mn-surface-alt)}.mn-question-card.is-answer-open .mn-answer-panel{display:grid}.mn-answer-head{display:flex;align-items:center;flex-wrap:wrap;gap:8px}.mn-answer-badge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:var(--mn-radius-sm);color:var(--mn-success);background:var(--mn-surface);font-size:var(--mn-font-xs);font-weight:500;line-height:1.6}.mn-answer-value{color:var(--mn-text);font-family:var(--mn-font-mono);font-size:var(--mn-font-sm);font-weight:500}.mn-answer-panel p{margin:0;color:var(--mn-muted);font-size:var(--mn-font-sm);line-height:1.7}.mn-judge-row{align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px 12px}.mn-judge-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}.mn-root .mn-correct-button{color:var(--mn-success)}.mn-root .mn-wrong-button{color:var(--mn-danger)}.mn-root .mn-correct-button,.mn-root .mn-wrong-button{min-height:var(--mn-control-height-sm)}.mn-cleared .mn-card-body{display:grid;gap:4px;padding:8px 12px}.mn-cleared .mn-card-head-title{display:inline-flex;align-items:center;gap:8px}.mn-cleared-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 8px;border-radius:var(--mn-radius-sm);color:var(--mn-muted);font-size:var(--mn-font-xs)}.mn-cleared-row:hover{background:var(--mn-hover)}.mn-cleared-info{display:grid;gap:4px;min-width:0}.mn-cleared-line{display:flex;align-items:center;flex-wrap:wrap;gap:8px}.mn-cleared-name{color:var(--mn-text);font-size:var(--mn-font-sm);font-weight:500}.mn-cleared-meta{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:12px}.mn-review-session{display:grid;gap:16px;width:100%;max-width:var(--mn-reading-width);margin:0 auto}.mn-review-cover{position:relative;display:flex;flex-direction:column;justify-content:space-between;gap:24px;box-sizing:border-box;min-height:184px;padding:16px 20px 24px;overflow:hidden;border-radius:var(--mn-radius);background-color:var(--mn-accent);background-position:center;background-size:cover;color:var(--mn-cover-text);box-shadow:var(--mn-card-shadow)}.mn-review-cover:before{position:absolute;inset:0;background:var(--mn-cover-scrim);content:"";pointer-events:none}.mn-review-cover>*{position:relative;z-index:1}.mn-cover-top{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px}.mn-cover-eyebrow{display:flex;align-items:center;gap:8px;color:var(--mn-cover-muted);font-size:var(--mn-font-xs);font-weight:500;line-height:1.5}.mn-cover-chip{display:inline-flex;align-items:center;padding:2px 8px;border-radius:var(--mn-radius-sm);color:var(--mn-cover-text);background:var(--mn-cover-chip);font-size:var(--mn-font-xs);font-weight:400;line-height:1.6}.mn-cover-controls{display:flex;align-items:center;gap:6px}.mn-root .mn-cover-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;box-sizing:border-box;height:var(--mn-control-height-sm);min-height:0;padding:0 12px;border:0;border-radius:var(--mn-control-radius);color:var(--mn-cover-text);background:var(--mn-cover-chip);box-shadow:var(--mn-shadow);font-family:var(--mn-font);font-size:var(--mn-font-xs);font-weight:500;line-height:1;cursor:pointer;transition:background var(--mn-duration-fast) var(--mn-ease)}.mn-root .mn-cover-btn:hover{background:var(--mn-cover-chip-hover)}.mn-root .mn-cover-btn:focus-visible{outline:var(--mn-focus-ring);outline-offset:var(--mn-focus-ring-offset)}.mn-root .mn-cover-icon-btn{width:var(--mn-control-height-sm);padding:0}.mn-root .mn-cover-icon-btn svg{width:15px;height:15px}.mn-root .mn-cover-upload input{display:none}.mn-cover-bottom{display:flex;align-items:flex-end;justify-content:space-between;gap:12px}.mn-cover-title{margin:0;color:var(--mn-cover-text);font-size:var(--mn-font-lg);font-weight:600;line-height:1.35}.mn-cover-progress{position:absolute;right:20px;bottom:10px;left:20px;height:3px;overflow:hidden;border-radius:50%;background:var(--mn-cover-track)}.mn-cover-progress i{display:block;height:100%;border-radius:inherit;background:var(--mn-cover-progress);transition:width var(--mn-duration) var(--mn-ease)}.mn-review-session .mn-review-session-card{gap:16px;padding:24px}.mn-session-feedback{display:grid;gap:14px;padding:16px;border-radius:var(--mn-radius);background:var(--mn-surface-alt)}.mn-session-feedback.is-wrong{background:var(--mn-danger-soft)}.mn-session-feedback.is-correct{background:var(--mn-success-soft)}.mn-feedback-compare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.mn-feedback-block{display:grid;gap:4px;min-width:0;padding:10px 12px;border-radius:var(--mn-radius-sm);background:var(--mn-surface)}.mn-feedback-label{display:block;color:var(--mn-muted);font-size:var(--mn-font-xs);font-weight:400;line-height:1.4}.mn-feedback-block strong{color:var(--mn-text);font-size:var(--mn-font-md);font-weight:600;line-height:1.4;overflow-wrap:anywhere}.mn-feedback-explanation{display:grid;gap:4px;padding:2px 4px 4px}.mn-feedback-explanation p{margin:0;color:var(--mn-text);font-size:var(--mn-font-sm);line-height:1.85}.mn-session-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px}.mn-notebook-toolbar,.mn-policy-bar{flex-wrap:wrap}.mn-paper-switch{flex:1 1 auto;flex-wrap:wrap}.mn-toolbar-label{color:var(--mn-muted);font-size:var(--mn-font-xs);white-space:nowrap}.mn-paper-switch select,.mn-filter-bar select,.mn-vault-toolbar select{max-width:340px;padding:4px 8px}.mn-bank-list{min-width:0}.mn-check-label{display:inline-flex;align-items:center;gap:6px;color:var(--mn-muted);font-size:var(--mn-font-sm)}.mn-check-label input{accent-color:var(--mn-accent);font-size:var(--mn-font-sm)}.mn-round-numbers{display:flex;gap:16px;color:var(--mn-muted);font-size:var(--mn-font-sm)}.mn-round-numbers strong{color:var(--mn-text);font-family:var(--mn-font-mono);font-size:var(--mn-font-lg);font-weight:600}.mn-attempt-chips{display:flex;flex-wrap:wrap;gap:10px}.mn-attempt{gap:6px}.mn-vault-card{overflow:hidden}.mn-vault-toolbar{align-items:flex-start;margin-bottom:12px;flex-wrap:wrap}.mn-vault-modes{display:flex;flex-wrap:wrap;gap:4px;padding:2px;border-radius:var(--mn-control-radius);background:var(--mn-canvas)}.mn-root .mn-vault-modes .mn-button{min-height:var(--mn-control-height-sm);padding:0 8px;font-size:var(--mn-font-xs)}.mn-code-path{padding:10px 12px;border:var(--mn-line);border-bottom:0;border-radius:var(--mn-code-radius) var(--mn-code-radius) 0 0;color:var(--mn-muted);background:var(--mn-canvas);font-size:var(--mn-font-xs)}.mn-code-path code{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mn-code{max-height:560px;margin:0;padding:16px;overflow:auto;border:var(--mn-line);border-radius:0 0 var(--mn-code-radius) var(--mn-code-radius);color:var(--mn-text);background:var(--mn-canvas);font-size:var(--mn-font-xs);line-height:1.7;white-space:pre}.mn-card-title>div{display:flex;flex-direction:column;gap:2px;min-width:0}.mn-card-title>div>span{color:var(--mn-muted);font-size:var(--mn-font-xs)}.mn-analysis-action-card{min-width:0}.mn-analysis-tag-list{display:grid;gap:2px;margin-top:0}.mn-analysis-tag-card .mn-card-head-actions .mn-search-box{width:180px;height:var(--mn-button-height);padding:0 10px}.mn-analysis-panel{display:flex;flex-direction:column;gap:0;margin-top:0}.mn-analysis-panel[hidden]{display:none}.mn-root button.mn-analysis-tag-row{display:grid;align-items:center;gap:14px;min-width:0;height:auto;min-height:36px;box-sizing:border-box;padding:6px 8px;border:0;border-radius:var(--mn-radius-sm);color:var(--mn-text);background:transparent;box-shadow:var(--mn-shadow);font-size:var(--mn-font-task);text-align:left;grid-template-columns:minmax(0,1fr) 160px 44px;transition:background var(--mn-duration-fast) var(--mn-ease)}.mn-root button.mn-analysis-tag-row:hover{color:var(--mn-text);background:var(--mn-hover)}.mn-root .mn-analysis-tag-name{min-width:0;line-height:1.45;overflow-wrap:anywhere;white-space:normal}.mn-root .mn-analysis-tag-prefix{color:var(--mn-muted)}.mn-root .mn-analysis-tag-leaf{color:var(--mn-text);font-weight:600}.mn-analysis-tag-pager{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px;color:var(--mn-muted);font-size:var(--mn-font-xs)}.mn-analysis-tag-pager .mn-button-row{flex:0 0 auto}.mn-root .mn-analysis-tag-bar{display:block;height:6px;overflow:hidden;border-radius:var(--mn-radius-pill);background:var(--mn-border)}.mn-root .mn-analysis-tag-bar i{display:block;height:100%;border-radius:inherit;background:var(--mn-danger)}.mn-root .mn-analysis-tag-value{display:grid;gap:2px;color:var(--mn-danger);font-size:var(--mn-font-xs);font-variant-numeric:tabular-nums;font-weight:600;text-align:right}.mn-root .mn-analysis-tag-value small{display:block;overflow:hidden;color:var(--mn-muted);font-family:var(--mn-font);font-size:var(--mn-font-xs);text-overflow:ellipsis;white-space:nowrap}.mn-analysis-head-actions{display:flex;flex-wrap:nowrap;align-items:center;gap:10px}.mn-root .mn-card-head-actions .mn-seg{box-sizing:border-box;height:var(--mn-button-height);padding:2px}.mn-root .mn-card-head-actions .mn-seg-btn{height:26px;padding:0 10px}.mn-seg{display:inline-flex;gap:2px;padding:2px;border:var(--mn-line);border-radius:var(--mn-radius-pill);background:var(--mn-surface-alt)}.mn-root button.mn-seg-btn{height:26px;min-height:0;padding:0 12px;border:0;border-radius:var(--mn-radius-pill);color:var(--mn-muted);background:transparent;box-shadow:var(--mn-shadow);font-size:var(--mn-font-xs);font-weight:500;cursor:pointer;transition:color var(--mn-duration-fast) var(--mn-ease),background var(--mn-duration-fast) var(--mn-ease)}.mn-root button.mn-seg-btn:hover{color:var(--mn-text)}.mn-root button.mn-seg-btn.is-active{color:var(--mn-text);background:var(--mn-surface);box-shadow:var(--mn-card-shadow);font-weight:600}.mn-root button.mn-seg-btn:focus-visible{outline:var(--mn-focus-ring);outline-offset:var(--mn-focus-ring-offset)}.mn-kpi-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:16px}.mn-root .mn-kpi-card{display:flex;flex-direction:column;gap:4px;min-width:0;padding:12px 14px;border:0;border-radius:var(--mn-radius);background:var(--mn-surface-alt);box-shadow:var(--mn-shadow);font-family:var(--mn-font);font-size:var(--mn-font-sm);line-height:1.65;text-align:left}.mn-root button.mn-kpi-action{align-items:flex-start;justify-content:flex-start;height:auto;min-height:0;box-shadow:var(--mn-shadow);font-family:var(--mn-font);cursor:pointer;transition:border-color var(--mn-duration-fast) var(--mn-ease),box-shadow var(--mn-duration-fast) var(--mn-ease)}.mn-root button.mn-kpi-action:hover{background:var(--mn-hover)}.mn-root button.mn-kpi-action:focus-visible{outline:var(--mn-focus-ring);outline-offset:var(--mn-focus-ring-offset)}.mn-kpi-label{color:var(--mn-muted);font-size:var(--mn-font-xs)}.mn-kpi-value{color:var(--mn-text);font-family:var(--mn-font);font-size:var(--mn-font-stat);font-variant-numeric:tabular-nums;font-weight:600;letter-spacing:-.02em;line-height:1.2}.mn-kpi-value small{color:var(--mn-muted);font-family:var(--mn-font);font-size:var(--mn-font-xs);font-weight:500}.mn-kpi-sub{color:var(--mn-muted);font-size:var(--mn-font-xs)}.mn-kpi-legend{display:flex;flex-wrap:wrap;align-items:center;gap:10px}.mn-kpi-dot{display:inline-block;width:6px;height:6px;margin-right:4px;border-radius:50%}.mn-kpi-dot.is-correct{background:var(--mn-success-dot)}.mn-kpi-dot.is-wrong{background:var(--mn-danger-dot)}.mn-accent-text{color:var(--mn-accent)}.mn-chart-head{display:flex;align-items:center;justify-content:flex-start;margin:2px 0 4px;padding-left:30px}.mn-chart-wrap{position:relative;margin-top:0}.mn-bars-svg{display:block;width:100%;height:auto}.mn-chart-empty{position:absolute;top:50%;left:50%;display:flex;flex-direction:column;align-items:center;gap:10px;min-width:220px;padding:16px 20px;border:var(--mn-line);border-radius:var(--mn-radius);background:var(--mn-surface);box-shadow:var(--mn-card-shadow);text-align:center;transform:translate(-50%,-50%)}.mn-chart-empty p{margin:0;color:var(--mn-muted);font-size:var(--mn-font-xs)}.mn-analysis-chart-label,.mn-analysis-chart-mean{fill:var(--mn-muted);font-size:var(--mn-font-xs)}.mn-analysis-chart-mean{paint-order:stroke;stroke:var(--mn-surface);stroke-width:3px}.mn-bar-correct{fill:var(--mn-accent)}.mn-bar-wrong{fill:var(--mn-danger)}.mn-bar-axis{stroke:var(--mn-border-strong);stroke-width:1}.mn-bar-grid{stroke:var(--mn-border);stroke-width:1;opacity:.45}.mn-bar-mean{stroke:var(--mn-border-strong);stroke-width:1;stroke-dasharray:4 4}.mn-area-legend{display:flex;flex-wrap:wrap;align-items:center;gap:14px;color:var(--mn-muted);font-size:var(--mn-font-xs)}.mn-area-legend>span{display:inline-flex;align-items:center;gap:6px}.mn-area-key{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--mn-accent)}.mn-area-key.is-wrong{background:var(--mn-danger)}@container mn (max-width: 760px){.mn-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}.mn-modal{box-sizing:border-box;border-radius:var(--mn-modal-radius)}.modal:has(.mn-modal){border-radius:var(--mn-modal-radius);background:var(--modal-background, var(--background-primary));overflow:hidden}.modal:has(.mn-app-modal){max-width:none;padding:0;overflow:hidden}.modal:has(.mn-app-modal--sm){width:min(440px,calc(100vw - 48px))}.modal:has(.mn-app-modal--md){width:min(580px,calc(100vw - 48px))}.modal:has(.mn-app-modal--lg){width:min(720px,calc(100vw - 48px))}.mn-modal.mn-app-modal{display:flex;flex-direction:column;width:100%;max-width:none;max-height:min(82vh,760px);padding:0;overflow:hidden}.mn-app-modal-head{display:flex;flex:0 0 auto;align-items:center;min-height:46px;padding:0 52px 0 24px;border-bottom:var(--mn-line)}.mn-app-modal-title-row{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%}.mn-app-modal-body{flex:1 1 auto;min-height:0;padding:20px 24px;overflow-y:auto;overscroll-behavior:contain}.mn-app-modal-foot{display:flex;flex:0 0 auto;align-items:center;justify-content:flex-end;gap:8px;padding:12px 24px;border-top:var(--mn-line);background:var(--mn-surface)}.mn-app-modal-head .mn-modal-heading{margin-bottom:0}.mn-app-modal-foot .mn-modal-actions{margin-top:0}.mn-modal h2{margin:0;font-size:var(--mn-font-card-title);font-weight:600;line-height:1.4}.mn-app-modal-title{flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mn-modal-heading{align-items:flex-start;margin-bottom:14px}.mn-detail-meta{display:flex;flex-wrap:wrap;align-items:flex-start;gap:6px;margin-bottom:12px}.mn-detail-type{flex:0 0 auto}.mn-detail-tags{display:flex;flex-wrap:wrap;gap:6px}.mn-detail-tag{max-width:100%;white-space:normal;line-height:1.5}.mn-detail-tag-cause{background:var(--mn-warning-soft)}.mn-tag-prefix{color:var(--mn-muted);font-weight:400}.mn-tag-leaf{color:var(--mn-text);font-weight:500}.mn-detail-stats{display:flex;flex-wrap:wrap;gap:4px 14px;padding:0 0 14px;border-bottom:var(--mn-line);color:var(--mn-muted);font-size:var(--mn-font-xs);line-height:1.6}.mn-detail-stats strong{color:var(--mn-text);font-weight:600;font-variant-numeric:tabular-nums}.mn-detail-section{padding:16px 0;border-bottom:var(--mn-line)}.mn-detail-section:last-child{padding-bottom:0;border-bottom:0}.mn-detail-section-heading{margin-bottom:10px;color:var(--mn-muted);font-size:var(--mn-font-xs);font-weight:600;letter-spacing:.02em}.mn-detail-count{margin-left:4px;color:var(--mn-muted);font-weight:400;font-variant-numeric:tabular-nums}.mn-detail-stem{margin:0;color:var(--mn-text);font-size:var(--mn-font-md);font-weight:500;line-height:1.7;overflow-wrap:anywhere;white-space:pre-wrap}.mn-detail-options{display:grid;gap:6px;margin:12px 0 0;padding:0;list-style:none}.mn-detail-option{display:flex;align-items:flex-start;gap:10px;padding:8px 12px;border-radius:var(--mn-radius-sm);color:var(--mn-text);background:var(--mn-surface-alt);font-size:var(--mn-font-sm);line-height:1.55}.mn-detail-option.is-answer{background:var(--mn-accent-soft)}.mn-option-key{flex:0 0 18px;width:18px;color:var(--mn-muted);font-weight:600;font-variant-numeric:tabular-nums}.mn-detail-option.is-answer .mn-option-key{color:var(--mn-accent)}.mn-option-text{flex:1 1 0;overflow-wrap:anywhere}.mn-option-mark{flex:0 0 auto;color:var(--mn-accent);font-size:var(--mn-font-xs);font-weight:500;white-space:nowrap}.mn-detail-answer-line{display:flex;flex-wrap:wrap;align-items:baseline;gap:10px}.mn-detail-answer-key{color:var(--mn-text);font-size:var(--mn-font-md);font-weight:600;font-variant-numeric:tabular-nums}.mn-detail-answer-text{color:var(--mn-text);font-size:var(--mn-font-sm);overflow-wrap:anywhere}.mn-detail-explain{margin:8px 0 0;color:var(--mn-muted);font-size:var(--mn-font-sm);line-height:1.7;overflow-wrap:anywhere;white-space:pre-wrap}.mn-detail-paper-list{display:grid;gap:6px}.mn-modal button.mn-detail-paper{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:44px;height:auto;padding:10px 12px;border:0;border-radius:var(--mn-control-radius);color:var(--mn-text);background:var(--mn-surface-alt);box-shadow:var(--mn-shadow);font:inherit;text-align:left}.mn-modal button.mn-detail-paper:hover{background:var(--mn-hover)}.mn-detail-paper-info{display:grid;flex:1 1 0;gap:2px}.mn-modal .mn-detail-paper strong{color:var(--mn-text);font-size:var(--mn-font-sm);font-weight:500;line-height:1.45;overflow-wrap:anywhere;white-space:normal}.mn-modal .mn-detail-paper small{color:var(--mn-muted);font-size:var(--mn-font-xs);line-height:1.45}.mn-modal .mn-detail-arrow{flex:0 0 auto;color:var(--mn-accent);font-size:var(--mn-font-xs)}.mn-modal-heading code{color:var(--mn-muted);font-size:var(--mn-font-xs)}.mn-modal-links{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}.mn-last-action{margin-top:14px;padding-top:12px;border-top:var(--mn-line);font-size:var(--mn-font-xs)}.mn-last-action p{margin:4px 0 0;color:var(--mn-muted)}.mn-confirm-detail{margin:0;color:var(--mn-muted);font-size:var(--mn-font-sm);line-height:1.7}.mn-modal-actions{justify-content:flex-end}.mn-is-busy .mn-body{cursor:progress}@media (prefers-reduced-motion: no-preference){.mn-question-card.mn-pulse{animation:mn-pulse 1.2s ease-out}@keyframes mn-pulse{0%{background:var(--mn-accent-soft)}to{background:var(--mn-surface)}}}@container mn (max-width: 1050px){.mn-import-layout,.mn-bank-layout{grid-template-columns:minmax(0,1fr)}}@container mn (max-width: 680px){.mn-brand span:not(.mn-brand-icon){display:none}.mn-stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.mn-options{grid-template-columns:minmax(0,1fr)}}@container mn (max-width: 440px){.mn-stat-grid{grid-template-columns:minmax(0,1fr)}}@media (prefers-reduced-motion: reduce){.mn-root *,.mn-modal *{scroll-behavior:auto!important;transition-duration:.01ms!important;animation-duration:.01ms!important;animation-iteration-count:1!important}}@media (max-width: 980px){.mn-import-layout,.mn-bank-layout{grid-template-columns:minmax(0,1fr)}}@container mn (max-width: 520px){.mn-feedback-compare{grid-template-columns:minmax(0,1fr)}}@media (max-width: 640px){.mn-header-inner{padding:0 14px}.mn-body{padding:18px 14px 28px}.mn-brand span:not(.mn-brand-icon){display:none}.mn-brand-row,.mn-session-actions,.mn-card-toolbar,.mn-notebook-toolbar,.mn-policy-bar,.mn-filter-bar,.mn-judge-row,.mn-bank-row{align-items:stretch}.mn-card-toolbar,.mn-session-actions,.mn-notebook-toolbar,.mn-policy-bar,.mn-filter-bar,.mn-judge-row,.mn-bank-row{flex-direction:column}.mn-nav{justify-content:flex-start}.mn-root button.mn-tab{flex:0 0 auto}.mn-title-field,.mn-title-field input,.mn-paper-switch select,.mn-root .mn-text-answer,.mn-root .mn-paper-dropdown,.mn-root button.mn-paper-trigger{width:100%;max-width:none}.mn-import-actions,.mn-import-editor-bar{align-items:stretch;flex-direction:column}.mn-import-markdown-source{grid-template-columns:minmax(0,1fr)}.mn-root .mn-import-stepper{align-items:stretch;flex-direction:column;gap:8px}.mn-root .mn-import-step-divider{flex:0 0 auto;width:1px;height:12px;margin-left:10px}.mn-root .mn-import-confirm-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.mn-root .mn-import-step-heading,.mn-root .mn-import-confirm-title{align-items:stretch;flex-direction:column}.mn-analysis-action-columns{grid-template-columns:minmax(0,1fr)}.mn-root button.mn-analysis-tag-row{grid-template-columns:minmax(90px,1fr) minmax(50px,1fr) 44px}.mn-analysis-tag-card .mn-card-head-actions .mn-search-box{width:140px}.mn-stem p{font-size:var(--mn-font-md)}.mn-judge-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%}.mn-root .mn-judge-actions .mn-primary{grid-column:1 / -1}.mn-cleared-row{align-items:flex-start;flex-direction:column}.mn-options,.mn-stat-grid{grid-template-columns:minmax(0,1fr)}}
+
+
+/* ===== Demo 外壳 ===== */
+.demo-shell{display:grid;grid-template-rows:auto 1fr auto;height:100vh;min-height:0}
+.demo-bar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:10px 18px;background:#1d2028;color:#e9ebf2;font-size:12px;line-height:1.4}
+.demo-title{display:flex;align-items:baseline;gap:8px;font-size:13px;font-weight:600;letter-spacing:.01em}
+.demo-title small{font-size:11px;font-weight:400;color:#9aa1b4}
+.demo-switch{display:inline-flex;padding:2px;border-radius:8px;background:#2c303c}
+.demo-switch button{border:0;background:none;color:#aab0c2;padding:5px 14px;border-radius:6px;font:inherit;font-size:12px;cursor:pointer}
+.demo-switch button.is-active{background:#7c5cf0;color:#fff;font-weight:600}
+.demo-meters{margin-left:auto;display:flex;align-items:center;gap:12px;color:#aab0c2}
+.demo-meters strong{color:#fff;font-variant-numeric:tabular-nums;font-weight:600}
+.demo-reset{border:1px solid #3a3f4e;background:none;color:#d8dbe6;border-radius:6px;padding:4px 10px;font:inherit;font-size:12px;cursor:pointer}
+.demo-reset:hover{background:#2c303c}
+.demo-stage{min-height:0;display:flex;justify-content:center;padding:14px 18px 10px}
+.demo-window{width:min(100%,960px);height:100%;min-height:0;background:#fff;border:1px solid #d9dbe3;border-radius:12px;box-shadow:0 14px 40px rgba(30,34,48,.12);overflow:hidden}
+.demo-window .mn-root{height:100%}
+.demo-legend{padding:0 18px 12px;display:flex;flex-wrap:wrap;gap:6px;justify-content:center;font-size:11.5px;color:#5c6272}
+.demo-chip{display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border-radius:99px;background:#fff;border:1px solid #e1e3ea;line-height:1.4}
+.demo-chip b{color:#20222a;font-weight:600}
+.demo-chip i{font-style:normal;color:#7c5cf0;font-weight:700}
+.demo-legend.before-note{color:#5c6272}
+.demo-legend.before-note strong{color:#20222a}
+
+/* ===== 优化版新增交互样式（全部引用 --mn-* 令牌） ===== */
+.mn-root .mn-demo-note{display:none}
+
+/* 状态筛选 5 卡（加入「全部待复习」） */
+.mn-stat-grid.is-five{grid-template-columns:repeat(5,minmax(0,1fr))}
+
+/* 首页列表标头搜索 */
+.mn-home-search{width:200px;min-width:140px}
+
+/* 选项：作答按钮化 + 提交后保留并标注 */
+.mn-root button.mn-option{width:100%;margin:0;height:auto;font-family:inherit;font-size:var(--mn-font-sm);font-weight:400;line-height:1.5;text-align:left;box-shadow:none}
+.mn-root button.mn-option:not(.is-dimmed):not(:disabled):hover{background:var(--mn-hover);border-color:var(--mn-border-strong)}
+.mn-root button.mn-option:disabled{cursor:default;opacity:1}
+.mn-root button.mn-option.is-selected{border-color:var(--mn-accent);background:var(--mn-accent-soft)}
+.mn-root button.mn-option.is-selected .mn-option-letter{color:var(--mn-on-accent);background:var(--mn-accent)}
+.mn-option.is-correct{border-color:var(--mn-success);background:var(--mn-success-soft)}
+.mn-option.is-correct .mn-option-letter{color:#fff;background:var(--mn-success);border-color:transparent}
+.mn-option.is-wrong{border-color:var(--mn-danger);background:var(--mn-danger-soft)}
+.mn-option.is-wrong .mn-option-letter{color:#fff;background:var(--mn-danger);border-color:transparent}
+.mn-option.is-dimmed{opacity:.55}
+.mn-option-mark{margin-left:auto;flex:0 0 auto;font-size:var(--mn-font-xs);font-weight:600;white-space:nowrap}
+.mn-option.is-correct .mn-option-mark{color:var(--mn-success)}
+.mn-option.is-wrong .mn-option-mark{color:var(--mn-danger)}
+
+/* 按键角标与快捷键提示 */
+.mn-kbd{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 5px;border:1px solid color-mix(in srgb,currentColor 26%,transparent);border-radius:5px;background:color-mix(in srgb,currentColor 8%,transparent);font-family:var(--mn-font);font-size:var(--mn-font-xs);font-weight:600;line-height:1;letter-spacing:0}
+.mn-button .mn-kbd{margin-left:2px}
+.mn-session-actions.has-hint{align-items:center;justify-content:space-between}
+.mn-session-action-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.mn-session-hint{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;color:var(--mn-muted);font-size:var(--mn-font-xs)}
+.mn-hint-group{display:inline-flex;align-items:center;gap:4px}
+
+/* 手动标记：默认收起为一行文字入口 */
+.mn-manual-zone{display:flex;justify-content:flex-start}
+.mn-root .mn-manual-toggle{color:var(--mn-muted);font-size:var(--mn-font-xs);padding:2px 0}
+.mn-root .mn-manual-toggle:hover{color:var(--mn-text);background:none}
+.mn-manual-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+
+/* 反馈区：结论 + 选项文字 + 下次复习时间 */
+.mn-feedback-verdict strong{font-size:var(--mn-font-sm);font-weight:600;line-height:1.5}
+.mn-session-feedback.is-wrong .mn-feedback-verdict strong{color:var(--mn-danger)}
+.mn-session-feedback.is-correct .mn-feedback-verdict strong{color:var(--mn-success)}
+.mn-schedule-line{display:flex;align-items:center;gap:8px;padding-top:12px;border-top:1px solid color-mix(in srgb,var(--mn-text) 8%,transparent);color:var(--mn-muted);font-size:var(--mn-font-xs);line-height:1.5}
+.mn-schedule-line strong{color:var(--mn-text);font-weight:600}
+.mn-schedule-line [data-icon]{width:14px;height:14px;flex:0 0 auto}
+
+/* 复习封面：专注模式收成一条 */
+.mn-review-session.is-focus .mn-review-cover{min-height:0;padding:10px 16px 12px;gap:8px}
+.mn-review-session.is-focus .mn-cover-bottom{display:none}
+.mn-review-session.is-focus .mn-cover-icon-btn{display:none}
+
+/* 本轮完成汇总卡 */
+.mn-complete-wrap{width:100%;max-width:var(--mn-reading-width);margin:0 auto}
+.mn-complete-card{gap:20px}
+.mn-complete-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.mn-complete-eyebrow{color:var(--mn-muted);font-size:var(--mn-font-xs)}
+.mn-complete-card h2{margin:4px 0 0;font-size:var(--mn-font-lg);font-weight:600;line-height:1.4}
+.mn-complete-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.mn-complete-stats>div{display:grid;gap:2px;padding:12px 14px;border:var(--mn-line);border-radius:var(--mn-radius)}
+.mn-complete-stats strong{font-size:var(--mn-font-stat);font-weight:600;line-height:1.2;font-variant-numeric:tabular-nums}
+.mn-complete-stats small{font-size:var(--mn-font-xs);font-weight:500;color:var(--mn-muted)}
+.mn-complete-stats span{color:var(--mn-muted);font-size:var(--mn-font-xs)}
+.mn-complete-list{display:grid;gap:2px}
+.mn-complete-list-title{margin-bottom:4px;color:var(--mn-muted);font-size:var(--mn-font-xs);font-weight:600}
+.mn-complete-stem{color:var(--mn-text)}
+.mn-complete-empty{color:var(--mn-muted);font-size:var(--mn-font-sm)}
+.mn-complete-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+
+/* 弹窗遮罩 + 关闭按钮（Obsidian 宿主提供，Demo 里补齐） */
+.demo-modal-overlay{position:fixed;inset:0;z-index:50;display:flex;align-items:flex-start;justify-content:center;padding:9vh 20px 24px;background:rgba(18,20,28,.36);overflow:auto}
+.demo-modal-overlay .modal{position:relative;max-width:calc(100vw - 40px);box-shadow:0 24px 70px rgba(15,20,30,.28);border:var(--mn-line)}
+.demo-modal-close{position:absolute;top:9px;right:10px;z-index:2;display:grid;place-items:center;width:28px;height:28px;border:0;border-radius:6px;background:none;color:var(--mn-muted);cursor:pointer}
+.demo-modal-close:hover{background:var(--mn-hover);color:var(--mn-text)}
+.demo-modal-close svg{width:16px;height:16px}
+.mn-confirm-detail{margin:0;color:var(--mn-text);font-size:var(--mn-font-sm);line-height:1.7}
+
+/* Toast（带可选撤销按钮） */
+.demo-toast{position:fixed;left:50%;bottom:74px;transform:translateX(-50%);z-index:60;display:flex;align-items:center;gap:14px;max-width:min(560px,90vw);padding:10px 14px;border-radius:8px;background:#22252d;color:#fff;font-size:12.5px;line-height:1.5;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+.demo-toast-action{border:0;background:none;color:#b9a8ff;font:inherit;font-weight:600;cursor:pointer;padding:0;white-space:nowrap}
+.demo-toast-action:hover{text-decoration:underline}
+
+@media (max-width:760px){
+  .demo-bar{gap:8px;padding:8px 12px}
+  .demo-meters{margin-left:0;width:100%}
+  .demo-stage{padding:10px}
+  .mn-stat-grid.is-five{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .mn-complete-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+</style>
+</head>
+<body>
+<div class="demo-shell">
+  <header class="demo-bar">
+    <div class="demo-title">错题本 · 作答回路优化 Demo <small>静态原型 · 视觉取自插件当前 styles.css</small></div>
+    <div class="demo-switch" role="tablist" aria-label="版本切换">
+      <button type="button" data-mode-btn="before">当前版本</button>
+      <button type="button" data-mode-btn="after" class="is-active">优化版</button>
+    </div>
+    <div class="demo-meters">
+      <span>本轮鼠标点击 <strong id="count-clicks">0</strong></span>
+      <span>本轮按键 <strong id="count-keys">0</strong></span>
+      <button type="button" class="demo-reset" data-reset>重置演示</button>
+    </div>
+  </header>
+  <div class="demo-stage">
+    <div class="demo-window" id="window">
+      <div class="mn-root" id="app"></div>
+    </div>
+  </div>
+  <footer class="demo-legend" id="legend"></footer>
+</div>
+<div id="modal-root"></div>
+<div id="toast-root"></div>
+
+<script>
+/* ============================================================
+ * 1. 演示数据（对齐走查截图里的样例题，今天是 2026-12-26）
+ * ============================================================ */
+const TODAY = '2026-12-26';
+const TYPE_LABEL = { single_choice: '单选', fill_blank: '填空', spelling: '拼写' };
+
+function addDays(dateStr, n) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+}
+function diffDays(later, earlier) {
+  const [y1, m1, d1] = later.split('-').map(Number);
+  const [y2, m2, d2] = earlier.split('-').map(Number);
+  return Math.round((Date.UTC(y1, m1 - 1, d1) - Date.UTC(y2, m2 - 1, d2)) / 86400000);
+}
+function esc(v) {
+  return String(v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
+
+const SEED = {
+  papers: [
+    { id: 'p1', title: '英语专项-语法' },
+    { id: 'p2', title: '英语周测-第11周' },
+    { id: 'p3', title: '英语周测-第10周' },
+    { id: 'p4', title: '英语周测-第9周' },
+  ],
+  questions: [
+    { qid: 'q12', paperId: 'p1', no: 12, type: 'single_choice', stem: 'He asked me whether I ___ the work already.',
+      options: ['A. finished', 'B. have finished', 'C. had finished', 'D. finish'], answer: 'C',
+      explain: '主句为过去时，宾语从句表示过去的过去，用过去完成时 had finished。',
+      tags: ['英语/语法/时态'], status: 'active', due: '2026-12-22', lapses: 3, leech: true, lastAnswer: 'B' },
+    { qid: 'q14', paperId: 'p1', no: 14, type: 'single_choice', stem: 'Not only the students but also the teacher ___ moved by the story.',
+      options: ['A. were', 'B. was', 'C. have been', 'D. had been'], answer: 'B',
+      explain: 'not only…but also… 连接主语时谓语遵循就近原则，靠近 teacher，用单数 was。',
+      tags: ['英语/语法/主谓一致'], status: 'active', due: '2026-12-23', lapses: 2, leech: false, lastAnswer: 'A' },
+    { qid: 'q6', paperId: 'p2', no: 6, type: 'single_choice', stem: 'He ___ in Beijing since 2020.',
+      options: ['A. lives', 'B. lived', 'C. has lived', 'D. is living'], answer: 'C',
+      explain: 'since 2020 表示从过去持续到现在，与现在完成时连用。',
+      tags: ['英语/语法/现在完成时'], status: 'active', due: '2026-12-24', lapses: 1, leech: false, lastAnswer: 'B' },
+    { qid: 'q8', paperId: 'p2', no: 8, type: 'spelling', stem: '环境（n.）', options: [], answer: 'environment',
+      explain: '拼写是 en-vi-ron-ment，注意 n 在 m 前。',
+      tags: ['英语/词汇/拼写'], status: 'active', due: '2026-12-24', lapses: 4, leech: true, lastAnswer: 'enviroment' },
+    { qid: 'q5', paperId: 'p2', no: 5, type: 'single_choice', stem: 'The book, ___ cover is red, belongs to Mary.',
+      options: ['A. which', 'B. whose', 'C. that', 'D. its'], answer: 'B',
+      explain: '先行词 book 与 cover 是所属关系，用关系代词 whose。',
+      tags: ['英语/语法/定语从句'], status: 'active', due: '2026-12-25', lapses: 1, leech: false, lastAnswer: 'A' },
+    { qid: 'q7', paperId: 'p2', no: 7, type: 'single_choice', stem: 'She is interested ___ learning Japanese.',
+      options: ['A. in', 'B. on', 'C. at', 'D. for'], answer: 'A',
+      explain: 'be interested in doing sth. 是固定搭配。',
+      tags: ['英语/词汇/介词搭配'], status: 'active', due: '2026-12-25', lapses: 2, leech: false, lastAnswer: 'B' },
+    { qid: 'q13', paperId: 'p1', no: 13, type: 'single_choice', stem: 'The girl is looking forward ___ hearing from you.',
+      options: ['A. to', 'B. for', 'C. at', 'D. in'], answer: 'A',
+      explain: 'look forward to 中的 to 是介词，后接动名词 hearing。',
+      tags: ['英语/词汇/介词搭配'], status: 'active', due: '2026-12-25', lapses: 2, leech: false, lastAnswer: 'B' },
+    { qid: 'q11', paperId: 'p1', no: 11, type: 'single_choice', stem: 'If it ___ tomorrow, we will stay at home.',
+      options: ['A. will rain', 'B. rains', 'C. rained', 'D. is raining'], answer: 'B',
+      explain: '主将从现：if 条件状语从句用一般现在时表将来。',
+      tags: ['英语/语法/状语从句'], status: 'active', due: '2026-12-26', lapses: 1, leech: false, lastAnswer: 'A' },
+    { qid: 'q4', paperId: 'p3', no: 4, type: 'single_choice', stem: 'The film was so ___ that all of us felt ___.',
+      options: ['A. bored; boring', 'B. boring; bored', 'C. boring; boring', 'D. bored; bored'], answer: 'B',
+      explain: '修饰物用 -ing，描述人的感受用 -ed。',
+      tags: ['英语/语法/非谓语'], status: 'scheduled', due: '2026-12-29', lapses: 1, leech: false, lastAnswer: 'A' },
+    { qid: 'q2', paperId: 'p3', no: 2, type: 'single_choice', stem: "I'm looking forward to ___ from you soon.",
+      options: ['A. hear', 'B. hearing', 'C. heard', 'D. hears'], answer: 'B',
+      explain: 'look forward to 中的 to 是介词，后接动名词。',
+      tags: ['英语/词汇/介词搭配'], status: 'scheduled', due: '2026-12-30', lapses: 0, leech: false, lastAnswer: 'A' },
+    { qid: 'q3', paperId: 'p3', no: 3, type: 'spelling', stem: '缺席（adj.）', options: [], answer: 'absent',
+      explain: 'be absent from 表示缺席；拼写是 ab-sent。',
+      tags: ['英语/词汇/拼写'], status: 'scheduled', due: '2026-12-31', lapses: 2, leech: false, lastAnswer: 'abcent' },
+    { qid: 'm1', paperId: 'p4', no: 1, type: 'fill_blank', stem: 'Neither of the answers ___ correct.', options: [], answer: 'is',
+      explain: 'neither of + 复数名词作主语时，谓语通常用单数。',
+      tags: ['英语/语法/主谓一致'], status: 'mastered', due: '2026-12-28', lapses: 0, leech: false, lastAnswer: 'is' },
+    { qid: 'm2', paperId: 'p4', no: 2, type: 'single_choice', stem: 'It is the third time that he ___ late.',
+      options: ['A. was', 'B. has been', 'C. had been', 'D. is'], answer: 'B',
+      explain: 'It is the … time that 从句用现在完成时。',
+      tags: ['英语/语法/现在完成时'], status: 'mastered', due: '2026-12-28', lapses: 0, leech: false, lastAnswer: 'B' },
+    { qid: 'm3', paperId: 'p4', no: 3, type: 'single_choice', stem: 'The number of students ___ increasing.',
+      options: ['A. are', 'B. is', 'C. were', 'D. be'], answer: 'B',
+      explain: 'the number of 作主语时谓语用单数。',
+      tags: ['英语/语法/主谓一致'], status: 'mastered', due: '2026-12-28', lapses: 0, leech: false, lastAnswer: 'B' },
+  ],
+};
+
+/* ============================================================
+ * 2. 状态
+ * ============================================================ */
+const app = document.getElementById('app');
+const modalRoot = document.getElementById('modal-root');
+const toastRoot = document.getElementById('toast-root');
+const legendEl = document.getElementById('legend');
+
+let DB = null;
+let mode = 'after';            // before | after
+let tab = 'home';              // home | review | complete
+let homeFilter = 'all';        // all | active | scheduled | leech | mastered
+let homeTag = 'all';
+let homeQuery = '';
+let ddOpen = false;
+let session = null;            // { items:[qid], index, selected, submitted, result, submittedAnswer, nextDue }
+let report = null;             // { total, correct, wrong, items:[{qid, ok}] }
+let focusMode = false;
+let manualOpen = false;
+let modal = null;              // { type:'detail', qid } | { type:'confirm' }
+let undoState = null;
+let stats = { clicks: 0, keys: 0 };
+let toastAction = null;
+let toastTimer = null;
+
+/* ============================================================
+ * 3. 图标（lucide 线稿，直接内联；等价于插件里的 setIcon）
+ * ============================================================ */
+const ICONS = {
+  plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+  'chart-line': '<path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/>',
+  database: '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5V19A9 3 0 0 0 21 19V5"/><path d="M3 12A9 3 0 0 0 21 12"/>',
+  'more-horizontal': '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
+  play: '<polygon points="6 3 20 12 6 21 6 3"/>',
+  history: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
+  'notebook-pen': '<path d="M13.4 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.4"/><path d="M2 6h4"/><path d="M2 10h4"/><path d="M2 14h4"/><path d="M2 18h4"/><path d="M21.378 5.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z"/>',
+  search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+  'chevron-down': '<path d="m6 9 6 6 6-6"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  image: '<rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>',
+  upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/>',
+  calendar: '<path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/>',
+  x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+};
+function svg(name, size = 16) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ''}</svg>`;
+}
+function iconSpan(name, size = 16) {
+  return `<span data-icon="${name}" aria-hidden="true">${svg(name, size)}</span>`;
+}
+
+/* 共享按钮（对齐 ui/components.ts 的 actionButton / iconButton） */
+function btn({ label, variant = 'subtle', size = 'md', icon = '', className = '', attrs = '', kbd = '', disabled = false }) {
+  const v = variant === 'primary' ? 'mn-primary' : variant === 'danger' ? 'mn-danger-button' : 'mn-subtle';
+  return `<button class="mn-button ${v} mn-button-${size}${className ? ' ' + className : ''}" type="button"${attrs ? ' ' + attrs : ''}${disabled ? ' disabled' : ''}>${icon ? iconSpan(icon) : ''}<span>${label}</span>${kbd ? `<kbd class="mn-kbd">${kbd}</kbd>` : ''}</button>`;
+}
+function iconBtn(name, label, size = 'md', attrs = '') {
+  return `<button class="mn-link-button mn-icon-link mn-icon-button-${size}" type="button"${attrs ? ' ' + attrs : ''} title="${esc(label)}" aria-label="${esc(label)}" data-icon="${name}">${svg(name)}</button>`;
+}
+
+/* ============================================================
+ * 4. 数据查询工具
+ * ============================================================ */
+function paperTitle(q) {
+  const p = DB.papers.find((x) => x.id === q.paperId);
+  return p ? p.title : '未关联卷子';
+}
+function questionByQid(qid) { return DB.questions.find((q) => q.qid === qid); }
+function allTags() { return [...new Set(DB.questions.flatMap((q) => q.tags))].sort((a, b) => a.localeCompare(b, 'zh-CN')); }
+function counts() {
+  const c = { all: 0, active: 0, scheduled: 0, leech: 0, mastered: 0 };
+  for (const q of DB.questions) {
+    if (q.status === 'mastered') { c.mastered++; continue; }
+    c.all++;
+    if (q.status === 'active') c.active++;
+    if (q.status === 'scheduled') c.scheduled++;
+    if (q.leech) c.leech++;
+  }
+  return c;
+}
+function overdueDays(q) { return q.status === 'active' ? Math.max(0, diffDays(TODAY, q.due)) : 0; }
+function filteredRows() {
+  let rows = DB.questions.slice();
+  if (mode === 'before') {
+    if (homeFilter === 'active') rows = rows.filter((q) => q.status === 'active');
+    else if (homeFilter === 'scheduled') rows = rows.filter((q) => q.status === 'scheduled');
+    else if (homeFilter === 'leech') rows = rows.filter((q) => q.leech && q.status !== 'mastered' && q.status !== 'archived');
+    else if (homeFilter === 'mastered') rows = rows.filter((q) => q.status === 'mastered');
+  } else if (homeFilter === 'all') {
+    rows = rows.filter((q) => q.status !== 'mastered');
+  } else {
+    if (homeFilter === 'active') rows = rows.filter((q) => q.status === 'active');
+    else if (homeFilter === 'scheduled') rows = rows.filter((q) => q.status === 'scheduled');
+    else if (homeFilter === 'leech') rows = rows.filter((q) => q.leech && q.status !== 'mastered');
+    else if (homeFilter === 'mastered') rows = rows.filter((q) => q.status === 'mastered');
+  }
+  if (homeTag !== 'all') rows = rows.filter((q) => q.tags.includes(homeTag));
+  if (mode === 'after' && homeQuery.trim()) {
+    const kw = homeQuery.trim().toLowerCase();
+    rows = rows.filter((q) => q.stem.toLowerCase().includes(kw) || paperTitle(q).toLowerCase().includes(kw) || q.tags.join(' ').toLowerCase().includes(kw));
+  }
+  rows.sort((a, b) => a.due.localeCompare(b.due));
+  return rows;
+}
+function reviewableRows() { return filteredRows().filter((q) => q.status !== 'mastered'); }
+function currentQ() { return session ? questionByQid(session.items[session.index]) : null; }
+function optText(q, answer) {
+  if (!q.options || !q.options.length) return '';
+  const key = String(answer).trim().charAt(0).toUpperCase();
+  const opt = q.options.find((o) => o.trim().charAt(0).toUpperCase() === key);
+  return opt ? opt.replace(/^[A-Z][.、)]\s*/i, '') : '';
+}
+function withOptionText(q, ans) {
+  if (q.type === 'single_choice') {
+    const t = optText(q, ans);
+    return t ? `${String(ans).trim().charAt(0).toUpperCase()} · ${t}` : ans;
+  }
+  return ans;
+}
+
+/* ============================================================
+ * 5. 首页
+ * ============================================================ */
+function statCard(id, label, value) {
+  return `<button class="mn-stat-btn ${homeFilter === id ? 'is-active' : ''}" type="button" data-bank-card="${id}"><span class="mn-stat-content"><strong>${value}</strong><span class="mn-stat-label">${label}</span></span></button>`;
+}
+function searchBoxHtml() {
+  return `<label class="mn-search-box mn-home-search"><span class="mn-search-box-icon" data-icon="search" aria-hidden="true">${svg('search')}</span><input type="search" data-home-search value="${esc(homeQuery)}" placeholder="搜索题干 / 卷名" aria-label="搜索待复习列表" autocomplete="off"></label>`;
+}
+function tagDropdownHtml() {
+  const selected = homeTag === 'all' ? '全部标签' : homeTag;
+  const options = [{ v: 'all', l: '全部标签' }, ...allTags().map((t) => ({ v: t, l: t }))];
+  return `<div class="mn-dropdown mn-tag-dropdown is-right${ddOpen ? ' is-open' : ''}">
+    <button class="mn-dropdown-trigger" type="button" data-dd-toggle aria-haspopup="listbox" aria-expanded="${ddOpen}">
+      <span class="mn-dropdown-value">${esc(selected)}</span>
+      <span class="mn-dropdown-chevron" data-icon="chevron-down" aria-hidden="true">${svg('chevron-down', 14)}</span>
+    </button>
+    <div class="mn-dropdown-panel" role="listbox" aria-label="按标签筛选"${ddOpen ? '' : ' hidden'}>
+      <div class="mn-dropdown-list">
+        ${options.map((o) => `<button class="mn-dropdown-option${homeTag === o.v ? ' is-active' : ''}" type="button" role="option" aria-selected="${homeTag === o.v}" data-dd-value="${esc(o.v)}"><span class="mn-dropdown-option-label">${esc(o.l)}</span><span class="mn-dropdown-check" data-icon="check" aria-hidden="true">${svg('check', 14)}</span></button>`).join('')}
+      </div>
+    </div>
+  </div>`;
+}
+function ctaHtml() {
+  if (mode === 'before') {
+    return btn({ label: '开始复习', variant: 'primary', size: 'sm', icon: 'play', attrs: 'data-start-review' });
+  }
+  const n = reviewableRows().length;
+  return btn({ label: n ? `开始复习 · ${n} 题` : '当前没有可复习的题', variant: 'primary', size: 'sm', icon: 'play', attrs: 'data-start-review', disabled: !n });
+}
+function rowsHtml() {
+  const rows = filteredRows();
+  if (!rows.length) return '<div class="mn-side-empty mn-padded">当前筛选下没有错题。</div>';
+  return rows.map((q) => {
+    const od = overdueDays(q);
+    return `<div class="mn-task-row mn-bank-row">
+      <span class="mn-task-index">${q.no}</span>
+      <div class="mn-task-text">
+        <div class="mn-task-title-line">
+          <button class="mn-question-link" type="button" data-open-detail="${q.qid}">${esc(q.stem)}</button>
+          ${od ? `<span class="mn-task-due is-overdue">逾期 ${od} 天</span>` : ''}
+        </div>
+        <div class="mn-task-src">${esc(paperTitle(q))}，到期 ${q.due}</div>
+      </div>
+      <div class="mn-task-actions">
+        ${iconBtn('history', '作答记录', 'sm', `data-history="${q.qid}"`)}
+        ${iconBtn('notebook-pen', '去错题本', 'sm', `data-goto="${q.qid}"`)}
+      </div>
+    </div>`;
+  }).join('');
+}
+function homeHtml() {
+  const c = counts();
+  const after = mode === 'after';
+  const cards = after
+    ? [statCard('all', '全部待复习', c.all), statCard('active', '待作答', c.active), statCard('scheduled', '待重现', c.scheduled), statCard('leech', '顽固错题', c.leech), statCard('mastered', '已掌握', c.mastered)]
+    : [statCard('active', '待作答', c.active), statCard('scheduled', '待重现', c.scheduled), statCard('leech', '顽固错题', c.leech), statCard('mastered', '已掌握', c.mastered)];
+  return `<div class="mn-home">
+    <div class="mn-stat-grid${after ? ' is-five' : ''}">${cards.join('')}</div>
+    <section class="mn-card mn-collapse-card is-collapsible mn-bank-list-card" data-collapse-card="home-bank">
+      <div class="mn-card-head" data-card-head="home-bank" role="heading" aria-level="2" tabindex="0" aria-expanded="true">
+        <span class="mn-card-head-title">待复习列表</span>
+        <div class="mn-card-head-actions" data-card-actions>
+          ${after ? searchBoxHtml() : ''}
+          ${tagDropdownHtml()}
+          <span id="home-cta">${ctaHtml()}</span>
+        </div>
+      </div>
+      <div class="mn-card-body">
+        <div class="mn-bank-list mn-task-list" id="home-list">${rowsHtml()}</div>
+      </div>
+    </section>
+  </div>`;
+}
+function updateHomeList() {
+  const list = app.querySelector('#home-list');
+  if (list) list.innerHTML = rowsHtml();
+  const cta = app.querySelector('#home-cta');
+  if (cta) cta.innerHTML = ctaHtml();
+}
+function updateDropdown() {
+  const root = app.querySelector('.mn-dropdown');
+  if (!root) return;
+  root.classList.toggle('is-open', ddOpen);
+  root.closest('.mn-card')?.classList.toggle('is-dropdown-open', ddOpen);
+  const toggle = root.querySelector('[data-dd-toggle]');
+  const panel = root.querySelector('.mn-dropdown-panel');
+  if (toggle) toggle.setAttribute('aria-expanded', String(ddOpen));
+  if (panel) panel.hidden = !ddOpen;
+}
+
+/* ============================================================
+ * 6. 作答会话
+ * ============================================================ */
+function answerAreaBefore(q) {
+  if (session.submitted) return '<div class="mn-demo-note"></div>'; // 当前版本：提交后整块移除
+  if (q.type === 'single_choice') {
+    return `<div class="mn-answer-field"><div class="mn-options">${q.options.map((o) => {
+      const letter = o.trim().charAt(0).toUpperCase();
+      const text = o.replace(/^[A-Z][.、)]\s*/i, '');
+      return `<button type="button" class="mn-option${session.selected === letter ? ' is-selected' : ''}" data-choose="${letter}"><span class="mn-option-letter">${letter}</span><span class="mn-option-copy">${esc(text)}</span></button>`;
+    }).join('')}</div></div>`;
+  }
+  return `<div class="mn-answer-field"><input class="mn-text-answer" type="text" data-text-answer value="${esc(session.selected || '')}" placeholder="${q.type === 'spelling' ? '输入正确拼写' : '在这里输入答案'}" autocomplete="off"></div>`;
+}
+function answerAreaAfter(q) {
+  if (q.type === 'single_choice') {
+    const correctKey = q.answer.trim().charAt(0).toUpperCase();
+    return `<div class="mn-answer-field"><div class="mn-options">${q.options.map((o) => {
+      const letter = o.trim().charAt(0).toUpperCase();
+      const text = o.replace(/^[A-Z][.、)]\s*/i, '');
+      let cls = '';
+      let mark = '';
+      if (session.submitted) {
+        if (letter === correctKey) { cls = 'is-correct'; mark = '正确答案'; }
+        else if (letter === session.selected) { cls = 'is-wrong'; mark = '你的作答'; }
+        else cls = 'is-dimmed';
+      } else if (session.selected === letter) {
+        cls = 'is-selected';
+      }
+      return `<button type="button" class="mn-option ${cls}" data-choose="${letter}"${session.submitted ? ' disabled' : ''}><span class="mn-option-letter">${letter}</span><span class="mn-option-copy">${esc(text)}</span>${mark ? `<span class="mn-option-mark">${mark}</span>` : ''}</button>`;
+    }).join('')}</div></div>`;
+  }
+  const val = session.submitted ? (session.submittedAnswer.startsWith('[') ? (session.selected || '') : session.submittedAnswer) : (session.selected || '');
+  return `<div class="mn-answer-field"><input class="mn-text-answer" type="text" data-text-answer value="${esc(val)}" placeholder="${q.type === 'spelling' ? '输入正确拼写' : '在这里输入答案'}" autocomplete="off"${session.submitted ? ' disabled' : ''}></div>`;
+}
+function feedbackBefore(q) {
+  if (!session.submitted) return '';
+  const ok = session.result;
+  const submittedAnswer = session.submittedAnswer;
+  const yourAnswer = submittedAnswer.startsWith('[') ? '独立勾判' : (submittedAnswer || '未作答');
+  return `<div class="mn-session-feedback ${ok ? 'is-correct' : 'is-wrong'}">
+    <div class="mn-feedback-compare">
+      <div class="mn-feedback-block"><span class="mn-feedback-label">你的作答</span><strong>${esc(yourAnswer)}</strong></div>
+      <div class="mn-feedback-block"><span class="mn-feedback-label">正确答案</span><strong>${esc(q.answer)}</strong></div>
+    </div>
+    <div class="mn-feedback-explanation"><span class="mn-feedback-label">解析</span><p>${esc(q.explain || '暂无解析')}</p></div>
+  </div>`;
+}
+function feedbackAfter(q) {
+  if (!session.submitted) return '';
+  const ok = session.result;
+  const manual = session.submittedAnswer.startsWith('[');
+  const given = manual ? '手动标记' : withOptionText(q, session.submittedAnswer);
+  const correct = withOptionText(q, q.answer);
+  const due = session.nextDue;
+  const days = diffDays(due, TODAY);
+  const verdict = ok ? `答对了，已移出错题本，${days} 天后巩固重现` : '答错了，已保留在错题本';
+  return `<div class="mn-session-feedback ${ok ? 'is-correct' : 'is-wrong'}">
+    <div class="mn-feedback-verdict"><strong>${verdict}</strong></div>
+    <div class="mn-feedback-compare">
+      <div class="mn-feedback-block"><span class="mn-feedback-label">你的作答</span><strong>${esc(given)}</strong></div>
+      <div class="mn-feedback-block"><span class="mn-feedback-label">正确答案</span><strong>${esc(correct)}</strong></div>
+    </div>
+    <div class="mn-feedback-explanation"><span class="mn-feedback-label">解析</span><p>${esc(q.explain || '暂无解析')}</p></div>
+    <div class="mn-schedule-line">${iconSpan('calendar', 14)}<span>下次复习：<strong>${days} 天后</strong>（${due}）</span></div>
+  </div>`;
+}
+function actionsBeforeHtml(q) {
+  const last = session.index + 1 >= session.items.length;
+  if (session.submitted) {
+    return `<div class="mn-session-actions">${btn({ label: last ? '完成复习' : '下一题', variant: 'primary', attrs: 'data-next' })}</div>`;
+  }
+  return `<div class="mn-session-actions">
+    ${btn({ label: '标记答对', variant: 'subtle', className: 'mn-correct-button', attrs: 'data-manual="correct"' })}
+    ${btn({ label: '标记答错', variant: 'subtle', className: 'mn-wrong-button', attrs: 'data-manual="wrong"' })}
+    ${btn({ label: '提交答案', variant: 'primary', attrs: 'data-submit' })}
+  </div>`;
+}
+function actionsAfterHtml(q) {
+  const last = session.index + 1 >= session.items.length;
+  if (session.submitted) {
+    return `<div class="mn-session-actions has-hint">
+      <div class="mn-session-hint"><span class="mn-hint-group"><kbd class="mn-kbd">⏎</kbd><span>继续</span></span></div>
+      <div class="mn-session-action-right">${btn({ label: last ? '完成复习' : '下一题', variant: 'primary', attrs: 'data-next', kbd: '⏎' })}</div>
+    </div>`;
+  }
+  const hint = q.type === 'single_choice'
+    ? `<span class="mn-hint-group"><kbd class="mn-kbd">A</kbd>–<kbd class="mn-kbd">D</kbd><span>选择</span></span><span class="mn-hint-group"><kbd class="mn-kbd">⏎</kbd><span>提交</span></span>`
+    : `<span class="mn-hint-group"><kbd class="mn-kbd">⏎</kbd><span>提交</span></span>`;
+  const manualZone = manualOpen
+    ? `<div class="mn-manual-zone"><div class="mn-manual-row">${btn({ label: '标记答对', variant: 'subtle', className: 'mn-correct-button', attrs: 'data-manual="correct"' })}${btn({ label: '标记答错', variant: 'subtle', className: 'mn-wrong-button', attrs: 'data-manual="wrong"' })}</div></div>`
+    : `<div class="mn-manual-zone"><button type="button" class="mn-link-button mn-manual-toggle" data-manual-toggle><span>在纸上作答？手动标记</span></button></div>`;
+  const needSelect = q.type === 'single_choice' && !session.selected;
+  return `${manualZone}
+  <div class="mn-session-actions has-hint">
+    <div class="mn-session-hint">${hint}</div>
+    <div class="mn-session-action-right">${btn({ label: '提交答案', variant: 'primary', attrs: 'data-submit', kbd: '⏎', disabled: needSelect })}</div>
+  </div>`;
+}
+function sessionHtml() {
+  const q = currentQ();
+  if (!q) return '';
+  const idx = session.index;
+  const total = session.items.length;
+  const pct = Math.round(((idx + 1) / total) * 100);
+  const after = mode === 'after';
+  const phase = q.status === 'scheduled' ? '答对巩固' : '错题重做';
+  const tags = [
+    ...q.tags.map((t) => `<span class="mn-tag">${esc(t)}</span>`),
+    !after && q.lastAnswer ? `<span class="mn-tag">上次作答 ${esc(q.lastAnswer)}</span>` : '',
+  ].filter(Boolean).join('');
+  const cover = `<section class="mn-review-cover" id="mn-review-cover" aria-label="今日复习封面">
+    <div class="mn-cover-top">
+      <div class="mn-cover-eyebrow"><span>今日复习</span><span class="mn-cover-chip">${phase}</span></div>
+      <div class="mn-cover-controls">
+        ${after ? `<button class="mn-cover-btn" type="button" data-focus-toggle>${focusMode ? '展开封面' : '专注模式'}</button>` : ''}
+        <button class="mn-cover-btn mn-cover-icon-btn" type="button" title="切换下一张封面" aria-label="切换下一张封面"><span data-icon="image" aria-hidden="true">${svg('image')}</span></button>
+        <button class="mn-cover-btn mn-cover-icon-btn" type="button" title="上传自定义照片" aria-label="上传自定义照片"><span data-icon="upload" aria-hidden="true">${svg('upload')}</span></button>
+        <button class="mn-cover-btn" type="button" data-finish>结束复习</button>
+      </div>
+    </div>
+    <div class="mn-cover-bottom"><h2 class="mn-cover-title">第 ${idx + 1} / ${total} 题</h2></div>
+    <div class="mn-cover-progress" role="progressbar" aria-label="复习进度" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${idx + 1}"><i style="width:${pct}%"></i></div>
+  </section>`;
+  const head = `<div class="mn-question-head">
+    <div class="mn-question-heading">
+      <span class="mn-question-type">${TYPE_LABEL[q.type]}</span>
+      ${after ? `<span class="mn-qid">第 ${q.no} 题 · ${esc(paperTitle(q))}</span>` : ''}
+    </div>
+    ${iconBtn('history', '作答记录', 'md', 'data-history-session')}
+  </div>`;
+  const card = `<article class="mn-question-card mn-review-session-card${after && session.submitted ? ' is-submitted' : ''}">
+    ${head}
+    <div class="mn-question-body">
+      <p class="mn-stem-text">${esc(q.stem)}</p>
+      ${tags ? `<div class="mn-tag-row">${tags}</div>` : ''}
+    </div>
+    ${after ? answerAreaAfter(q) : answerAreaBefore(q)}
+    ${after ? feedbackAfter(q) : feedbackBefore(q)}
+    ${after ? actionsAfterHtml(q) : actionsBeforeHtml(q)}
+  </article>`;
+  return `<div class="mn-review-session${after && focusMode ? ' is-focus' : ''}">${cover}${card}</div>`;
+}
+
+/* ============================================================
+ * 7. 本轮完成
+ * ============================================================ */
+function completeHtml() {
+  const total = report ? report.total : 0;
+  const correct = report ? report.correct : 0;
+  const wrong = report ? report.wrong : 0;
+  const pct = total ? Math.round((correct / total) * 100) : 0;
+  const wrongItems = (report ? report.items : []).filter((i) => !i.ok).map((i) => questionByQid(i.qid)).filter(Boolean);
+  return `<div class="mn-complete-wrap">
+    <article class="mn-question-card mn-complete-card">
+      <div class="mn-complete-head">
+        <div><span class="mn-complete-eyebrow">今日复习</span><h2>本轮完成</h2></div>
+        <span class="mn-tag">${TODAY}</span>
+      </div>
+      <div class="mn-complete-stats">
+        <div><strong>${total}</strong><span>本轮作答</span></div>
+        <div><strong>${correct}</strong><span>答对</span></div>
+        <div><strong>${wrong}</strong><span>答错</span></div>
+        <div><strong>${pct}<small>%</small></strong><span>正确率</span></div>
+      </div>
+      ${wrongItems.length ? `<div class="mn-complete-list">
+        <div class="mn-complete-list-title">需要再看一遍（${wrongItems.length}）</div>
+        ${wrongItems.map((q) => `<div class="mn-task-row"><span class="mn-task-index">${q.no}</span><div class="mn-task-text"><div class="mn-task-title-line"><span class="mn-complete-stem">${esc(q.stem)}</span></div><div class="mn-task-src">${esc(paperTitle(q))}，下次复习 ${q.due}（1 天后）</div></div></div>`).join('')}
+      </div>` : `<div class="mn-complete-empty">这一轮全部答对，下一批巩固题会按排期回到复习队列。</div>`}
+      <div class="mn-complete-actions">
+        ${wrongItems.length ? btn({ label: `再练错题 · ${wrongItems.length} 题`, variant: 'primary', icon: 'play', attrs: 'data-retry-wrong' }) : ''}
+        ${btn({ label: '返回今日复习', variant: 'subtle', attrs: 'data-go-home' })}
+      </div>
+    </article>
+  </div>`;
+}
+
+/* ============================================================
+ * 8. 弹窗（题目详情 / 结束确认）
+ * ============================================================ */
+function detailModalHtml(q) {
+  const ansText = optText(q, q.answer);
+  const options = q.options.length ? `<ul class="mn-detail-options">${q.options.map((o) => {
+    const k = o.trim().charAt(0).toUpperCase();
+    const isAns = q.type === 'single_choice' && k === q.answer.trim().charAt(0).toUpperCase();
+    return `<li class="mn-detail-option${isAns ? ' is-answer' : ''}"><span class="mn-option-key">${k}</span><span class="mn-option-text">${esc(o.replace(/^[A-Z][.、)]\s*/i, ''))}</span>${isAns ? '<span class="mn-option-mark">正确答案</span>' : ''}</li>`;
+  }).join('')}</ul>` : '';
+  return `<div class="demo-modal-overlay" data-overlay>
+    <div class="modal"><div class="mn-modal mn-app-modal mn-app-modal--md mn-question-detail">
+      <button class="demo-modal-close" type="button" data-close aria-label="关闭">${svg('x')}</button>
+      <header class="mn-app-modal-head"><h2 class="mn-app-modal-title">详情</h2></header>
+      <div class="mn-app-modal-body">
+        <div class="mn-detail-meta">
+          <span class="mn-tag mn-detail-type">${TYPE_LABEL[q.type]}</span>
+          <div class="mn-detail-tags">${q.tags.map((t) => { const parts = t.split('/').filter(Boolean); const leaf = parts.pop() || t; const prefix = parts.length ? `<span class="mn-tag-prefix">${esc(parts.join(' / '))} / </span>` : ''; return `<span class="mn-tag mn-detail-tag">${prefix}<span class="mn-tag-leaf">${esc(leaf)}</span></span>`; }).join('')}</div>
+        </div>
+        <div class="mn-detail-stats"><span>累计作答 <strong>${q.status === 'mastered' ? 6 : 3}</strong> 次</span><span>答对 <strong>${q.status === 'mastered' ? 4 : 1}</strong></span><span>答错 <strong>${q.status === 'mastered' ? 2 : 2}</strong></span><span>下次复习 <strong>${q.due}</strong></span></div>
+        <section class="mn-detail-section mn-detail-question">
+          <p class="mn-detail-stem">${esc(q.stem)}</p>
+          ${options}
+        </section>
+        <section class="mn-detail-section mn-detail-answer">
+          <div class="mn-detail-section-heading">答案与解析</div>
+          <div class="mn-detail-answer-line"><strong class="mn-detail-answer-key">${esc(q.answer)}</strong>${ansText ? `<span class="mn-detail-answer-text">${esc(ansText)}</span>` : ''}</div>
+          <p class="mn-detail-explain">${esc(q.explain)}</p>
+        </section>
+        <section class="mn-detail-section mn-detail-related">
+          <div class="mn-detail-section-heading">关联卷子 <span class="mn-detail-count">1</span></div>
+          <div class="mn-detail-paper-list"><div class="mn-detail-paper"><span class="mn-detail-paper-info"><strong>${esc(paperTitle(q))}</strong><small>第 ${q.no} 题，打开卷子视图</small></span><span class="mn-detail-arrow">打开</span></div></div>
+        </section>
+      </div>
+      ${mode === 'after' ? `<footer class="mn-app-modal-foot"><button class="mn-button mn-subtle mn-button-md" type="button" data-close><span>关闭</span></button>${btn({ label: '练这题', variant: 'primary', icon: 'play', attrs: `data-practice="${q.qid}"` })}</footer>` : ''}
+    </div></div>
+  </div>`;
+}
+function confirmModalHtml() {
+  return `<div class="demo-modal-overlay" data-overlay>
+    <div class="modal"><div class="mn-modal mn-app-modal mn-app-modal--sm mn-confirm-modal">
+      <button class="demo-modal-close" type="button" data-close aria-label="关闭">${svg('x')}</button>
+      <header class="mn-app-modal-head"><h2 class="mn-app-modal-title">结束当前复习？</h2></header>
+      <div class="mn-app-modal-body"><p class="mn-confirm-detail">已经提交的作答会保留，本轮剩余题目下次再练。</p></div>
+      <footer class="mn-app-modal-foot"><button class="mn-button mn-subtle mn-button-md" type="button" data-close><span>继续复习</span></button><button class="mn-button mn-primary mn-button-md" type="button" data-confirm-finish><span>结束复习</span></button></footer>
+    </div></div>
+  </div>`;
+}
+function renderModal() {
+  if (!modal) { modalRoot.innerHTML = ''; return; }
+  if (modal.type === 'detail') {
+    const q = questionByQid(modal.qid);
+    modalRoot.innerHTML = q ? detailModalHtml(q) : '';
+  } else if (modal.type === 'confirm') {
+    modalRoot.innerHTML = confirmModalHtml();
+  }
+}
+
+/* ============================================================
+ * 9. 主渲染
+ * ============================================================ */
+function headerHtml() {
+  const after = mode === 'after';
+  const right = after
+    ? `${btn({ label: '导入卷子', variant: 'subtle', size: 'sm', icon: 'plus', className: 'mn-nav-import', attrs: 'data-act="import"' })}
+       ${btn({ label: '学习分析', variant: 'subtle', size: 'sm', icon: 'chart-line', attrs: 'data-act="analysis"' })}
+       ${iconBtn('more-horizontal', '更多（数据文件 / 设置）', 'md', 'data-act="more"')}`
+    : `${btn({ label: '导入卷子', variant: 'primary', size: 'sm', icon: 'plus', className: 'mn-nav-import', attrs: 'data-act="import"' })}
+       ${iconBtn('chart-line', '学习分析', 'md', 'data-act="analysis"')}
+       ${iconBtn('database', '数据文件', 'md', 'data-act="vault"')}`;
+  return `<header class="mn-header"><div class="mn-header-inner">
+    <nav class="mn-nav" aria-label="错题本主流程">
+      <button class="mn-tab ${tab === 'notebook' ? '' : 'is-active'}" type="button" data-tab="home"><span>今日复习</span></button>
+      <button class="mn-tab" type="button" data-tab="notebook"><span>卷子</span></button>
+    </nav>
+    <div class="mn-header-actions">${right}</div>
+  </div></header>`;
+}
+function render(keepScroll = false) {
+  const prevBody = app.querySelector('.mn-body');
+  const prevScroll = keepScroll && prevBody ? prevBody.scrollTop : 0;
+  let bodyHtml = '';
+  if (tab === 'home') bodyHtml = homeHtml();
+  else if (tab === 'review' && session) bodyHtml = sessionHtml();
+  else if (tab === 'complete') bodyHtml = completeHtml();
+  app.innerHTML = `${headerHtml()}<main class="mn-body"><div class="mn-body-inner">${bodyHtml}</div></main>`;
+  const body = app.querySelector('.mn-body');
+  if (body) body.scrollTop = prevScroll;
+  updateCounters();
+  renderLegend();
+}
+function updateCounters() {
+  document.getElementById('count-clicks').textContent = String(stats.clicks);
+  document.getElementById('count-keys').textContent = String(stats.keys);
+}
+function renderLegend() {
+  if (mode === 'before') {
+    legendEl.className = 'demo-legend before-note';
+    legendEl.innerHTML = `<span class="demo-chip"><strong>当前版本复刻：</strong>一题 3 次鼠标点击、无快捷键；提交后选项整块消失，正确答案只剩字母；筛选只改列表，「开始复习」永远进全量 11 题；标记不可撤销；结束只弹一条提示。</span>`;
+    return;
+  }
+  legendEl.className = 'demo-legend';
+  const items = [
+    ['①', '列表 = 队列：默认「全部待复习 11 题」，「开始复习」带数量且跟随筛选', 'view.ts:618-626 · 829-834 · 857'],
+    ['②', '题干搜索；详情弹窗加「练这题」', 'view.ts:849-857 · modals.ts:66'],
+    ['③', 'A–D / 1–4 选择，Enter 提交 / 下一题', 'view.ts:644-752 · main.ts 命令'],
+    ['④', '提交后保留选项：正确绿框、错选红框、其余淡化', 'view.ts:701 · notebook.css .mn-option'],
+    ['⑤', '反馈写明结论与「下次复习：N 天后」', 'scheduler due_date'],
+    ['⑥', '手动标记收为二级入口，5 秒内可撤销', 'store.judge 撤销契约'],
+    ['⑦', '本轮完成汇总：对错统计 + 再练错题', 'view.ts:802-814'],
+    ['⑧', '封面可一键收成专注条', 'notebook.css:391-540'],
+  ];
+  legendEl.innerHTML = items.map(([n, t, code]) => `<span class="demo-chip" title="代码落点：${esc(code)}"><i>${n}</i><b>${esc(t)}</b></span>`).join('');
+}
+
+/* ============================================================
+ * 10. 动作
+ * ============================================================ */
+function resetAll() {
+  DB = JSON.parse(JSON.stringify(SEED));
+  tab = 'home';
+  homeFilter = mode === 'after' ? 'all' : 'active';
+  homeTag = 'all';
+  homeQuery = '';
+  ddOpen = false;
+  session = null;
+  report = null;
+  focusMode = false;
+  manualOpen = false;
+  modal = null;
+  undoState = null;
+  stats = { clicks: 0, keys: 0 };
+  clearTimeout(toastTimer);
+  toastRoot.innerHTML = '';
+  toastAction = null;
+  renderModal();
+  render();
+}
+function setMode(next) {
+  if (mode === next) return;
+  mode = next;
+  document.querySelectorAll('[data-mode-btn]').forEach((b) => b.classList.toggle('is-active', b.dataset.modeBtn === mode));
+  resetAll();
+}
+function startSession(qids) {
+  if (!qids || !qids.length) { showToast('当前筛选下没有可复习的题', '', null, 1800); return; }
+  tab = 'review';
+  session = { items: qids.slice(), index: 0, selected: '', submitted: false, result: null, submittedAnswer: '', nextDue: '' };
+  report = { total: 0, correct: 0, wrong: 0, items: [] };
+  focusMode = false;
+  manualOpen = false;
+  undoState = null;
+  stats = { clicks: 0, keys: 0 };
+  render();
+  if (mode === 'after') {
+    const q = currentQ();
+    if (q && q.type !== 'single_choice') {
+      const input = app.querySelector('[data-text-answer]');
+      if (input) input.focus();
+    }
+  }
+}
+function startFromCta() {
+  if (mode === 'before') {
+    // 当前版本：忽略筛选，永远是全量待复习（非 mastered）按到期排序
+    const qids = DB.questions.filter((q) => q.status !== 'mastered').sort((a, b) => a.due.localeCompare(b.due)).map((q) => q.qid);
+    startSession(qids);
+  } else {
+    startSession(reviewableRows().map((q) => q.qid));
+  }
+}
+function grade(q, ans) {
+  const norm = (s) => String(s).trim().toLowerCase().replace(/^[a-d][.、)]\s*/i, '');
+  if (q.type === 'single_choice') return String(ans).trim().toUpperCase() === q.answer.trim().toUpperCase();
+  return norm(ans) === norm(q.answer);
+}
+function submitCurrent() {
+  if (!session || session.submitted) return;
+  const q = currentQ();
+  const ans = (session.selected || '').trim();
+  if (!ans) {
+    showToast(q.type === 'single_choice' ? '先用 A–D 或 1–4 选一个答案' : '先输入答案，再提交', '', null, 1800);
+    return;
+  }
+  judgeCurrent(q, grade(q, ans), ans, 'auto');
+}
+function manualJudge(kind) {
+  if (!session || session.submitted) return;
+  const q = currentQ();
+  const ok = kind === 'correct';
+  judgeCurrent(q, ok, ok ? '[独立勾对]' : '[独立勾错]', 'manual');
+}
+function judgeCurrent(q, ok, answer, judgeMode) {
+  const snapshot = { ...q };
+  let nextDue;
+  if (ok) {
+    q.status = 'scheduled';
+    nextDue = addDays(TODAY, 5);
+    q.due = nextDue;
+  } else {
+    q.status = 'active';
+    nextDue = addDays(TODAY, 1);
+    q.due = nextDue;
+    q.lapses = (q.lapses || 0) + 1;
+    if (q.lapses >= 3) q.leech = true;
+  }
+  session.submitted = true;
+  session.result = ok;
+  session.submittedAnswer = answer;
+  session.nextDue = nextDue;
+  report.total += 1;
+  if (ok) report.correct += 1; else report.wrong += 1;
+  report.items.push({ qid: q.qid, ok });
+  if (judgeMode === 'manual') {
+    undoState = { qid: q.qid, snapshot, index: session.index };
+    showToast(`已标记${ok ? '答对' : '答错'}，可在 5 秒内撤销`, '撤销', undoJudge, 5000);
+  }
+  render();
+  if (mode === 'after') {
+    const actions = app.querySelector('.mn-session-actions');
+    if (actions) actions.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+}
+function undoJudge() {
+  if (!undoState) return;
+  const { qid, snapshot, index } = undoState;
+  const q = questionByQid(qid);
+  if (q) Object.assign(q, snapshot);
+  if (session && session.index === index) {
+    session.submitted = false;
+    session.result = null;
+    session.submittedAnswer = '';
+    session.nextDue = '';
+  }
+  if (report && report.items.length) {
+    const last = report.items.pop();
+    report.total -= 1;
+    if (last.ok) report.correct -= 1; else report.wrong -= 1;
+  }
+  undoState = null;
+  clearTimeout(toastTimer);
+  toastRoot.innerHTML = '';
+  toastAction = null;
+  render(true);
+  showToast('已撤销这次标记', '', null, 1600);
+}
+function nextQuestion() {
+  if (!session || !session.submitted) return;
+  if (session.index + 1 >= session.items.length) { finishSession(); return; }
+  session.index += 1;
+  session.selected = '';
+  session.submitted = false;
+  session.result = null;
+  session.submittedAnswer = '';
+  session.nextDue = '';
+  manualOpen = false;
+  undoState = null;
+  render();
+  if (mode === 'after') {
+    const q = currentQ();
+    if (q && q.type !== 'single_choice') {
+      const input = app.querySelector('[data-text-answer]');
+      if (input) input.focus();
+    }
+  }
+}
+function finishSession() {
+  if (!session) { tab = 'home'; render(); return; }
+  const total = report ? report.total : 0;
+  const correct = report ? report.correct : 0;
+  session = null;
+  manualOpen = false;
+  undoState = null;
+  focusMode = false;
+  if (mode === 'after' && report && report.total > 0) {
+    tab = 'complete';
+    render();
+    return;
+  }
+  tab = 'home';
+  render();
+  if (mode === 'before') showToast(`本轮已记录：${total} 题，答对 ${correct}`, '', null, 2400);
+}
+function retryWrong() {
+  if (!report) return;
+  const qids = report.items.filter((i) => !i.ok).map((i) => i.qid).filter((qid) => questionByQid(qid));
+  startSession(qids);
+}
+
+/* Toast：带可选操作按钮（撤销走这里，模仿带操作的 Notice） */
+function showToast(text, actionLabel, onAction, duration = 2400) {
+  clearTimeout(toastTimer);
+  toastRoot.innerHTML = `<div class="demo-toast" role="status"><span>${esc(text)}</span>${actionLabel ? `<button type="button" class="demo-toast-action" data-toast-action>${esc(actionLabel)}</button>` : ''}</div>`;
+  toastAction = onAction || null;
+  toastTimer = setTimeout(() => {
+    toastRoot.innerHTML = '';
+    toastAction = null;
+    if (session && session.submitted) undoState = null;
+  }, duration);
+}
+
+/* ============================================================
+ * 11. 事件
+ * ============================================================ */
+const stage = document.getElementById('window');
+stage.addEventListener('click', () => {
+  if (tab === 'review' && session) {
+    stats.clicks += 1;
+    updateCounters();
+  }
+}, true);
+
+app.addEventListener('click', (e) => {
+  if (ddOpen && !e.target.closest('.mn-dropdown')) {
+    ddOpen = false;
+    updateDropdown();
+  }
+  const t = e.target.closest('button, [data-open-detail]');
+  if (!t || !app.contains(t)) return;
+  if (t.dataset.modeBtn) return;
+  if (t.dataset.tab) {
+    if (t.dataset.tab === 'notebook') { showToast('Demo 只演示「今日复习」与作答回路', '', null, 2000); return; }
+    if (session) {
+      if (mode === 'after') { modal = { type: 'confirm' }; renderModal(); }
+      else { finishSession(); }
+      return;
+    }
+    tab = 'home';
+    render();
+    return;
+  }
+  if (t.dataset.act) {
+    if (t.dataset.act === 'more') showToast('更多：数据文件已收进设置页，顶栏只留日常入口', '', null, 2200);
+    else showToast('Demo 只演示作答回路，这个入口在正式插件里保持原样', '', null, 2000);
+    return;
+  }
+  if (t.dataset.bankCard) { homeFilter = t.dataset.bankCard; ddOpen = false; render(); return; }
+  if (t.dataset.ddToggle !== undefined) { ddOpen = !ddOpen; updateDropdown(); return; }
+  if (t.dataset.ddValue !== undefined) { homeTag = t.dataset.ddValue; ddOpen = false; render(); return; }
+  if (t.dataset.startReview !== undefined) { startFromCta(); return; }
+  if (t.dataset.openDetail) { modal = { type: 'detail', qid: t.dataset.openDetail }; renderModal(); return; }
+  if (t.dataset.history || t.dataset.goto || t.dataset.historySession !== undefined) {
+    showToast('Demo 未实现：作答记录 / 跳转卷子（正式插件里是现成弹窗）', '', null, 2000);
+    return;
+  }
+  if (t.dataset.choose) {
+    if (!session || session.submitted) return;
+    session.selected = t.dataset.choose;
+    render(true);
+    return;
+  }
+  if (t.dataset.submit !== undefined) { submitCurrent(); return; }
+  if (t.dataset.manual) { manualJudge(t.dataset.manual); return; }
+  if (t.dataset.manualToggle !== undefined) { manualOpen = !manualOpen; render(true); return; }
+  if (t.dataset.next !== undefined) { nextQuestion(); return; }
+  if (t.dataset.focusToggle !== undefined) { focusMode = !focusMode; render(true); return; }
+  if (t.dataset.finish !== undefined) { finishSession(); return; }
+  if (t.dataset.retryWrong !== undefined) { retryWrong(); return; }
+  if (t.dataset.goHome !== undefined) { tab = 'home'; render(); return; }
+});
+
+app.addEventListener('input', (e) => {
+  const t = e.target;
+  if (t.matches('[data-home-search]')) {
+    homeQuery = t.value;
+    updateHomeList();
+    return;
+  }
+  if (t.matches('[data-text-answer]')) {
+    if (session) session.selected = t.value;
+  }
+});
+
+modalRoot.addEventListener('click', (e) => {
+  const t = e.target.closest('button, [data-overlay]');
+  if (!t) return;
+  if (t.dataset.overlay !== undefined && e.target !== t) return;
+  if (t.dataset.close !== undefined || t.dataset.overlay !== undefined) {
+    modal = null;
+    renderModal();
+    return;
+  }
+  if (t.dataset.practice) {
+    const qid = t.dataset.practice;
+    modal = null;
+    renderModal();
+    startSession([qid]);
+    return;
+  }
+  if (t.dataset.confirmFinish !== undefined) {
+    modal = null;
+    renderModal();
+    finishSession();
+  }
+});
+
+toastRoot.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-toast-action]');
+  if (!b || !toastAction) return;
+  const action = toastAction;
+  toastAction = null;
+  action();
+});
+
+function countKey() {
+  stats.keys += 1;
+  updateCounters();
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    if (modal) { modal = null; renderModal(); e.preventDefault(); return; }
+    if (ddOpen) { ddOpen = false; updateDropdown(); return; }
+    if (mode === 'after' && tab === 'review' && session) {
+      modal = { type: 'confirm' };
+      renderModal();
+      e.preventDefault();
+    }
+    return;
+  }
+  if (mode !== 'after' || tab !== 'review' || !session || modal) return;
+  const target = e.target;
+  const isText = target && target.matches && target.matches('input, textarea');
+  if (isText && target.matches('[data-text-answer]')) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      countKey();
+      submitCurrent();
+    }
+    return;
+  }
+  if (isText) return; // 不抢搜索框与其他输入
+  const q = currentQ();
+  if (!q) return;
+  if (!session.submitted) {
+    const k = e.key.toLowerCase();
+    let choice = '';
+    if (k.length === 1 && 'abcd'.includes(k)) choice = k.toUpperCase();
+    else if (['1', '2', '3', '4'].includes(k)) choice = ['A', 'B', 'C', 'D'][Number(k) - 1];
+    if (choice && q.type === 'single_choice' && q.options.some((o) => o.trim().charAt(0).toUpperCase() === choice)) {
+      e.preventDefault();
+      countKey();
+      session.selected = choice;
+      render(true);
+      return;
+    }
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      if (q.type !== 'single_choice' || session.selected) {
+        countKey();
+        submitCurrent();
+      } else {
+        showToast('先用 A–D 或 1–4 选一个答案', '', null, 1600);
+      }
+      return;
+    }
+  } else if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowRight') {
+    e.preventDefault();
+    countKey();
+    nextQuestion();
+  }
+});
+
+/* Demo 控制条 */
+document.querySelector('.demo-bar').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.modeBtn) { setMode(b.dataset.modeBtn); return; }
+  if (b.dataset.reset !== undefined) { resetAll(); }
+});
+
+/* ============================================================
+ * 12. 启动
+ * ============================================================ */
+DB = JSON.parse(JSON.stringify(SEED));
+homeFilter = 'all';
+render();
+</script>
+</body>
+</html>
