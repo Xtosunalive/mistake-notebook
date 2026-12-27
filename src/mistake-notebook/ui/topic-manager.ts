@@ -1,5 +1,5 @@
-import { App, Menu, Notice, setIcon } from "obsidian";
-import { belongsTo, catalog, topicIndex, topicPath, topics, UNCLASSIFIED, type KnowledgeChange } from "../domain/knowledge";
+import { App, Menu, Notice, TFile, setIcon } from "obsidian";
+import { belongsTo, catalog, topicIndex, topicNotePath, topicNoteTemplate, topicPath, topics, UNCLASSIFIED, type KnowledgeChange } from "../domain/knowledge";
 import { buildReviewQueue, type ReviewSessionItem } from "../domain/review-queue";
 import type { NotebookState, Question } from "../types";
 import { escapeHtml, questionDisplayTitle } from "../utils";
@@ -121,6 +121,43 @@ export class TopicManager extends AppModal {
     void this.apply(change, path).catch(error => new Notice(error.message));
   }
 
+  private async openTopicNote(path: string): Promise<void> {
+    const notePath = topicNotePath(path);
+    try {
+      const existing = this.app.vault.getAbstractFileByPath(notePath);
+      if (existing instanceof TFile) {
+        this.close();
+        await this.app.workspace.getLeaf(false).openFile(existing);
+        return;
+      }
+      if (existing) throw new Error(`${notePath} 不是笔记文件`);
+      new ConfirmActionModal(this.app, "新建知识点笔记？",
+        `库里还没有「${path}」的笔记，将在 ${notePath} 新建一份空白骨架，按简介、要点、说明与思考三段待填。`,
+        "新建并打开", () => void this.createTopicNote(path, notePath)).open();
+    } catch (error) {
+      new Notice(`打开知识点笔记失败：${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  private async createTopicNote(path: string, notePath: string): Promise<void> {
+    try {
+      await this.ensureFolder(notePath.split("/").slice(0, -1).join("/"));
+      const file = await this.app.vault.create(notePath, topicNoteTemplate(path));
+      this.close();
+      await this.app.workspace.getLeaf(false).openFile(file);
+    } catch (error) {
+      new Notice(`新建知识点笔记失败：${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  private async ensureFolder(folder: string): Promise<void> {
+    let current = "";
+    for (const part of folder.split("/").filter(Boolean)) {
+      current = current ? `${current}/${part}` : part;
+      if (!this.app.vault.getAbstractFileByPath(current)) await this.app.vault.createFolder(current);
+    }
+  }
+
   private renderTree(): void {
     const tree = this.contentEl.querySelector<HTMLElement>(".mn-topic-tree");
     const query = this.contentEl.querySelector<HTMLInputElement>("[data-find-topic]").value.trim().toLowerCase();
@@ -206,7 +243,7 @@ export class TopicManager extends AppModal {
     const pane = this.contentEl.querySelector<HTMLElement>(".mn-topic-questions");
     pane.innerHTML = `<div class="mn-topic-heading">
       <strong>${escapeHtml(path || "全部题目")}</strong>
-      ${path && path !== UNCLASSIFIED ? linkButton({ label: "改名字或位置", attrs: "data-topic-rename" }) + linkButton({ label: "合并到…", attrs: "data-topic-merge" }) : ""}
+      ${path && path !== UNCLASSIFIED ? linkButton({ label: "改名字或位置", attrs: "data-topic-rename" }) + linkButton({ label: "合并到…", attrs: "data-topic-merge" }) + linkButton({ label: "知识点笔记", attrs: "data-topic-note" }) : ""}
       ${actionButton({ label: items.length ? `练习 ${items.length} 题` : "暂无待复习题", attrs: "data-practice-topic" + (items.length ? "" : " disabled") })}
     </div>
     <label class="mn-topic-all"><input type="checkbox" data-select-all ${ids.size ? "" : "disabled"}>${ids.size ? `全选 ${ids.size} 题` : "全选"}${rate}</label>
@@ -215,6 +252,8 @@ export class TopicManager extends AppModal {
     if (rename) rename.onclick = () => this.rename(path);
     const merge = pane.querySelector<HTMLButtonElement>("[data-topic-merge]");
     if (merge) merge.onclick = () => this.merge(path);
+    const note = pane.querySelector<HTMLButtonElement>("[data-topic-note]");
+    if (note) note.onclick = () => void this.openTopicNote(path);
     pane.querySelector<HTMLButtonElement>("[data-practice-topic]").onclick = () => {
       if (this.state !== this.latest() || this.saving) {
         new Notice("题库正在更新，请重新打开知识点管理");
