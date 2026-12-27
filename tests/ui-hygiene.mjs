@@ -527,7 +527,9 @@ test("今日复习合并错题队列，只保留主入口和文件契约", () =>
   assert.doesNotMatch(home, /mn-home-hero|mn-home-kicker|今天先完成待复习题/, "首页大卡片应删除，只保留开始复习按钮");
   assert.match(home, /mn-text-seg/, "首页缺少下划线状态页签");
   assert.match(home, /filterPopover\(\{[\s\S]*?id: "mn-home-filter"/, "首页缺少筛选弹层");
-  assert.match(home, /<h2 class="mn-home-title">今日复习<\/h2>[\s\S]*?data-home-primary/, "开始复习按钮应位于今日复习标题行右上角");
+  assert.match(home, /class="mn-home-head"[\s\S]*?data-home-primary/, "开始复习按钮应位于今日复习操作行右上角");
+  assert.doesNotMatch(home, /mn-home-title|今日复习<\/h2>/, "今日复习页不再重复渲染页名标题，页名由主导航承担");
+  assert.doesNotMatch(css.get("components.css"), /\.mn-home-title\b/, "重复页名标题的样式应整链清理");
   const bankCard = home.slice(home.indexOf('id: "home-bank"'), home.indexOf('id: "home-bank"') + 320);
   assert.doesNotMatch(bankCard, /actions:/, "待复习列表标头不再放筛选与开始复习");
   assert.equal((home.match(/variant: "primary"/g) || []).length, 1, "今日复习每屏只允许一个实心主按钮");
