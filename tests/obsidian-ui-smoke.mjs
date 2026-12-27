@@ -187,27 +187,48 @@ try {
 
   evaluate(`(async()=>{const r=${ACTIVE_ROOT};r.querySelector('#mn-import-clear').click();document.querySelector('.mn-confirm-modal [data-confirm]').click();return 'PASS'})()`);
   openTab("home");
-  evaluate(`(()=>{const r=${ACTIVE_ROOT};const tabs=[...r.querySelectorAll('.mn-nav .mn-tab')].map(t=>t.textContent.trim());if(tabs.join('/')!=='今日复习/题库/学习分析')throw new Error('主导航不是三个名词页签：'+tabs.join('/'));if(r.querySelector('[data-tab=bank]'))throw new Error('错题队列不应再占主导航');const imp=r.querySelector('.mn-nav-import');if(!imp||!imp.textContent.includes('导入卷子'))throw new Error('主导航右侧缺少导入卷子主按钮');if(r.querySelector('[data-tab=vault]'))throw new Error('数据文件不应留在顶栏');if(r.querySelectorAll('.mn-header-actions .mn-icon-link').length)throw new Error('顶栏只应保留导入卷子主按钮');for(const row of r.querySelectorAll('.mn-bank-row')){if(row.scrollHeight>row.clientHeight+1)throw new Error('今日复习队列行内容被高度裁切');if(row.getBoundingClientRect().height<38)throw new Error('今日复习队列行高不足')}if(r.querySelectorAll('.mn-badge').length)throw new Error('主导航仍显示语义不清的计数徽章');if(r.querySelector('.mn-home-hero'))throw new Error('今日复习大卡片未删除');if(!r.querySelector('.mn-bank-list-card .mn-card-head [data-home-primary]'))throw new Error('开始复习按钮未放进列表标头');if(r.innerText.includes('还需答对'))throw new Error('界面仍残留「还需答对 N 次」文案');if(!r.querySelector('.mn-tag-dropdown .mn-dropdown-panel'))throw new Error('标签筛选未封装为自定义列表');return 'PASS'})()`);
+  evaluate(`(()=>{const r=${ACTIVE_ROOT};const tabs=[...r.querySelectorAll('.mn-nav .mn-tab')].map(t=>t.textContent.trim());if(tabs.join('/')!=='今日复习/题库/学习分析')throw new Error('主导航不是三个名词页签：'+tabs.join('/'));if(r.querySelector('[data-tab=bank]'))throw new Error('错题队列不应再占主导航');const imp=r.querySelector('.mn-nav-import');if(!imp||!imp.textContent.includes('导入卷子'))throw new Error('主导航右侧缺少导入卷子主按钮');if(r.querySelector('[data-tab=vault]'))throw new Error('数据文件不应留在顶栏');if(r.querySelectorAll('.mn-header-actions .mn-icon-link').length)throw new Error('顶栏只应保留导入卷子主按钮');for(const row of r.querySelectorAll('.mn-bank-row')){if(row.scrollHeight>row.clientHeight+1)throw new Error('今日复习队列行内容被高度裁切');if(row.getBoundingClientRect().height<38)throw new Error('今日复习队列行高不足')}if(r.querySelectorAll('.mn-badge').length)throw new Error('主导航仍显示语义不清的计数徽章');if(r.querySelector('.mn-home-hero'))throw new Error('今日复习大卡片未删除');const primary=r.querySelector('.mn-home-head [data-home-primary]');if(!primary)throw new Error('开始复习按钮未放进今日复习标题行');if(r.querySelector('.mn-bank-list-card .mn-card-head [data-home-primary]'))throw new Error('开始复习按钮不应留在列表卡头');if(r.innerText.includes('还需答对'))throw new Error('界面仍残留「还需答对 N 次」文案');const statusTabs=[...r.querySelectorAll('[data-bank-tab]')];if(statusTabs.map(t=>t.dataset.bankTab).join('/')!=='review/scheduled/leech/mastered')throw new Error('今日复习状态页签不是待复习/巩固中/多次答错/已掌握');if(!statusTabs.some(t=>t.classList.contains('is-active')))throw new Error('今日复习状态页签没有选中态');if(r.querySelector('.mn-stat-grid')||r.querySelector('.mn-tag-dropdown'))throw new Error('今日复习仍是旧状态卡或旧标签下拉');const anchor=r.querySelector('[data-filter-anchor="mn-home-filter"]');const filterPop=anchor?.querySelector('[data-filter-pop]');if(!anchor||!anchor.querySelector('[data-filter-toggle]')||!filterPop||!filterPop.hidden||!filterPop.querySelector('[data-filter-search]')||!filterPop.querySelector('[data-query]'))throw new Error('筛选弹层缺少知识点搜索或题干搜索');return 'PASS'})()`);
   paint();
-  evaluate(`(()=>{const r=${ACTIVE_ROOT};if(r.querySelector('.mn-confirm-modal')||r.querySelector('.mn-home-hero')||!r.querySelector('.mn-stat-grid')||!r.querySelector('.mn-bank-list-card .mn-card-head'))throw new Error('今日复习页未处于可截图状态');return 'PASS'})()`);
+  evaluate(`(()=>{const r=${ACTIVE_ROOT};if(r.querySelector('.mn-confirm-modal')||r.querySelector('.mn-home-hero')||!r.querySelector('.mn-home-head')||!r.querySelector('.mn-bank-list-card .mn-card-head')||!r.querySelector('[data-filter-toggle]'))throw new Error('今日复习页未处于可截图状态');return 'PASS'})()`);
   evaluate(`(() => {
     const root = ${ACTIVE_ROOT};
-    const search = root.querySelector('[data-home-search]');
-    const start = root.querySelector('[data-home-primary]');
     const count = () => root.querySelectorAll('.mn-bank-row').length;
     const total = count();
+    const anchor = () => root.querySelector('[data-filter-anchor="mn-home-filter"]');
+    anchor().querySelector('[data-filter-toggle]').click();
+    const pop = anchor().querySelector('[data-filter-pop]');
+    if (pop.hidden) throw new Error('筛选弹层未展开');
+    const search = pop.querySelector('[data-filter-search]');
+    if (!search) throw new Error('筛选弹层缺少知识点搜索');
+    const pointRows = () => [...pop.querySelectorAll('[data-home-point]')];
+    const allPoints = pointRows().length;
+    if (allPoints < 2) throw new Error('筛选弹层缺少知识点列表');
     search.value = '__no_match__';
     search.dispatchEvent(new InputEvent('input', { isComposing: true }));
-    if (count() !== total) throw new Error('组词期间提前更新列表');
+    if (pointRows().length !== allPoints) throw new Error('组词期间提前筛选知识点');
     search.dispatchEvent(new Event('compositionend'));
-    if (count() || !start.disabled) throw new Error('搜索无结果仍可开练');
-    root.querySelector('[data-home-search-clear]').click();
-    if (search !== root.querySelector('[data-home-search]') || count() !== total || !start.textContent.includes('（' + total + ' 题）')) {
-      throw new Error('清空搜索未保留输入框或开练题数有误');
+    if (pointRows().length || !pop.querySelector('.mn-pop-empty')) throw new Error('无匹配知识点缺少空状态');
+    search.value = '';
+    search.dispatchEvent(new Event('input'));
+    if (pointRows().length !== allPoints) throw new Error('清空知识点搜索未恢复列表');
+    const query = pop.querySelector('[data-query]');
+    if (!query) throw new Error('筛选弹层缺少搜题目输入框');
+    query.value = '__no_match__';
+    query.dispatchEvent(new InputEvent('input', { isComposing: true }));
+    if (count() !== total) throw new Error('组词期间提前更新列表');
+    query.dispatchEvent(new Event('compositionend'));
+    if (count() || !root.querySelector('[data-home-primary]').disabled) throw new Error('搜索无结果仍可开练');
+    const clear = root.querySelector('[data-home-search-clear]');
+    if (!clear) throw new Error('搜索无结果缺少清空筛选入口');
+    clear.click();
+    if (count() !== total || !root.querySelector('[data-home-primary]').textContent.includes('（' + total + ' 题）')) {
+      throw new Error('清空搜索未恢复列表或开练题数有误');
     }
+    if (anchor().querySelector('[data-query]').value !== '') throw new Error('清空搜索未清掉题干关键词');
+    if (!anchor().querySelector('[data-filter-pop]').hidden) throw new Error('清空筛选后弹层未收起');
     return 'PASS';
   })()`);
-  console.log("PASS 组词、局部搜索和开练题数");
+  console.log("PASS 筛选弹层知识点搜索、组词与开练题数");
   screenshot("home-light.png");
   evaluate(`(()=>{const r=${ACTIVE_ROOT};const start=r.querySelector('[data-home-primary]');if(!start||!start.textContent.startsWith('开始复习（')||!start.textContent.includes('题'))throw new Error('今日复习缺少带题数的开始复习入口');start.click();const session=r.querySelector('.mn-review-session');if(!session)throw new Error('开始复习后没有进入复习会话');if(!session.textContent.includes('第 1 /'))throw new Error('复习会话缺少题目进度');const cover=session.querySelector('.mn-review-cover');const prog=session.querySelector('.mn-cover-progress');if(!cover||!prog)throw new Error('复习封面缺少进度条');const cr=cover.getBoundingClientRect();const pr=prog.getBoundingClientRect();if(cr.bottom-pr.bottom<6)throw new Error('封面进度条仍贴底');if(pr.left-cr.left<12||cr.right-pr.right<12)throw new Error('封面进度条未内缩');const answer=session.querySelector('[data-session-answer]');if(!answer)throw new Error('复习会话缺少作答入口');if(answer.type==='radio'){answer.checked=true;answer.dispatchEvent(new Event('input',{bubbles:true}))}else{answer.value='test';answer.dispatchEvent(new Event('input',{bubbles:true}))}session.querySelector('[data-session-submit]')?.click();return 'PASS'})()`);
   await new Promise((resolve) => setTimeout(resolve, 400));
@@ -248,12 +269,12 @@ try {
 
   // 学习分析只保留成效、诊断和行动，趋势图承担时间变化，避免重复的热力图。
   openTab("review");
-  evaluate(`(()=>{const r=${ACTIVE_ROOT};if(!r.querySelector('.mn-analysis-canvas'))throw new Error('学习分析缺少按天折线图');if(!r.querySelector('.mn-analysis-tag-card'))throw new Error('学习分析缺少知识点诊断');if(!r.querySelector('.mn-analysis-action-card'))throw new Error('学习分析缺少复习行动');if(r.querySelector('.mn-pulse-card')||r.querySelector('.mn-day-detail-card')||r.querySelector('.mn-lane-row')||r.querySelector('.mn-curve-line')||r.querySelector('.mn-analysis-policy'))throw new Error('低价值热力图、泳道或策略模块仍在分析页');if(r.querySelector('table'))throw new Error('学习分析又退回表格');if(r.innerText.includes('错题队列'))throw new Error('优先处理卡片仍显示错题队列入口');if(r.querySelector('#mn-analysis-go-bank'))throw new Error('优先处理卡片仍保留错题队列按钮');for(const row of r.querySelectorAll('.mn-analysis-tag-row,.mn-analysis-action-row')){if(row.scrollHeight>row.clientHeight+1)throw new Error('学习分析列表行内容被高度裁切')}return 'PASS'})()`);
+  evaluate(`(()=>{const r=${ACTIVE_ROOT};if(!r.querySelector('.mn-analysis-canvas'))throw new Error('学习分析缺少按天折线图');if(!r.querySelector('.mn-analysis-tag-card'))throw new Error('学习分析缺少知识点诊断');if(!r.querySelector('.mn-analysis-action-card'))throw new Error('学习分析缺少复习行动');if(r.querySelector('.mn-pulse-card')||r.querySelector('.mn-day-detail-card')||r.querySelector('.mn-lane-row')||r.querySelector('.mn-curve-line')||r.querySelector('.mn-analysis-policy'))throw new Error('低价值热力图、泳道或策略模块仍在分析页');if(r.querySelector('table'))throw new Error('学习分析又退回表格');if(r.innerText.includes('错题队列'))throw new Error('优先处理卡片仍显示错题队列入口');if(r.querySelector('#mn-analysis-go-bank'))throw new Error('优先处理卡片仍保留错题队列按钮');if(r.querySelector('.mn-analysis-tag-card [data-manage-topics]')||r.querySelector('.mn-analysis-tag-footer'))throw new Error('管理知识点入口只应在题库，不应留在学习分析');if(r.querySelector('.mn-analysis-tag-bar')||r.querySelector('.mn-analysis-recent')||r.querySelector('.mn-analysis-sample'))throw new Error('分析页仍残留旧条形图或最近五次明细');for(const row of r.querySelectorAll('.mn-weak-row,.mn-analysis-action-row')){if(row.scrollHeight>row.clientHeight+2)throw new Error('学习分析列表行内容被高度裁切')}return 'PASS'})()`);
   console.log("PASS 学习分析只保留成效、诊断与行动");
 
   // 分析页的骨架对齐成效、诊断与行动，所有诊断模块跟随同一时间范围。
   evaluate(`(async()=>{const r=${ACTIVE_ROOT};const segs=[...r.querySelectorAll('[data-analysis-range]')];if(segs.length!==3)throw new Error('区间控件不是 7/30/90 三段：'+segs.length);if(!segs.some(b=>b.classList.contains('is-active')))throw new Error('区间控件没有选中态');if(r.querySelectorAll('.mn-kpi-card').length)throw new Error('作答统计不应再放 KPI 卡片');if(r.querySelector('[data-analysis-jump]'))throw new Error('分析页不应再有待优先处理 KPI');if(!r.querySelector('[data-analysis-tag-practice]'))throw new Error('薄弱知识点缺少直接练入口');if(!r.querySelector('[data-priority-practice]'))throw new Error('优先处理缺少直接练入口');if(r.querySelector('.mn-metric'))throw new Error('三个无意义的指标卡片仍在分析页');if(r.querySelector('.mn-pulse-card')||r.querySelector('.mn-day-detail-card'))throw new Error('低价值热力图或当天明细仍在分析页');if(!r.querySelector('.mn-analysis-tag-card'))throw new Error('缺少薄弱知识点诊断');if(!r.querySelector('.mn-analysis-action-card'))throw new Error('缺少下一步复习动作');if(r.innerText.includes('统计至'))throw new Error('分析页不应再显示统计截止日期文案');await new Promise(done=>setTimeout(done,900));const canvas=r.querySelector('.mn-analysis-canvas');if(!canvas)throw new Error('缺少作答统计折线图画布');if(canvas.width<100||canvas.height<100)throw new Error('折线图画布尺寸异常：'+canvas.width+'x'+canvas.height);const pixels=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;let painted=0;for(let i=3;i<pixels.length;i+=4){if(pixels[i]>0)painted+=1}if(painted<100)throw new Error('折线图没有绘制内容');r.querySelector('[data-analysis-range="30"]').click();await new Promise(done=>setTimeout(done,900));if(!r.querySelector('[data-analysis-range="30"]').classList.contains('is-active'))throw new Error('切换区间没有更新选中态');const nextCanvas=r.querySelector('.mn-analysis-canvas');if(!nextCanvas||nextCanvas===canvas)throw new Error('切换区间没有重建折线图');const nextPixels=nextCanvas.getContext('2d').getImageData(0,0,nextCanvas.width,nextCanvas.height).data;let nextPainted=0;for(let i=3;i<nextPixels.length;i+=4){if(nextPixels[i]>0)nextPainted+=1}if(nextPainted<100)throw new Error('切换区间后折线图没有重绘');r.querySelector('[data-analysis-range="7"]')?.click();await new Promise(done=>setTimeout(done,900));return 'PASS'})()`);
-  evaluate(`(() => {
+  evaluate(`(async () => {
     const root = ${ACTIVE_ROOT};
     const view = app.workspace.getLeavesOfType('${pluginId}')[0].view;
     const state = view.state;
@@ -291,74 +312,172 @@ try {
         const [rate] = view.analysisChart.data.datasets;
         if (rate.data.at(-1) !== 0 || rate.data.at(-2) !== null) throw new Error('正确率应区分答错和未作答');
         root.querySelector('[data-trend="total"]').click();
-        const chart = view.analysisChart;
-        const input = root.querySelector('[data-analysis-tag-search]');
-        root.querySelector('[data-tag-metric="rate"]').click();
-        if (!root.querySelector('.mn-analysis-tag-value').textContent.includes('100%')) throw new Error('错误率显示不正确');
-        if (root.querySelectorAll('.mn-analysis-tag-bar canvas').length !== 5) throw new Error('知识点条形图数量错误');
-        root.querySelector('[data-tag-metric="wrong"]').click();
-        root.querySelector('[data-analysis-tag-page="1"]').click();
-        if (root.querySelectorAll('.mn-analysis-tag-row').length !== 2) throw new Error('翻页数量错误');
-        input.value = '/6';
-        input.dispatchEvent(new Event('input'));
-        if (view.analysisChart !== chart || !input.isConnected || root.querySelectorAll('.mn-analysis-tag-row').length !== 1) {
-          throw new Error('知识点搜索或翻页重建了图表或输入框');
-        }
-        input.value = '';
-        input.dispatchEvent(new Event('input'));
       }
-      const click = selector => root.querySelector(selector).click();
-      click('[data-analysis-tag-practice="测试/0"]');
-      if (selected?.length !== 7) throw new Error('标签练习队列数量错误');
-      click('[data-priority-tab="leech"]');
-      click('[data-priority-page="1"]');
-      if (root.querySelectorAll('[data-analysis-item]').length !== 1) throw new Error('反复错翻页错误');
-      click('[data-priority-practice]');
+      // 薄弱知识点：自适应分页、排序菜单、搜索与折线日期点联动。
+      const weakCard = root.querySelector('.mn-analysis-tag-card');
+      const weakSize = Number(weakCard.querySelector('.mn-pager-size .mn-pager-num')?.textContent);
+      if (!(weakSize >= 5)) throw new Error('薄弱分页每页条数异常：' + weakSize);
+      if (root.querySelectorAll('.mn-weak-row').length !== Math.min(weakSize, 7)) throw new Error('薄弱首屏条数未按每页大小裁切');
+      const chart = view.analysisChart;
+      if (weakCard.querySelector('[data-analysis-tag-page="next"]')) {
+        weakCard.querySelector('[data-analysis-tag-page="next"]').click();
+        if (!weakCard.querySelector('.mn-pager').textContent.includes('2 /')) throw new Error('薄弱分页未切到第 2 页');
+        if (root.querySelectorAll('.mn-weak-row').length !== 7 - weakSize) throw new Error('薄弱第 2 页条数错误');
+        weakCard.querySelector('[data-analysis-tag-page="prev"]').click();
+      }
+      const sortToggle = weakCard.querySelector('[data-weak-sort-toggle]');
+      const sortMenu = weakCard.querySelector('[data-weak-sort-menu]');
+      if (!sortMenu.hidden) throw new Error('薄弱排序菜单默认应收起');
+      sortToggle.click();
+      if (sortMenu.hidden || sortToggle.getAttribute('aria-expanded') !== 'true' || !weakCard.classList.contains('is-dropdown-open')) {
+        throw new Error('薄弱排序菜单未展开或未解除裁切');
+      }
+      weakCard.querySelector('[data-tag-metric="rate"]').click();
+      if (sortToggle.textContent.trim() !== '按错误率' || !sortMenu.hidden || weakCard.classList.contains('is-dropdown-open') ||
+          weakCard.querySelector('[data-tag-metric="rate"]').getAttribute('aria-checked') !== 'true') {
+        throw new Error('薄弱排序切换按错误率失败');
+      }
+      sortToggle.click();
+      weakCard.querySelector('[data-tag-metric="wrong"]').click();
+      const searchRow = weakCard.querySelector('[data-analysis-search-row]');
+      const searchToggle = weakCard.querySelector('[data-tag-search-toggle]');
+      const input = weakCard.querySelector('[data-analysis-tag-search]');
+      if (!searchRow.hidden) throw new Error('薄弱搜索框默认应收起');
+      searchToggle.click();
+      if (searchRow.hidden || searchToggle.getAttribute('aria-expanded') !== 'true' || !searchToggle.classList.contains('is-active')) {
+        throw new Error('薄弱搜索图标未展开搜索框');
+      }
+      input.value = '/6';
+      input.dispatchEvent(new Event('input'));
+      if (view.analysisChart !== chart || !input.isConnected || root.querySelectorAll('.mn-weak-row').length !== 1 ||
+          root.querySelector('.mn-weak-leaf')?.textContent !== '6') {
+        throw new Error('薄弱搜索错误或重建了图表/输入框');
+      }
+      input.value = '';
+      input.dispatchEvent(new Event('input'));
+      if (root.querySelectorAll('.mn-weak-row').length !== Math.min(weakSize, 7)) throw new Error('清空薄弱搜索未恢复列表');
+      input.value = '__none__';
+      input.dispatchEvent(new Event('input'));
+      if (!root.querySelector('.mn-analysis-tag-card .mn-side-empty')?.textContent.includes('没有匹配')) throw new Error('薄弱搜索无结果缺少空状态');
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      if (!searchRow.hidden || searchToggle.getAttribute('aria-expanded') !== 'false' || input.value !== '') throw new Error('Esc 未收起薄弱搜索或未清空关键词');
+      if (root.querySelectorAll('.mn-weak-row').length !== Math.min(weakSize, 7)) throw new Error('Esc 收起后薄弱列表未恢复');
+      const clickChartPoint = async () => {
+        const current = view.analysisChart;
+        const meta = current.getDatasetMeta(0);
+        const point = meta.data[meta.data.length - 1];
+        const rect = current.canvas.getBoundingClientRect();
+        const event = new MouseEvent('click', { bubbles: true, clientX: rect.left + point.x, clientY: rect.top + point.y });
+        // 合成 MouseEvent 的 offsetX/offsetY 默认等于 clientX/clientY，Chart.js 会按 canvas 内偏移再算一次，需显式改成点坐标。
+        Object.defineProperty(event, 'offsetX', { value: point.x });
+        Object.defineProperty(event, 'offsetY', { value: point.y });
+        current.canvas.dispatchEvent(event);
+        // Chart.js 的 DOM 事件代理用 requestAnimationFrame 节流，等下一帧再读联动结果。
+        await new Promise(done => setTimeout(done, 140));
+      };
+      if (root.querySelector('.mn-day-tag')) throw new Error('未点日期前不应出现日标签');
+      await clickChartPoint();
+      const dayTag = root.querySelector('.mn-analysis-tag-card .mn-day-tag');
+      if (!dayTag || !dayTag.textContent.trim() || !root.querySelector('.mn-analysis-tag-card .mn-card-head').textContent.includes(dayTag.textContent.trim())) {
+        throw new Error('点折线日期点未切换当日薄弱口径');
+      }
+      dayTag.click();
+      if (root.querySelector('.mn-day-tag') || !root.querySelector('.mn-analysis-tag-card .mn-card-head').textContent.includes('近 7 天')) {
+        throw new Error('清除日标签未恢复区间口径');
+      }
+      root.querySelector('[data-analysis-range="30"]').click();
+      await new Promise(done => setTimeout(done, 900));
+      await clickChartPoint();
+      if (!root.querySelector('.mn-day-tag')) throw new Error('近 30 天日期点应可联动当日薄弱');
+      root.querySelector('[data-clear-analysis-day]').click();
+      if (root.querySelector('.mn-day-tag')) throw new Error('近 30 天日标签未清除');
+      root.querySelector('[data-analysis-range="90"]').click();
+      await new Promise(done => setTimeout(done, 900));
+      await clickChartPoint();
+      if (root.querySelector('.mn-day-tag') || view.selectedDay) throw new Error('近 90 天日期点不应联动');
+      root.querySelector('[data-analysis-range="7"]').click();
+      await new Promise(done => setTimeout(done, 900));
+      const weakPractice = root.querySelector('.mn-analysis-tag-card .mn-weak-practice');
+      if (!weakPractice) throw new Error('薄弱知识点缺少直接练入口');
+      const weakCount = Number((weakPractice.textContent.match(/([0-9]+)/) || [])[1]);
+      selected = null;
+      weakPractice.click();
+      if (selected?.length !== weakCount) throw new Error('练 N 题与开练队列数量不一致');
+      const leechTab = root.querySelector('[data-priority-tab="leech"]');
+      const returnedTab = root.querySelector('[data-priority-tab="returned"]');
+      if (!leechTab?.textContent.includes('累计答错') || !returnedTab?.textContent.includes('巩固到期')) throw new Error('优先复习页签不是累计答错/巩固到期');
+      if (leechTab.getAttribute('data-tip') !== '累计答错达到阈值的题' || returnedTab.getAttribute('data-tip') !== '巩固中且到期该复习的题') {
+        throw new Error('优先复习页签缺少规则说明浮层');
+      }
+      leechTab.click();
+      const priorityCard = root.querySelector('.mn-analysis-action-card');
+      const prioritySize = Number(priorityCard.querySelector('.mn-pager-size .mn-pager-num')?.textContent);
+      if (!(prioritySize >= 5)) throw new Error('优先复习每页条数异常：' + prioritySize);
+      if (root.querySelectorAll('[data-analysis-item]').length !== Math.min(prioritySize, 6)) throw new Error('优先复习首屏条数未按每页大小裁切');
+      if (priorityCard.querySelector('[data-priority-page="next"]')) {
+        priorityCard.querySelector('[data-priority-page="next"]').click();
+        if (root.querySelectorAll('[data-analysis-item]').length !== 6 - prioritySize) throw new Error('优先复习翻页数量错误');
+      }
+      const priorityRow = root.querySelector('[data-analysis-item]');
+      const rowQid = priorityRow?.dataset.analysisItem;
+      if (!rowQid) throw new Error('优先复习缺少题目行');
+      selected = null;
+      priorityRow.click();
+      if (selected?.length !== 1 || selected[0] !== rowQid) throw new Error('点优先复习题目应直接进入该题作答');
+      selected = null;
+      root.querySelector('[data-priority-practice]').click();
       if (selected.join() !== 'test-5,test-4,test-3,test-2,test-1,test-0') throw new Error('跨页练习题目或顺序错误');
-      const order = root.querySelector('.mn-analysis-action-card .mn-card-head-sub');
+      const order = priorityCard.querySelector('.mn-card-head-sub');
       if (!order.textContent.includes('答错次数')) throw new Error('缺少多次答错的排序依据');
-      click('[data-priority-tab="returned"]');
-      if (!order.textContent.includes('到期')) throw new Error('巩固到期的排序依据未更新');
-      click('[data-priority-practice]');
+      root.querySelector('[data-priority-tab="returned"]').click();
+      if (!priorityCard.querySelector('.mn-card-head-sub').textContent.includes('到期')) throw new Error('巩固到期的排序依据未更新');
+      selected = null;
+      root.querySelector('[data-priority-practice]').click();
       if (selected.join() !== 'test-6') throw new Error('巩固到期练习队列错误');
-      click('[data-priority-tab="leech"]');
-      // 同一知识点下重复答题，答错次数最多的知识点错误率只有 50%。
+      root.querySelector('[data-priority-tab="leech"]').click();
+      // 按答错次数与按错误率会排出不同顺序：语法/时态答错 2 次但错误率 25%，词汇/时态答错 1 次但错误率 100%。
       const timestamp = new Date().toISOString();
       state.questions[0].tags = ['语法/时态'];
       state.questions[1].tags = ['语法/时态'];
       state.questions[5].tags = ['词汇/时态'];
       state.attempts = [
-        {qid: 'test-0', timestamp, is_correct: false},
-        {qid: 'test-0', timestamp, is_correct: false},
-        {qid: 'test-0', timestamp, is_correct: true},
-        {qid: 'test-1', timestamp, is_correct: true},
-        ...[true, true, false, true, true, true].map(is_correct => ({qid: 'test-5', timestamp, is_correct})),
+        ...[false, false, true, true, true, true, true, true].map(is_correct => ({ qid: 'test-0', timestamp, is_correct })),
+        { qid: 'test-5', timestamp, is_correct: false },
       ];
       view.renderAnalysis(false);
-      const top = root.querySelector('.mn-analysis-tag-row');
-      if (top.querySelector('.mn-analysis-tag-name').textContent !== '语法/时态' ||
-          top.querySelector('.mn-analysis-sample').textContent !== '2 道题共答 4 次' ||
-          top.querySelector('.mn-analysis-tag-value strong').textContent !== '50%') {
-        throw new Error('同名知识点、不同题数或重复作答统计错误');
+      const ensureMetric = metric => {
+        const toggle = root.querySelector('[data-weak-sort-toggle]');
+        if (toggle.textContent.trim() === (metric === 'rate' ? '按错误率' : '按答错次数')) return;
+        toggle.click();
+        root.querySelector('[data-tag-metric="' + metric + '"]').click();
+      };
+      ensureMetric('wrong');
+      let top = root.querySelector('.mn-weak-row');
+      if (!top || top.querySelector('.mn-weak-topic').title !== '语法/时态' || !top.querySelector('.mn-weak-rate').textContent.includes('25%')) {
+        throw new Error('按答错次数排序或错误率统计错误');
       }
-      const bar = view.analysisCards.bars[0];
-      if (bar.data.datasets[0].data[0] !== 0.5 || bar.options.scales.x.max !== 1) throw new Error('错误率图误用答错次数排名');
-      const recent = root.querySelectorAll('[data-analysis-item="test-5"] .mn-analysis-recent [data-icon]');
-      if (Array.from(recent, icon => icon.dataset.icon).join() !== 'check,x,check,check,check') throw new Error('最近五次作答顺序或数量错误');
+      ensureMetric('rate');
+      top = root.querySelector('.mn-weak-row');
+      if (!top || top.querySelector('.mn-weak-topic').title !== '词汇/时态' || !top.querySelector('.mn-weak-rate').textContent.includes('100%')) {
+        throw new Error('切换按错误率未重排');
+      }
+      ensureMetric('wrong');
+      if (root.querySelector('.mn-analysis-recent')) throw new Error('优先复习不应再显示最近五次明细');
       state.cards = state.cards.filter(card => !card.is_leech);
       view.renderAnalysis(false);
       if (!root.querySelector('[data-priority-tab="returned"][aria-pressed="true"]')) throw new Error('只有巩固题时应直接展示可复习的题目');
       state.cards = [];
       view.renderAnalysis(false);
-      if (!root.querySelector('[data-priority-practice]').disabled || !root.querySelector('[data-analysis-tag-practice]').disabled) {
+      if (!root.querySelector('[data-priority-practice]').disabled || [...root.querySelectorAll('.mn-analysis-tag-card .mn-weak-practice')].some(button => !button.disabled)) {
         throw new Error('无待练题目时应禁用练习按钮');
       }
       state.attempts = [];
       view.renderAnalysis(false);
-      if (root.querySelector('[data-analysis-tag-search]') || !root.querySelector('.mn-analysis-tag-footer [data-manage-topics]')) {
-        throw new Error('知识点空列表应保留管理入口并收起搜索框');
+      if (!root.querySelector('.mn-analysis-tag-card .mn-side-empty')?.textContent.includes('暂无已分类的错题') ||
+          !root.querySelector('[data-analysis-search-row]').hidden || root.querySelector('.mn-analysis-tag-card [data-manage-topics]')) {
+        throw new Error('薄弱空列表状态或入口收口异常');
       }
-      if (view.analysisChart || root.querySelector('canvas,.mn-trend-summary') || !root.querySelector('[data-analysis-home]')) throw new Error('空态异常');
+      if (view.analysisChart || root.querySelector('canvas,.mn-trend-summary') || !root.querySelector('.mn-chart-empty [data-analysis-home]')) throw new Error('空态异常');
     } finally {
       view.startReviewSubset = startReview;
       Object.assign(state, original);
@@ -367,14 +486,19 @@ try {
     return 'PASS';
   })()`);
   console.log("PASS 7/30/90 天、知识点排序与搜索、分组翻页与开练队列、空态");
+  openTab("notebook");
   evaluate(`(async () => {
     const root = ${ACTIVE_ROOT};
-    const view = app.workspace.getLeavesOfType('${pluginId}')[0].view;
     root.querySelector('[data-manage-topics]').click();
     const manager = document.querySelector('.mn-topic-manager');
     if (!manager || !manager.querySelector('[data-topic="未分类"]')) throw new Error('缺少未分类入口');
     manager.querySelector('[data-topic]:not([data-topic=""]):not([data-topic="未分类"])').click();
-    if (manager.querySelector('[data-topic-menu]')?.textContent.trim() !== '更多操作') throw new Error('知识点菜单缺少可见文字');
+    if (!manager.querySelector('.mn-topic-heading [data-topic-rename]') || !manager.querySelector('.mn-topic-heading [data-topic-merge]')) {
+      throw new Error('管理页缺少改名字或位置/合并到入口');
+    }
+    if (manager.querySelector('[data-topic-menu]')) throw new Error('管理页不应再留更多操作菜单');
+    const pagerText = manager.querySelector('.mn-topic-pager .mn-pager')?.textContent || '';
+    if (!/每页 [0-9]+ 条/.test(pagerText)) throw new Error('知识点管理缺少自适应分页条：' + pagerText);
     manager.querySelector('[data-topic=""]').click();
     const select = manager.querySelector('[data-select-all]');
     select.click();
@@ -385,16 +509,18 @@ try {
     editor.querySelector('[data-cancel]').click();
     manager.closest('.modal').querySelector('.modal-header-button').click();
     await new Promise(done => setTimeout(done, 160));
-    if (document.querySelector('.mn-topic-manager') || !view.analysisChart) throw new Error('关闭管理后未回到分析页');
+    if (document.querySelector('.mn-topic-manager') || !root.querySelector('.mn-library-top')) throw new Error('关闭管理后未回到题库');
     return 'PASS';
   })()`);
   console.log("PASS 知识点管理、批量选择与单题编辑入口");
+  openTab("review");
+  evaluate(`(()=>{const r=${ACTIVE_ROOT};if(!r.querySelector('.mn-analysis-tag-card')||!r.querySelector('.mn-analysis-action-card')||!r.querySelector('.mn-analysis-canvas'))throw new Error('返回学习分析失败');return 'PASS'})()`);
   console.log("PASS 学习分析骨架含统一区间、成效指标、诊断与行动");
   screenshot("review-light.png");
 
   // 今日复习合并原错题队列，分析页提供诊断入口。
   openTab("home");
-  evaluate(`(()=>{const r=${ACTIVE_ROOT};const txt=r.innerText||'';if(/本轮概览|最近轮次|轮次完成记录/.test(txt))throw new Error('今日复习仍混入轮次与概览');if(r.querySelectorAll('.mn-stat-btn').length!==4)throw new Error('今日复习的 4 张状态筛选卡丢失');if(!r.querySelector('.mn-stat-btn.is-active'))throw new Error('今日复习没有选中的状态卡');if(!r.querySelector('.mn-bank-row'))throw new Error('今日复习列表为空');return 'PASS'})()`);
+  evaluate(`(()=>{const r=${ACTIVE_ROOT};const txt=r.innerText||'';if(/本轮概览|最近轮次|轮次完成记录/.test(txt))throw new Error('今日复习仍混入轮次与概览');const tabs=[...r.querySelectorAll('[data-bank-tab]')];if(tabs.length!==4)throw new Error('今日复习的 4 个状态页签丢失');if(!tabs.some(tab=>tab.classList.contains('is-active')))throw new Error('今日复习没有选中的状态页签');if(!r.querySelector('.mn-home-head [data-home-primary]')||!r.querySelector('[data-filter-anchor="mn-home-filter"]'))throw new Error('今日复习缺少标题行开始复习或筛选入口');if(!r.querySelector('.mn-bank-row'))throw new Error('今日复习列表为空');return 'PASS'})()`);
   console.log("PASS 今日复习合并错题队列");
 
   evaluate(`(()=>{const r=${ACTIVE_ROOT};const detail=[...r.querySelectorAll('[data-question-detail]')].find((item)=>Number(item.getAttribute('data-question-link-count')||0)>1);if(!detail)throw new Error('错题库缺少跨卷题目详情入口');detail.click();const modal=document.querySelector('.mn-question-detail');if(!modal)throw new Error('题目详情弹窗未打开');if(!modal.querySelector('[data-detail-practice]'))throw new Error('题目详情缺少练这题按钮');const papers=modal.querySelectorAll('[data-detail-jump]');if(papers.length<2)throw new Error('跨卷题目没有展示全部关联卷子：'+papers.length);const target=papers[1].getAttribute('data-detail-jump');if(!target)throw new Error('关联卷子缺少跳转标识');papers[1].click();return target})()`);
@@ -437,20 +563,38 @@ try {
 
   openTab("home");
 
-  // 从界面选择真实存在、但没有已掌握题目的标签。不存在的标签会被自动重置为全部。
+  // 从界面选择真实存在、但没有已掌握题目的知识点，验证空状态与清空筛选恢复。
   evaluate(`(() => {
     const root = ${ACTIVE_ROOT};
-    root.querySelector('[data-bank-card="mastered"]').click();
-    const count = root.querySelectorAll('.mn-tag-dropdown [data-dropdown-value]').length;
-    for (let i = 1; i < count; i++) {
-      root.querySelector('#mn-bank-tag').click();
-      root.querySelectorAll('.mn-tag-dropdown [data-dropdown-value]')[i].click();
-      if (!root.querySelector('.mn-bank-row')) break;
+    root.querySelector('[data-bank-tab="mastered"]').click();
+    const toggle = () => root.querySelector('[data-filter-anchor="mn-home-filter"] [data-filter-toggle]');
+    const pop = () => root.querySelector('[data-filter-anchor="mn-home-filter"] [data-filter-pop]');
+    toggle().click();
+    const tags = [...pop().querySelectorAll('[data-home-point]')].map(button => button.dataset.homePoint).filter(Boolean);
+    if (!tags.length) throw new Error('筛选弹层缺少知识点');
+    let emptyWithTag = false;
+    for (const tag of tags) {
+      if (pop().hidden) toggle().click();
+      const option = [...pop().querySelectorAll('[data-home-point]')].find(button => button.dataset.homePoint === tag);
+      if (!option) continue;
+      option.click();
+      if (!root.querySelectorAll('.mn-bank-row').length && root.querySelector('.mn-bank-list .mn-empty')) {
+        emptyWithTag = true;
+        break;
+      }
     }
-    if (!root.querySelector('.mn-bank-list .mn-side-empty')?.textContent.trim()) throw new Error('筛选无结果时缺少空状态');
-    root.querySelector('#mn-bank-tag').click();
-    root.querySelector('.mn-tag-dropdown [data-dropdown-value="all"]').click();
-    root.querySelector('[data-bank-card="review"]').click();
+    if (!emptyWithTag) throw new Error('筛选无结果时缺少空状态');
+    const emptyText = root.querySelector('.mn-bank-list .mn-empty')?.textContent || '';
+    if (!emptyText.includes('没有匹配的错题')) throw new Error('筛选无结果空状态文案不对：' + emptyText);
+    const clear = root.querySelector('[data-home-search-clear]');
+    if (!clear) throw new Error('筛选无结果缺少清空筛选入口');
+    clear.click();
+    toggle().click();
+    if (pop().hidden) throw new Error('清空筛选后无法重新打开筛选弹层');
+    const all = pop().querySelector('[data-home-point=""]');
+    if (!all || all.getAttribute('aria-pressed') !== 'true') throw new Error('清空筛选未回到全部知识点');
+    toggle().click();
+    root.querySelector('[data-bank-tab="review"]').click();
     if (!root.querySelector('.mn-bank-row')) throw new Error('清除筛选后列表未恢复');
     return 'PASS';
   })()`);
