@@ -110,7 +110,9 @@ export function paperListItem(paper: Paper, questionCount: number, wrongCount: n
 
 export interface CollapsibleCardOptions {
   id: string;
-  title: string;
+  title?: string;
+  /** 标头左侧自定义内容（如下划线指标页签）；提供时替代标题文本。 */
+  headLead?: string;
   subtitle?: string;
   actions?: string;
   body: string;
@@ -134,7 +136,8 @@ export function collapsibleCard(options: CollapsibleCardOptions): string {
   const titleAttr = options.titleAttr ? ` title="${escapeHtml(options.titleAttr)}"` : "";
   return `<section class="${classes}" data-collapse-card="${escapeHtml(options.id)}">
     <div class="mn-card-head" data-card-head="${escapeHtml(options.id)}" role="heading" aria-level="2" tabindex="0" aria-expanded="${!collapsed}">
-      <span class="mn-card-head-title"${titleAttr}>${options.title}</span>
+      ${options.title ? `<span class="mn-card-head-title"${titleAttr}>${options.title}</span>` : ""}
+      ${options.headLead ? `<div class="mn-card-head-lead">${options.headLead}</div>` : ""}
       ${options.subtitle ? `<span class="mn-card-head-sub">${escapeHtml(options.subtitle)}</span>` : ""}
       ${options.actions ? `<div class="mn-card-head-actions" data-card-actions>${options.actions}</div>` : ""}
     </div>

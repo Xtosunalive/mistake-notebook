@@ -273,7 +273,7 @@ try {
   console.log("PASS 学习分析只保留成效、诊断与行动");
 
   // 分析页的骨架对齐成效、诊断与行动，所有诊断模块跟随同一时间范围。
-  evaluate(`(async()=>{const r=${ACTIVE_ROOT};const segs=[...r.querySelectorAll('[data-analysis-range]')];if(segs.length!==3)throw new Error('区间控件不是 7/30/90 三段：'+segs.length);if(!segs.some(b=>b.classList.contains('is-active')))throw new Error('区间控件没有选中态');if(r.querySelectorAll('.mn-kpi-card').length)throw new Error('作答统计不应再放 KPI 卡片');if(r.querySelector('[data-analysis-jump]'))throw new Error('分析页不应再有待优先处理 KPI');if(!r.querySelector('[data-analysis-tag-practice]'))throw new Error('薄弱知识点缺少直接练入口');if(!r.querySelector('[data-priority-practice]'))throw new Error('优先处理缺少直接练入口');if(r.querySelector('.mn-metric'))throw new Error('三个无意义的指标卡片仍在分析页');if(r.querySelector('.mn-pulse-card')||r.querySelector('.mn-day-detail-card'))throw new Error('低价值热力图或当天明细仍在分析页');if(!r.querySelector('.mn-analysis-tag-card'))throw new Error('缺少薄弱知识点诊断');if(!r.querySelector('.mn-analysis-action-card'))throw new Error('缺少下一步复习动作');if(r.innerText.includes('统计至'))throw new Error('分析页不应再显示统计截止日期文案');await new Promise(done=>setTimeout(done,900));const canvas=r.querySelector('.mn-analysis-canvas');if(!canvas)throw new Error('缺少作答统计折线图画布');if(canvas.width<100||canvas.height<100)throw new Error('折线图画布尺寸异常：'+canvas.width+'x'+canvas.height);const pixels=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;let painted=0;for(let i=3;i<pixels.length;i+=4){if(pixels[i]>0)painted+=1}if(painted<100)throw new Error('折线图没有绘制内容');r.querySelector('[data-analysis-range="30"]').click();await new Promise(done=>setTimeout(done,900));if(!r.querySelector('[data-analysis-range="30"]').classList.contains('is-active'))throw new Error('切换区间没有更新选中态');const nextCanvas=r.querySelector('.mn-analysis-canvas');if(!nextCanvas||nextCanvas===canvas)throw new Error('切换区间没有重建折线图');const nextPixels=nextCanvas.getContext('2d').getImageData(0,0,nextCanvas.width,nextCanvas.height).data;let nextPainted=0;for(let i=3;i<nextPixels.length;i+=4){if(nextPixels[i]>0)nextPainted+=1}if(nextPainted<100)throw new Error('切换区间后折线图没有重绘');r.querySelector('[data-analysis-range="7"]')?.click();await new Promise(done=>setTimeout(done,900));return 'PASS'})()`);
+  evaluate(`(async()=>{const r=${ACTIVE_ROOT};const segs=[...r.querySelectorAll('.mn-overview-card .mn-card-head [data-analysis-range]')];if(segs.length!==3)throw new Error('区间控件不是 7/30/90 三段：'+segs.length);if(!segs.every(b=>b.classList.contains('mn-text-seg-btn')))throw new Error('区间控件应改为下划线页签');if(!segs.some(b=>b.classList.contains('is-active')))throw new Error('区间控件没有选中态');const metrics=[...r.querySelectorAll('.mn-overview-card .mn-card-head [data-trend]')];if(metrics.length!==3||!metrics.some(b=>b.classList.contains('is-active')))throw new Error('指标页签不是 3 个下划线页签');if(r.querySelector('.mn-trend-summary,.mn-chart-head'))throw new Error('趋势数值卡或图例标题仍在');if(r.querySelectorAll('.mn-kpi-card').length)throw new Error('作答统计不应再放 KPI 卡片');if(r.querySelector('[data-analysis-jump]'))throw new Error('分析页不应再有待优先处理 KPI');if(!r.querySelector('[data-analysis-tag-practice]'))throw new Error('薄弱知识点缺少直接练入口');if(!r.querySelector('[data-priority-practice]'))throw new Error('优先处理缺少直接练入口');if(r.querySelector('.mn-metric'))throw new Error('三个无意义的指标卡片仍在分析页');if(r.querySelector('.mn-pulse-card')||r.querySelector('.mn-day-detail-card'))throw new Error('低价值热力图或当天明细仍在分析页');if(!r.querySelector('.mn-analysis-tag-card'))throw new Error('缺少薄弱知识点诊断');if(!r.querySelector('.mn-analysis-action-card'))throw new Error('缺少下一步复习动作');if(r.innerText.includes('统计至'))throw new Error('分析页不应再显示统计截止日期文案');await new Promise(done=>setTimeout(done,900));const canvas=r.querySelector('.mn-analysis-canvas');if(!canvas)throw new Error('缺少作答统计折线图画布');if(canvas.width<100||canvas.height<100)throw new Error('折线图画布尺寸异常：'+canvas.width+'x'+canvas.height);const pixels=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;let painted=0;for(let i=3;i<pixels.length;i+=4){if(pixels[i]>0)painted+=1}if(painted<100)throw new Error('折线图没有绘制内容');r.querySelector('[data-analysis-range="30"]').click();await new Promise(done=>setTimeout(done,900));if(!r.querySelector('[data-analysis-range="30"]').classList.contains('is-active'))throw new Error('切换区间没有更新选中态');const nextCanvas=r.querySelector('.mn-analysis-canvas');if(!nextCanvas||nextCanvas===canvas)throw new Error('切换区间没有重建折线图');const nextPixels=nextCanvas.getContext('2d').getImageData(0,0,nextCanvas.width,nextCanvas.height).data;let nextPainted=0;for(let i=3;i<nextPixels.length;i+=4){if(nextPixels[i]>0)nextPainted+=1}if(nextPainted<100)throw new Error('切换区间后折线图没有重绘');r.querySelector('[data-analysis-range="7"]')?.click();await new Promise(done=>setTimeout(done,900));return 'PASS'})()`);
   evaluate(`(async () => {
     const root = ${ACTIVE_ROOT};
     const view = app.workspace.getLeavesOfType('${pluginId}')[0].view;
@@ -296,12 +296,15 @@ try {
       state.attempts = [{qid: 'test-0', timestamp: new Date().toISOString(), is_correct: false}];
       for (const days of [90, 30, 7]) {
         root.querySelector('[data-analysis-range="' + days + '"]').click();
-        const [daily, mean] = view.analysisChart.data.datasets;
-        const average = Number((1 / days).toFixed(1));
-        if (daily.data.length !== days || daily.data.at(-1) !== 1 || mean.data.some(n => n !== average)) {
-          throw new Error('区间作答或均值错误');
+        const datasets = view.analysisChart.data.datasets;
+        const [daily] = datasets;
+        if (datasets.length !== 1 || daily.data.length !== days || daily.data.at(-1) !== 1) {
+          throw new Error('区间作答趋势数据错误');
         }
         root.querySelector('[data-trend="wrong"]').click();
+        if (!root.querySelector('[data-trend="wrong"]').classList.contains('is-active') || root.querySelector('[data-trend="total"]').classList.contains('is-active')) {
+          throw new Error('切换指标未更新下划线页签选中态');
+        }
         const [wrong] = view.analysisChart.data.datasets;
         if (wrong.label !== '每日答错' || wrong.data.at(-1) !== 1) throw new Error('答错趋势错误');
         root.querySelector('[data-trend="accuracy"]').click();
@@ -355,24 +358,24 @@ try {
       }
       input.value = '';
       input.dispatchEvent(new Event('input'));
-      if (root.querySelectorAll('.mn-weak-row').length !== Math.min(weakSize, 7)) throw new Error('清空薄弱搜索未恢复列表');
+      const restoredSize = Number(weakCard.querySelector('.mn-pager-size .mn-pager-num')?.textContent);
+      if (!(restoredSize >= 5) || root.querySelectorAll('.mn-weak-row').length !== Math.min(restoredSize, 7)) throw new Error('清空薄弱搜索未恢复列表');
       input.value = '__none__';
       input.dispatchEvent(new Event('input'));
       if (!root.querySelector('.mn-analysis-tag-card .mn-side-empty')?.textContent.includes('没有匹配')) throw new Error('薄弱搜索无结果缺少空状态');
       input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       if (!searchRow.hidden || searchToggle.getAttribute('aria-expanded') !== 'false' || input.value !== '') throw new Error('Esc 未收起薄弱搜索或未清空关键词');
-      if (root.querySelectorAll('.mn-weak-row').length !== Math.min(weakSize, 7)) throw new Error('Esc 收起后薄弱列表未恢复');
+      const closedSize = Number(weakCard.querySelector('.mn-pager-size .mn-pager-num')?.textContent);
+      if (!(closedSize >= 5) || root.querySelectorAll('.mn-weak-row').length !== Math.min(closedSize, 7)) throw new Error('Esc 收起后薄弱列表未恢复');
       const clickChartPoint = async () => {
         const current = view.analysisChart;
         const meta = current.getDatasetMeta(0);
         const point = meta.data[meta.data.length - 1];
         const rect = current.canvas.getBoundingClientRect();
-        const event = new MouseEvent('click', { bubbles: true, clientX: rect.left + point.x, clientY: rect.top + point.y });
-        // 合成 MouseEvent 的 offsetX/offsetY 默认等于 clientX/clientY，Chart.js 会按 canvas 内偏移再算一次，需显式改成点坐标。
-        Object.defineProperty(event, 'offsetX', { value: point.x });
-        Object.defineProperty(event, 'offsetY', { value: point.y });
-        current.canvas.dispatchEvent(event);
-        // Chart.js 的 DOM 事件代理用 requestAnimationFrame 节流，等下一帧再读联动结果。
+        // 点最后一个日期整列底部的日期标签区域，验证不靠圆点命中也能联动。
+        const x = rect.left + point.x * rect.width / current.canvas.width;
+        const y = rect.top + (current.canvas.height - 4) * rect.height / current.canvas.height;
+        current.canvas.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: x, clientY: y }));
         await new Promise(done => setTimeout(done, 140));
       };
       if (root.querySelector('.mn-day-tag')) throw new Error('未点日期前不应出现日标签');

@@ -76,6 +76,16 @@
   outline-offset: var(--mn-focus-ring-offset);
 }
 
+.mn-card-head-lead {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.mn-card-head-lead .mn-text-seg {
+  flex: 0 1 auto;
+}
+
 .mn-card-head-title {
   color: var(--mn-text);
   font-size: var(--mn-font-card-title);
