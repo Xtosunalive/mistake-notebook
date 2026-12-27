@@ -134,6 +134,25 @@ export function mountAnswerTrendChart(
   const narrow = chartWidth < 520;
   const labels = series.map((point) => point.date.slice(5));
   const maxTicks = series.length <= 7 ? 7 : series.length <= 30 ? 6 : 5;
+  /** 与原型整列点击带一致：画布内（含 x 轴日期标签）按横坐标落到最近日期，不要求点中圆点。 */
+  const pointAt = (
+    chart: {
+      chartArea: { top: number };
+      width: number;
+      height: number;
+      scales: { x?: { getValueForPixel(pixel: number): number } };
+    },
+    x: number,
+    y: number,
+  ): DayPoint | null => {
+    const area = chart.chartArea;
+    // 横向允许到画布边缘：首尾日期标签会略伸出绘图区，纵向包含 x 轴日期标签区域。
+    if (x < 0 || x > chart.width || y < area.top || y > chart.height) return null;
+    const value = chart.scales.x?.getValueForPixel(x);
+    if (typeof value !== "number" || !Number.isFinite(value)) return null;
+    const index = Math.max(0, Math.min(series.length - 1, Math.round(value)));
+    return series[index] ?? null;
+  };
 
   const config: ChartConfiguration<"line", (number | null)[], string> = {
     type: "line",
@@ -183,15 +202,7 @@ export function mountAnswerTrendChart(
       animation: reducedMotion ? false : { duration: playIntro ? 700 : 0, easing: "easeOutQuart" },
       onHover: (event, _elements, chart) => {
         if (!pick?.pickable) return;
-        const native = event.native;
-        const hits = native ? chart.getElementsAtEventForMode(native, "point", { intersect: true }, false) : [];
-        chart.canvas.style.cursor = hits.length ? "pointer" : "default";
-      },
-      onClick: (event, _elements, chart) => {
-        if (!pick?.pickable || !event.native) return;
-        const hits = chart.getElementsAtEventForMode(event.native, "point", { intersect: true }, false);
-        const point = series[hits[0]?.index ?? -1];
-        if (point) pick.onPick(point.date);
+        chart.canvas.style.cursor = pointAt(chart, event.x, event.y) ? "pointer" : "default";
       },
       transitions: {
         active: { animation: { duration: 250, easing: "easeOutQuart" } },
@@ -259,5 +270,23 @@ export function mountAnswerTrendChart(
     },
   };
 
-  return new Chart(canvas, config);
+  const chart = new Chart(canvas, config) as AnswerTrendChart;
+  // Chart.js 原生 onClick 只在绘图区内触发；日期标签在绘图区外。按原型整列可点，用画布 DOM 点击覆盖整块画布。
+  if (pick?.pickable) {
+    const onCanvasClick = (event: MouseEvent) => {
+      const rect = canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const x = (event.clientX - rect.left) * (chart.width / rect.width);
+      const y = (event.clientY - rect.top) * (chart.height / rect.height);
+      const point = pointAt(chart, x, y);
+      if (point) pick.onPick(point.date);
+    };
+    canvas.addEventListener("click", onCanvasClick);
+    const destroy = chart.destroy.bind(chart);
+    chart.destroy = () => {
+      canvas.removeEventListener("click", onCanvasClick);
+      destroy();
+    };
+  }
+  return chart;
 }

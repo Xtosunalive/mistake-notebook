@@ -843,7 +843,9 @@ test("UI/UX 第三步：分析页口径联动与全列表自适应分页", () =>
   assert.match(analysisCards, /analysisItem\)[\s\S]*?actions\.practice\(itemsForRows\(state, \[row\]\)\)/, "优先复习点题目直接进入该题作答");
   assert.doesNotMatch(analysisCards, /data-manage-topics|最近 5 次|mn-analysis-recent|练这题/, "分析页移除管理入口、最近 5 次明细与练这题按钮");
   assert.match(analysisChart, /export interface TrendPick[\s\S]*?pickable: boolean/, "折线图提供日期点选回调");
-  assert.match(analysisChart, /onClick: \(event, _elements, chart\) => \{[\s\S]*?if \(!pick\?\.pickable \|\| !event\.native\) return;/, "只有可点区间响应日期点选");
+  assert.match(analysisChart, /pointAt = \([\s\S]*?getValueForPixel\(x\)/, "折线图应按日期整列按横坐标点选，不只命中圆点");
+  assert.match(analysisChart, /canvas\.addEventListener\("click", onCanvasClick\)/, "折线图日期标签区域需要画布 DOM 点击监听");
+  assert.doesNotMatch(analysisChart, /getElementsAtEventForMode\(/, "折线图日期点选不应只依赖 Chart.js 圆点/图内命中");
   assert.match(view, /const pickable = this\.analysisRange <= 30;/, "仅近 7/30 天可点日期，近 90 天不可点");
   assert.match(view, /this\.selectedDay = null;[\s\S]*?this\.analysisCards\.resetTagPage\(\)/, "切换时间范围时清除当日口径并回到第一页");
   assert.match(allCss, /\.mn-pager \{/, "缺少共享分页条样式");
