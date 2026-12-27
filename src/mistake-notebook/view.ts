@@ -1315,7 +1315,7 @@ export class MistakeNotebookView extends ItemView {
     this.renderScanError();
   }
 
-  /** 今日复习：标题行开始复习 + 下划线状态页签 + 筛选弹层（知识点树与题干搜索）+ 待复习列表。 */
+  /** 今日复习：操作行开始复习 + 下划线状态页签 + 筛选弹层（知识点树与题干搜索）+ 待复习列表。 */
   private renderHome(): void {
     if (!this.bodyEl) return;
     const today = todayString();
@@ -1349,7 +1349,6 @@ export class MistakeNotebookView extends ItemView {
     this.bodyEl.innerHTML = `
       <div class="mn-home">
         <div class="mn-home-head">
-          <h2 class="mn-home-title">今日复习</h2>
           <div class="mn-home-actions">${actionButton({ label: "开始复习", variant: this.pausedSession ? "subtle" : "primary", attrs: "data-home-primary disabled" })}</div>
         </div>
         ${resumeCard}

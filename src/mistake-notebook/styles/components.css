@@ -1413,21 +1413,13 @@
 }
 
 
-/* 今日复习标题行、下划线页签（方案 C）与共享筛选弹层。 */
+/* 今日复习操作行、下划线页签（方案 C）与共享筛选弹层。 */
 .mn-home-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 12px;
   min-width: 0;
-}
-
-.mn-home-title {
-  margin: 0;
-  color: var(--mn-text);
-  font-size: var(--mn-font-lg);
-  font-weight: 600;
-  line-height: 1.4;
 }
 
 .mn-home-actions {
