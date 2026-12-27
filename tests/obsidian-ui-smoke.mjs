@@ -367,12 +367,9 @@ try {
         const meta = current.getDatasetMeta(0);
         const point = meta.data[meta.data.length - 1];
         const rect = current.canvas.getBoundingClientRect();
-        const event = new MouseEvent('click', { bubbles: true, clientX: rect.left + point.x, clientY: rect.top + point.y });
-        // 合成 MouseEvent 的 offsetX/offsetY 默认等于 clientX/clientY，Chart.js 会按 canvas 内偏移再算一次，需显式改成点坐标。
-        Object.defineProperty(event, 'offsetX', { value: point.x });
-        Object.defineProperty(event, 'offsetY', { value: point.y });
-        current.canvas.dispatchEvent(event);
-        // Chart.js 的 DOM 事件代理用 requestAnimationFrame 节流，等下一帧再读联动结果。
+        // 点日期标签所在的列底部，复现原型“整列可点”，不再只在圆点半径内才命中。
+        const columnY = current.height - 6;
+        current.canvas.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: rect.left + point.x, clientY: rect.top + columnY }));
         await new Promise(done => setTimeout(done, 140));
       };
       if (root.querySelector('.mn-day-tag')) throw new Error('未点日期前不应出现日标签');
