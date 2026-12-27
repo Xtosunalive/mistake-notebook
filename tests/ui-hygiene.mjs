@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
@@ -109,7 +109,7 @@ test("卡片、控件与弹窗圆角使用 cheeses 尺度", () => {
 });
 
 test("边框、焦点环与阴影只能引用单源令牌", () => {
-  const allowedBorders = new Set(["var(--mn-line)", "var(--mn-line-strong)", "var(--mn-line-transparent)", "0"]);
+  const allowedBorders = new Set(["var(--mn-line)", "var(--mn-line-strong)", "var(--mn-line-dotted)", "var(--mn-line-transparent)", "0"]);
   for (const property of ["border", "border-top", "border-right", "border-bottom", "border-left"]) {
     for (const value of declarations(businessCss, property)) {
       assert.ok(allowedBorders.has(value), `${property} 未走令牌：${value}`);
@@ -548,7 +548,9 @@ test("今日复习合并错题队列，只保留主入口和文件契约", () =>
   assert.match(importView, /collapsibleCard\(\{\s*id: "import-card",\s*title: "导入卷子",[\s\S]*?body: `<div class="mn-import-stepper"[\s\S]*?\$\{importControls\}[\s\S]*?mn-import-step-content/, "导入步骤条应位于统一卡片标头之下最顶部");
   assert.match(importView, /const importControls = this\.importStep === 1 \? `[\s\S]*?mn-card-toolbar[\s\S]*?mn-import-markdown-source[\s\S]*?` : ""/, "第 2 步起需要隐藏导入控件");
   assert.doesNotMatch(importView, /mn-import-md-path|mn-import-path|读取路径|填写 Vault 内的 Markdown 路径/, "导入页不应再显示 Markdown 路径输入");
-  assert.doesNotMatch(view, /mn-cover-dots|mn-cover-dot|data-cover-id/, "复习封面不应再渲染预设小圆点");
+  assert.equal(existsSync(join(sourceRoot, "ui/cover.ts")), false, "复习封面模块应已删除");
+  assert.doesNotMatch(view, /mn-review-cover|mn-cover-|data-cover-|review-cover/, "复习会话不应再渲染封面、切换或上传入口");
+  assert.doesNotMatch(allCss, /mn-review-cover|mn-cover-|--mn-cover-/, "封面样式与令牌应整链清理");
   assert.match(readFileSync(join(sourceRoot, "adapters/store.ts"), "utf8"), /reconcileMissingPapers/, "确认删除后应同步清理题库索引");
   assert.match(view, /isTrackedPaperFile|allowTrackedPaper/, "原卷文件删除或移走时应触发重新核对");
   assert.match(view, /needsPaper && this\.state\.papers\.length \? this\.dropdownHtml/, "数据文件页没有卷子时不应渲染空白卷子下拉框");
@@ -623,7 +625,7 @@ test("全局模块卡片统一为标准标头加可点击收起", () => {
 test("复习作答回路：键盘作答、提交后保留选项与反馈补齐关键信息", () => {
   const main = readFileSync(join(sourceRoot, "main.ts"), "utf8");
   const sessionStart = view.indexOf("private renderReviewSession(): void {");
-  const sessionEnd = view.indexOf("private applyReviewCover(): void {");
+  const sessionEnd = view.indexOf("private submitReviewAnswer(");
   assert.ok(sessionStart > 0 && sessionEnd > sessionStart, "找不到 renderReviewSession");
   const session = view.slice(sessionStart, sessionEnd);
 
@@ -713,7 +715,7 @@ test("会话控制与完成闭环：跳过、暂停续播、完成汇总与手�
   const store = readFileSync(join(sourceRoot, "adapters/store.ts"), "utf8");
   const scheduler = readFileSync(join(sourceRoot, "domain/scheduler.ts"), "utf8");
   const sessionStart = view.indexOf("private renderReviewSession(): void {");
-  const sessionEnd = view.indexOf("private applyReviewCover(): void {");
+  const sessionEnd = view.indexOf("private submitReviewAnswer(");
   const session = view.slice(sessionStart, sessionEnd);
   const homeStart = view.indexOf("private renderHome");
   const home = view.slice(homeStart, view.indexOf("private setImportStep"));
@@ -730,8 +732,10 @@ test("会话控制与完成闭环：跳过、暂停续播、完成汇总与手�
   assert.doesNotMatch(skip, /this\.store\.judge/, "跳过本题不得判分");
   assert.doesNotMatch(skip, /completeRound/, "跳过本题不得落轮次记录");
 
-  // S2 暂停与续播：封面暂停、切页签自动暂停、首页续播卡片与降级主按钮。
-  assert.match(session, /data-session-pause>暂停</, "封面缺少暂停按钮");
+  // S2 暂停与续播：会话顶栏暂停、切页签自动暂停、首页续播卡片与降级主按钮。
+  assert.match(session, /data-session-pause/, "会话顶栏缺少暂停按钮");
+  assert.match(session, /data-session-finish/, "会话顶栏缺少结束复习入口");
+  assert.match(session, /mn-session-progress[\s\S]*?aria-valuenow="\$\{current\}"/, "会话顶栏缺少进度条");
   assert.match(view, /private persistActiveSession\(\): boolean/, "缺少会话快照持久化");
   assert.match(view, /REVIEW_SESSION_STORAGE_KEY \+ ":" \+ store\.dataFolder/, "快照按数据目录隔离");
   assert.match(view, /preferences\.write\(this\.sessionKey, toReviewSessionSnapshot\(/, "会话快照需要写入当前库的存储键");
@@ -758,11 +762,12 @@ test("会话控制与完成闭环：跳过、暂停续播、完成汇总与手�
   assert.match(view, /if \(summary\.processed > 0\) \{\s*this\.reviewSummary = \{ summary, wrongItems \};/, "有处理结果才进入汇总");
   assert.match(view, /await this\.store\.completeRound\(\);/, "有作答时沿用现有 completeRound 写轮次");
   assert.match(view, /private renderReviewSummary\(\): void/, "缺少完成汇总页面");
-  assert.match(view, /id: "review-summary"[\s\S]*?className: "mn-summary-card"/, "完成汇总需要复用统一可折叠卡片");
+  assert.match(view, /class="mn-receipt"[\s\S]*?class="mn-receipt-stamp">已完成[\s\S]*?本轮复习小票[\s\S]*?mn-receipt-line[\s\S]*?本轮共练/, "完成汇总需要按原型实现成本轮复习小票");
   assert.match(view, /data-summary-retry/, "汇总缺少错题再练按钮");
   assert.match(view, /错题再练一遍（\$\{wrongItems\.length\} 题）/, "错题再练按钮需要标明题数");
   assert.match(view, /data-summary-home/, "汇总缺少返回今日复习按钮");
   assert.match(view, /this\.bindOne\("\[data-summary-retry\]", "click", \(\) => this\.startReviewSubset\(wrongItems\)\)/, "错题再练需要只启动答错子集");
+  assert.doesNotMatch(view, /id: "review-summary"[\s\S]{0,200}?mn-summary-card/, "完成汇总不再使用旧本轮成绩卡片");
 
   // S4 手动已掌握走独立写盘，不伪造 Attempt / 判分流水。
   assert.match(view, /new ConfirmActionModal\(\s*this\.app,\s*"标记为已掌握？"/, "手动已掌握需要确认弹窗");
@@ -776,7 +781,10 @@ test("会话控制与完成闭环：跳过、暂停续播、完成汇总与手�
   assert.match(scheduler, /card\.status = "mastered";[\s\S]*?card\.schedule\.remaining_appearances = 0;/, "手动已掌握需要移出待复习并停排");
 
   // 样式与文案约束：新增卡片与汇总数字走令牌，不使用禁用字符。
-  assert.match(css.get("notebook.css"), /\.mn-summary-grid \{/, "缺少汇总统计网格样式");
+  assert.match(css.get("notebook.css"), /\.mn-receipt-stamp \{/, "缺少汇总小票印章样式");
+  assert.match(css.get("notebook.css"), /\.mn-receipt-line \{[^}]*border-bottom: var\(--mn-line-dotted\)/, "缺少汇总小票分项虚线");
+  assert.match(css.get("notebook.css"), /\.mn-session-progress \{/, "缺少会话顶部进度条样式");
+  assert.doesNotMatch(allCss, /\.mn-summary-grid \{|\.mn-summary-cell \{/, "旧汇总统计网格样式应清理");
   assert.match(css.get("notebook.css"), /\.mn-resume-body \{/, "缺少续播卡片样式");
   assert.doesNotMatch(uiTextSource, /[·↔✓✗→]/, "新增文案不得使用禁用字符");
 });
