@@ -138,6 +138,10 @@
   overscroll-behavior: contain;
 }
 
+.mn-topic-pager {
+  flex: none;
+}
+
 .mn-topic-tree details > div {
   margin-left: 12px;
   padding-left: 4px;

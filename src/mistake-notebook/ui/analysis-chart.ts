@@ -1,6 +1,4 @@
 import {
-  BarController,
-  BarElement,
   CategoryScale,
   Chart,
   Filler,
@@ -13,10 +11,17 @@ import {
 import type { ChartConfiguration, ScriptableContext } from "chart.js";
 import type { DayPoint, RangeStats } from "../domain/analysis";
 
-Chart.register(BarController, BarElement, CategoryScale, LinearScale, LineController, LineElement, PointElement, Filler, Tooltip);
+Chart.register(CategoryScale, LinearScale, LineController, LineElement, PointElement, Filler, Tooltip);
 
 export type TrendMetric = "total" | "wrong" | "accuracy";
 export type AnswerTrendChart = Chart<"line", (number | null)[], string>;
+
+/** 日期点联动：近 7 / 30 天可点选某一天看当日薄弱，近 90 天 pickable 为 false。 */
+export interface TrendPick {
+  selectedDay: string | null;
+  pickable: boolean;
+  onPick: (date: string) => void;
+}
 
 /** 让宿主解析主题颜色（包括 color-mix 和 oklch），Canvas 只接收计算值。 */
 function readColors(root: HTMLElement) {
@@ -111,6 +116,7 @@ export function mountAnswerTrendChart(
   stats: RangeStats,
   animate: boolean,
   metric: TrendMetric,
+  pick?: TrendPick | null,
 ): AnswerTrendChart {
   const colors = readColors(root);
   const rate = metric === "accuracy";
@@ -143,7 +149,9 @@ export function mountAnswerTrendChart(
           cubicInterpolationMode: "monotone",
           tension: 0.4,
           borderWidth: 2.5,
-          pointRadius: 3,
+          pointRadius: pick?.pickable
+            ? (context) => pick.selectedDay === series[context.dataIndex]?.date ? 6 : 3
+            : 3,
           pointHoverRadius: 6,
           pointHitRadius: narrow ? 18 : 12,
           pointBackgroundColor: color,
@@ -173,6 +181,18 @@ export function mountAnswerTrendChart(
       responsive: true,
       maintainAspectRatio: false,
       animation: reducedMotion ? false : { duration: playIntro ? 700 : 0, easing: "easeOutQuart" },
+      onHover: (event, _elements, chart) => {
+        if (!pick?.pickable) return;
+        const native = event.native;
+        const hits = native ? chart.getElementsAtEventForMode(native, "point", { intersect: true }, false) : [];
+        chart.canvas.style.cursor = hits.length ? "pointer" : "default";
+      },
+      onClick: (event, _elements, chart) => {
+        if (!pick?.pickable || !event.native) return;
+        const hits = chart.getElementsAtEventForMode(event.native, "point", { intersect: true }, false);
+        const point = series[hits[0]?.index ?? -1];
+        if (point) pick.onPick(point.date);
+      },
       transitions: {
         active: { animation: { duration: 250, easing: "easeOutQuart" } },
       },
@@ -240,32 +260,4 @@ export function mountAnswerTrendChart(
   };
 
   return new Chart(canvas, config);
-}
-
-/** 每行有独立的标签和按钮，长标签可以换行。各行使用同一量程，翻页与筛选时保持可比。 */
-export function mountTagBar(canvas: HTMLCanvasElement, rate: number) {
-  const style = getComputedStyle(canvas);
-  return new Chart(canvas, {
-    type: "bar",
-    data: {
-      labels: [""],
-      datasets: [{
-        data: [rate],
-        backgroundColor: style.color,
-        borderSkipped: false,
-        borderRadius: Number.parseFloat(style.getPropertyValue("--mn-radius-sm")),
-        barPercentage: 1,
-        categoryPercentage: 1,
-      }],
-    },
-    options: {
-      indexAxis: "y",
-      responsive: true,
-      maintainAspectRatio: false,
-      animation: false,
-      events: [],
-      plugins: { tooltip: { enabled: false }, legend: { display: false } },
-      scales: { x: { min: 0, max: 1, display: false }, y: { display: false } },
-    },
-  });
 }

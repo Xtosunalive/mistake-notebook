@@ -1771,3 +1771,23 @@
   width: 14px;
   height: 14px;
 }
+
+.mn-pager {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 12px;
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.mn-pager-size {
+  margin-right: auto;
+}
+
+.mn-pager-num {
+  font-variant-numeric: tabular-nums;
+}

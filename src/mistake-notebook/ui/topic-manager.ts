@@ -6,6 +6,7 @@ import { escapeHtml, questionDisplayTitle } from "../utils";
 import { actionButton, linkButton, searchBox } from "./components";
 import { AppModal, ConfirmActionModal } from "./modals";
 import { TopicEditor, TopicPicker, type SaveKnowledge } from "./topic-editor";
+import { pagerHtml, paginate, pagerStep, type PageState } from "./paging";
 
 class PathEditor extends AppModal {
   constructor(app: App, private original: string, private submit: (path: string) => Promise<void>) {
@@ -44,6 +45,9 @@ export class TopicManager extends AppModal {
   private collapsed = new Set<string>();
   private groups: ReturnType<typeof topicIndex>;
   private saving = false;
+  private pageState: PageState = { page: 0, size: 0 };
+  private resizeHandler: (() => void) | null = null;
+  private resizeTimer: number | null = null;
 
   constructor(app: App, private state: NotebookState, private save: SaveKnowledge,
     private latest: () => NotebookState, private practice: (items: ReviewSessionItem[]) => void) {
@@ -78,6 +82,23 @@ export class TopicManager extends AppModal {
     };
     this.groups = topicIndex(this.state);
     this.select("");
+    this.resizeHandler = () => {
+      if (this.resizeTimer !== null) window.clearTimeout(this.resizeTimer);
+      this.resizeTimer = window.setTimeout(() => {
+        this.resizeTimer = null;
+        if (!this.contentEl.isConnected) return;
+        this.select(this.path, true, true);
+      }, 120);
+    };
+    window.addEventListener("resize", this.resizeHandler);
+  }
+
+  onClose(): void {
+    if (this.resizeHandler) window.removeEventListener("resize", this.resizeHandler);
+    this.resizeHandler = null;
+    if (this.resizeTimer !== null) window.clearTimeout(this.resizeTimer);
+    this.resizeTimer = null;
+    super.onClose();
   }
 
   private async apply(change: KnowledgeChange, path: string): Promise<void> {
@@ -171,11 +192,13 @@ export class TopicManager extends AppModal {
     menu.showAtMouseEvent(event);
   }
 
-  private select(path: string): void {
+  private select(path: string, preserve = false, keepScroll = false): void {
+    const same = path === this.path;
+    if (!preserve) this.selected.clear();
+    if (!preserve || !same) this.pageState.page = 0;
     this.path = path;
-    this.selected.clear();
     this.renderTree();
-    this.contentEl.querySelector<HTMLElement>('.mn-topic-node[aria-pressed="true"]')?.scrollIntoView({ block: "nearest" });
+    if (!keepScroll) this.contentEl.querySelector<HTMLElement>('.mn-topic-node[aria-pressed="true"]')?.scrollIntoView({ block: "nearest" });
     const group = this.groups.get(path);
     const ids = new Set(group.questions.map(q => q.qid));
     const items = buildReviewQueue(this.state).filter(item => ids.has(item.qid));
@@ -187,7 +210,7 @@ export class TopicManager extends AppModal {
       ${actionButton({ label: items.length ? `练习 ${items.length} 题` : "暂无待复习题", attrs: "data-practice-topic" + (items.length ? "" : " disabled") })}
     </div>
     <label class="mn-topic-all"><input type="checkbox" data-select-all ${ids.size ? "" : "disabled"}>${ids.size ? `全选 ${ids.size} 题` : "全选"}${rate}</label>
-    <div class="mn-topic-list"></div>`;
+    <div class="mn-topic-list"></div><div class="mn-topic-pager"></div>`;
     const rename = pane.querySelector<HTMLButtonElement>("[data-topic-rename]");
     if (rename) rename.onclick = () => this.rename(path);
     const merge = pane.querySelector<HTMLButtonElement>("[data-topic-merge]");
@@ -201,20 +224,25 @@ export class TopicManager extends AppModal {
       this.practice(items);
     };
     const list = pane.querySelector<HTMLElement>(".mn-topic-list");
-    let offset = 0;
-    const append = () => {
-      for (const question of group.questions.slice(offset, offset + 50)) this.addRow(list, question);
-      offset += 50;
-      if (offset < ids.size) {
-        const more = list.createEl("button", { cls: "mn-button mn-subtle mn-button-sm", text: "显示更多" });
-        more.onclick = () => { more.remove(); append(); };
+    const pager = pane.querySelector<HTMLElement>(".mn-topic-pager");
+    const renderRows = () => {
+      const slice = paginate(group.questions, this.pageState, list, { row: 51, rowNarrow: 74, reserve: 64 });
+      list.empty();
+      for (const question of slice.items) this.addRow(list, question);
+      pager.innerHTML = pagerHtml("data-topic-page", slice);
+      if (!ids.size) {
+        const empty = path === UNCLASSIFIED ? "所有题目都已分类" : "在「全部题目」中勾选题目，再点「关联知识点」。";
+        list.createDiv({ cls: "mn-topic-hint", text: path && this.state.questions.length ? empty : "请先导入卷子或新增题目" });
       }
     };
-    append();
-    if (!ids.size) {
-      const empty = path === UNCLASSIFIED ? "所有题目都已分类" : "在「全部题目」中勾选题目，再点「关联知识点」。";
-      list.createDiv({ cls: "mn-topic-hint", text: path && this.state.questions.length ? empty : "请先导入卷子或新增题目" });
-    }
+    pager.onclick = event => {
+      const step = pagerStep(event, "data-topic-page");
+      if (!step) return;
+      this.pageState.page += step;
+      renderRows();
+      this.updateSelection();
+    };
+    renderRows();
     const all = pane.querySelector<HTMLInputElement>("[data-select-all]");
     all.onchange = () => {
       this.selected = all.checked ? new Set(ids) : new Set();
