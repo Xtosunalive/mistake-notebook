@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { catalog, changeKnowledge, importPrompt, topicIndex, topicPath, topics } from "../src/mistake-notebook/domain/knowledge";
+import { catalog, changeKnowledge, importPrompt, topicIndex, topicNotePath, topicNoteTemplate, topicPath, topics } from "../src/mistake-notebook/domain/knowledge";
 import { parseSuggestions, suggestionPrompt } from "../src/mistake-notebook/domain/topic-suggestions";
 import { prepareQuestion } from "../src/mistake-notebook/domain/question-edit";
 import { planImport } from "../src/mistake-notebook/domain/import-plan";
@@ -926,6 +926,16 @@ test("AI 复核按勾选替换已有分类，保留错因，拒绝过期复核�
   assert.deepEqual(next.questions[0].tags, ["英语/语法/主谓一致", "错因/粗心"]);
   assert.throws(() => changeKnowledge(next, { kind: "suggest", review: true, entries }), /更新/);
   assert.deepEqual(q.tags, ["英语/动词", "错因/粗心"]);
+});
+
+test("知识点笔记按层级落到知识点目录，骨架固定三段且来源留空", () => {
+  assert.equal(topicNotePath("英语/语法/时态"), "知识点/英语/语法/时态.md");
+  assert.equal(topicNotePath("英语/语法/现在完成时"), "知识点/英语/语法/现在完成时.md");
+  assert.equal(topicNotePath("数学/二次函数:图像"), "知识点/数学/二次函数-图像.md");
+  assert.equal(topicNotePath("英语/unit 1"), "知识点/英语/unit 1.md");
+  assert.equal(topicNotePath(""), "知识点/未分类.md");
+  const note = topicNoteTemplate("英语/语法/现在完成时");
+  assert.match(note, /^# 现在完成时\n\n来源：\n\n## 简介\n\n## 要点\n\n## 说明与思考\n$/);
 });
 
 console.log(`\nDomain acceptance passed: ${passed} tests`);

@@ -1,4 +1,5 @@
 import type { Knowledge, NotebookState, Question } from "../types";
+import { safeFileName } from "../utils";
 
 export const UNCLASSIFIED = "未分类";
 
@@ -26,6 +27,22 @@ export function topicPath(raw: string): string {
     throw new Error("请使用具体的知识点名称，错因在作答后记录。");
   }
   return path;
+}
+
+/** 知识点笔记目录：双链外挂，不改题库数据结构。 */
+export const TOPIC_NOTE_FOLDER = "知识点";
+export const TOPIC_NOTE_SECTIONS = ["简介", "要点", "说明与思考"] as const;
+
+/** 知识点路径 → 库内笔记位置：按层级落目录，每段文件名经 safeFileName 清洗。 */
+export function topicNotePath(path: string): string {
+  const parts = path.split("/").map(part => part.trim()).filter(Boolean).map(part => safeFileName(part));
+  return [TOPIC_NOTE_FOLDER, ...(parts.length ? parts : [UNCLASSIFIED])].join("/") + ".md";
+}
+
+/** 知识点笔记骨架：简介 / 要点 / 说明与思考三段，来源留空待填。 */
+export function topicNoteTemplate(path: string): string {
+  const name = path.split("/").map(part => part.trim()).filter(Boolean).pop() ?? path;
+  return `# ${name}\n\n来源：\n\n${TOPIC_NOTE_SECTIONS.map(section => `## ${section}`).join("\n\n")}\n`;
 }
 
 export function catalog(state: NotebookState): string[] {

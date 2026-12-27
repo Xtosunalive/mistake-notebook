@@ -496,8 +496,8 @@ try {
     const manager = document.querySelector('.mn-topic-manager');
     if (!manager || !manager.querySelector('[data-topic="未分类"]')) throw new Error('缺少未分类入口');
     manager.querySelector('[data-topic]:not([data-topic=""]):not([data-topic="未分类"])').click();
-    if (!manager.querySelector('.mn-topic-heading [data-topic-rename]') || !manager.querySelector('.mn-topic-heading [data-topic-merge]')) {
-      throw new Error('管理页缺少改名字或位置/合并到入口');
+    if (!manager.querySelector('.mn-topic-heading [data-topic-rename]') || !manager.querySelector('.mn-topic-heading [data-topic-merge]') || !manager.querySelector('.mn-topic-heading [data-topic-note]')) {
+      throw new Error('管理页缺少改名字或位置/合并到/知识点笔记入口');
     }
     if (manager.querySelector('[data-topic-menu]')) throw new Error('管理页不应再留更多操作菜单');
     const pagerText = manager.querySelector('.mn-topic-pager .mn-pager')?.textContent || '';
