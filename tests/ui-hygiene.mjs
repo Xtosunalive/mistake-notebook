@@ -16,8 +16,10 @@ const analysisCards = readFileSync(join(sourceRoot, "ui/analysis-cards.ts"), "ut
 const components = readFileSync(join(sourceRoot, "ui/components.ts"), "utf8");
 const modals = readFileSync(join(sourceRoot, "ui/modals.ts"), "utf8");
 const markdown = readFileSync(join(sourceRoot, "adapters/markdown.ts"), "utf8");
+const pluginMain = readFileSync(join(sourceRoot, "main.ts"), "utf8");
 const settings = readFileSync(join(sourceRoot, "settings.ts"), "utf8");
 const settingsTab = readFileSync(join(sourceRoot, "settings-tab.ts"), "utf8");
+const smokeScript = readFileSync(join(root, "tests/obsidian-ui-smoke.mjs"), "utf8");
 // 界面文案来源包含设置页与示例正文：示例会被原样贴进导入框并出现在预览表格里。
 const topicManager = readFileSync(join(sourceRoot, "ui/topic-manager.ts"), "utf8");
 const topicEditor = readFileSync(join(sourceRoot, "ui/topic-editor.ts"), "utf8");
@@ -188,6 +190,22 @@ test("读取与后台扫描失败都有就近重试", () => {
   assert.match(view, /mn-retry-load/);
   assert.match(view, /renderScanError/);
   assert.match(view, /this\.scanError = error instanceof Error/);
+});
+
+test("视觉冒烟还原样例库后关闭恢复期确认框", () => {
+  assert.match(
+    smokeScript,
+    /function restoreVault\(\) \{[\s\S]*?\.mn-confirm-modal \[data-cancel\]/,
+    "视觉冒烟恢复会短暂删除原卷，必须关闭过期清理确认框",
+  );
+});
+
+test("插件卸载时关闭自己的确认框", () => {
+  assert.match(
+    pluginMain,
+    /onunload\(\): void \{[\s\S]*?\.mn-confirm-modal \[data-cancel\]/,
+    "确认框独立于视图生命周期，插件卸载必须取消未决危险操作",
+  );
 });
 
 test("导入草稿覆盖、清空和离开都有守卫", () => {

@@ -53,6 +53,13 @@ function restoreVault() {
   cpSync(backupDataDir, dataDir, { recursive: true });
   cpSync(backupLegacyDataDir, legacyDataDir, { recursive: true });
   rmSync(backupRoot, { recursive: true, force: true });
+  // 恢复样例库会短暂删除原卷，插件删除事件可能弹出清理确认框。
+  // 文件已经还原，这个确认框是过期提示；不关掉会残留到冒烟结束后的宿主界面。
+  try {
+    evaluate("(()=>{document.querySelectorAll('.mn-confirm-modal [data-cancel]').forEach(button=>button.click());return 'cancelled'})()");
+  } catch (error) {
+    console.warn("样例库已还原；取消恢复期清理确认框失败：", error.message);
+  }
 }
 
 function handleTermination(signal) {
@@ -314,6 +321,7 @@ try {
 
   // 分析页的骨架对齐成效、诊断与行动，所有诊断模块跟随同一时间范围。
   evaluate(`(async()=>{const r=${ACTIVE_ROOT};const segs=[...r.querySelectorAll('.mn-overview-card .mn-card-head [data-analysis-range]')];if(segs.length!==3)throw new Error('区间控件不是 7/30/90 三段：'+segs.length);if(!segs.every(b=>b.classList.contains('mn-text-seg-btn')))throw new Error('区间控件应改为下划线页签');if(!segs.some(b=>b.classList.contains('is-active')))throw new Error('区间控件没有选中态');const metrics=[...r.querySelectorAll('.mn-overview-card .mn-card-head [data-trend]')];if(metrics.length!==3||!metrics.some(b=>b.classList.contains('is-active')))throw new Error('指标页签不是 3 个下划线页签');if(r.querySelector('.mn-trend-summary,.mn-chart-head'))throw new Error('趋势数值卡或图例标题仍在');if(r.querySelectorAll('.mn-kpi-card').length)throw new Error('作答统计不应再放 KPI 卡片');if(r.querySelector('[data-analysis-jump]'))throw new Error('分析页不应再有待优先处理 KPI');if(!r.querySelector('[data-analysis-tag-practice]'))throw new Error('薄弱知识点缺少直接练入口');if(!r.querySelector('[data-priority-practice]'))throw new Error('优先处理缺少直接练入口');if(r.querySelector('.mn-metric'))throw new Error('三个无意义的指标卡片仍在分析页');if(r.querySelector('.mn-pulse-card')||r.querySelector('.mn-day-detail-card'))throw new Error('低价值热力图或当天明细仍在分析页');if(!r.querySelector('.mn-analysis-tag-card'))throw new Error('缺少薄弱知识点诊断');if(!r.querySelector('.mn-analysis-action-card'))throw new Error('缺少下一步复习动作');if(r.innerText.includes('统计至'))throw new Error('分析页不应再显示统计截止日期文案');await new Promise(done=>setTimeout(done,900));const canvas=r.querySelector('.mn-analysis-canvas');if(!canvas)throw new Error('缺少作答统计折线图画布');if(canvas.width<100||canvas.height<100)throw new Error('折线图画布尺寸异常：'+canvas.width+'x'+canvas.height);const pixels=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;let painted=0;for(let i=3;i<pixels.length;i+=4){if(pixels[i]>0)painted+=1}if(painted<100)throw new Error('折线图没有绘制内容');r.querySelector('[data-analysis-range="30"]').click();await new Promise(done=>setTimeout(done,900));if(!r.querySelector('[data-analysis-range="30"]').classList.contains('is-active'))throw new Error('切换区间没有更新选中态');const nextCanvas=r.querySelector('.mn-analysis-canvas');if(!nextCanvas||nextCanvas===canvas)throw new Error('切换区间没有重建折线图');const nextPixels=nextCanvas.getContext('2d').getImageData(0,0,nextCanvas.width,nextCanvas.height).data;let nextPainted=0;for(let i=3;i<nextPixels.length;i+=4){if(nextPixels[i]>0)nextPainted+=1}if(nextPainted<100)throw new Error('切换区间后折线图没有重绘');r.querySelector('[data-analysis-range="7"]')?.click();await new Promise(done=>setTimeout(done,900));return 'PASS'})()`);
+  await new Promise((resolve) => setTimeout(resolve, 300));
   evaluate(`(async () => {
     const root = ${ACTIVE_ROOT};
     const view = app.workspace.getLeavesOfType('${pluginId}')[0].view;
