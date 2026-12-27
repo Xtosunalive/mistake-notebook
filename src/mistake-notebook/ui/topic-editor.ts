@@ -7,12 +7,16 @@ import { AppModal } from "./modals";
 
 export type SaveKnowledge = (change: KnowledgeChange) => Promise<void>;
 
-export function annotationRow(question: Question, knowledge: Knowledge, attemptId?: string): string {
+export function annotationRow(question: Question, knowledge: Knowledge, attemptId?: string, learnable = false): string {
   const causes = attemptId ? knowledge.causes[attemptId] : [];
   const names = topics(question.tags);
   const label = attemptId ? "编辑知识点与错因" : "编辑知识点";
+  // 答对也能查：提交后知识点名成为学习入口；未提交时的折叠区不加通向学习材料的入口。
+  const nameHtml = learnable && names.length
+    ? names.map((name) => `<button type="button" class="mn-link-button mn-annotation-learn" data-learn-topic="${escapeHtml(name)}" aria-label="学习${escapeHtml(name)}">${escapeHtml(name)}</button>`).join('<span class="mn-annotation-sep">、</span>')
+    : escapeHtml(names.join("、") || UNCLASSIFIED);
   return `<div class="mn-annotation">
-    <div><span>知识点</span> ${escapeHtml(names.join("、") || UNCLASSIFIED)}</div>
+    <div><span>知识点</span> ${nameHtml}</div>
     ${attemptId ? `<div><span>本次错因</span> ${escapeHtml(causes?.join("、") || "待标注")}</div>` : ""}
     ${actionButton({ label, size: "sm", attrs: `data-edit-topic="${escapeHtml(question.qid)}" data-attempt="${escapeHtml(attemptId || "")}"` })}
   </div>`;
@@ -98,7 +102,7 @@ export class TopicEditor extends AppModal {
         if (!button) return;
         const name = button.dataset.cause;
         this.causes = this.causes.includes(name) ? this.causes.filter(value => value !== name) : [...this.causes, name];
-        button.setAttribute("aria-pressed", String(this.causes.includes(name)));
+        renderCauses();
       };
       custom.onkeydown = event => {
         if (event.key !== "Enter" || event.isComposing) return;

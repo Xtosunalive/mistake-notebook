@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>知识点学习 · 错题本交互原型</title>
+  <link rel="stylesheet" href="../src/mistake-notebook/styles/index.css">
+  <link rel="stylesheet" href="../src/mistake-notebook/styles/prototype/knowledge.css">
+</head>
+<body>
+  <main id="host" class="mn-root" data-theme="03"></main>
+  <div id="surface" hidden>
+    <div class="modal" role="dialog" aria-labelledby="title">
+      <div id="card" class="mn-modal mn-app-modal mn-app-modal--lg" data-theme="03"></div>
+    </div>
+  </div>
+  <nav class="mn-modal demo" aria-label="原型演示控制台">
+    <button class="mn-tool" data-act="prev" aria-label="上一个方案"></button>
+    <select id="variant" aria-label="布局方案">
+      <option value="a">A　旁栏阅读</option><option value="b">B　证据轨道</option><option value="c">C　专注自测</option>
+    </select>
+    <button class="mn-tool" data-act="next" aria-label="下一个方案"></button>
+    <select id="entry" aria-label="切换入口">
+      <option value="review">答题反馈</option><option value="receipt">本轮小票</option><option value="analysis">学习分析</option><option value="manage">知识点管理</option>
+    </select>
+    <select id="sample" aria-label="示例材料">
+      <option value="full">完整材料</option><option value="compare">无对照题</option><option value="note">无笔记</option><option value="explain">无解析</option><option value="new">无候选题</option>
+    </select>
+    <button class="mn-tool" data-act="reset" title="重置演示" aria-label="重置演示"></button>
+  </nav>
+  <script>
+    const find = selector => document.querySelector(selector);
+    const host = find('#host');
+    const surface = find('#surface');
+    const card = find('#card');
+    const variant = find('#variant');
+    const entry = find('#entry');
+    const sample = find('#sample');
+    const controls = [variant, entry, sample];
+    const paths = {
+      prev: 'M15 5l-7 7 7 7', next: 'M9 5l7 7-7 7', close: 'M6 6l12 12M18 6L6 18',
+      reset: 'M4 4v6h6M4 10a8 8 0 1 1 1 7', arrow: 'M4 12h16m-6-6 6 6-6 6',
+      book: 'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14',
+      pen: 'M4 20l4-1L21 6l-3-3L5 16zM15 6l3 3M12 20h8',
+      stack: 'M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5',
+      check: 'M4 12l5 5L20 6', down: 'M5 9l7 7 7-7', up: 'M5 15l7-7 7 7',
+      hint: 'M9 17c0-4-4-4-4-9a7 7 0 0 1 14 0c0 5-4 5-4 9zM10 21h4',
+      open: 'M13 4h7v7m0-7L10 14M9 5H4v15h15v-5'
+    };
+    function icon(name) {
+      return `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name]}"/></svg>`;
+    }
+    for (const tool of document.querySelectorAll('.mn-tool')) tool.innerHTML = icon(tool.dataset.act);
+    const topic = '现在完成时与一般过去时辨析';
+    const sources = { review: '本轮第 4 题', receipt: '本轮复习小票', analysis: '近 7 天，5 次作答，答错 2 次', manage: '知识点管理' };
+    const noteText = '先找时间终点，再看时间长度。只看到 for three years，还不能决定用哪种时态。';
+    const first = { number: 11, stem: "I ___ in Xi’an for three years, but now I live in Chengdu.", clue: 'now I live in Chengdu', options: ['lived', 'have lived'], answer: 0, why: '现在已经搬到成都，住在西安的那段时间已经结束。' };
+    const other = { number: 12, stem: 'I ___ here for three years and I still live here.', clue: 'I still live here', options: ['lived', 'have lived'], answer: 1, why: '三年前开始住在这里，现在仍住在这里。' };
+    const fresh = { number: 13, stem: 'We ___ in that apartment for five years before we moved out in 2022.', clue: 'before we moved out in 2022', options: ['lived', 'have lived'], answer: 0, why: '2022 年已经搬走，居住这件事在过去就结束了。' };
+    const button = (action, label, style = 'mn-subtle', attrs = '') => `<button type="button" class="mn-button ${style}" data-act="${action}" ${attrs}>${label}</button>`;
+    const link = (action, label, attrs = '') => button(action, label, 'mn-flat', attrs);
+    const material = kind => sample.value !== kind;
+    const questions = () => [first, ...(material('compare') ? [other] : []), ...(!noFresh() ? [fresh] : [])];
+    const trigger = () => link('learn', `${topic} ${icon('next')}`, 'aria-label="学习英语 / 语法 / 时态 / 现在完成时与一般过去时辨析"');
+    let anchor, chosen, submitted, page, paused, selection, revealed, step, expanded, reading, returnTarget, previousScroll, reflection;
+    const initialReview = () => page === 'review' && anchor === first && !selection;
+    const noFresh = () => sample.value === 'new';
+    const correct = () => chosen === anchor.answer;
+    const compare = () => material('compare') ? other : null;
+    const hint = () => compare() ? '两句话都用了 for，哪一段经历还在继续？' : '如果这段经历一直持续到现在，答案会变吗？';
+    const explanation = question => material('explain') ? question.why : '这道题暂无解析。';
+    function syncUrl() {
+      const url = new URL(location.href);
+      for (const control of controls) url.searchParams.set(control.id, control.value);
+      history.replaceState(null, '', url);
+    }
+    function reset() {
+      anchor = first;
+      chosen = 1;
+      submitted = true;
+      selection = false;
+      paused = false;
+      step = 0;
+      reflection = null;
+      page = entry.value;
+      if (['analysis','manage'].includes(page)) { surface.hidden = true; host.inert = false; drawHost(); syncUrl(); return; }
+      drawHost();
+      openCard();
+      syncUrl();
+    }
+    function changeMaterial() {
+      anchor = first;
+      chosen = 1;
+      submitted = true;
+      selection = false;
+      paused = false;
+      step = 0;
+      reflection = null;
+      reading = false;
+      revealed = false;
+      expanded = false;
+      page = entry.value;
+      drawHost();
+      syncUrl();
+      if (surface.hidden) {
+        if (!['analysis','manage'].includes(page)) openCard();
+        return;
+      }
+      renderCard();
+    }
+    function review() {
+      const count = initialReview() ? 4 : 1;
+      if (paused) return `<section class="mn-review-session"><h2>复习已暂停</h2><p>第 ${count} / ${count} 题</p>${button('pause', '继续复习', 'mn-primary')}</section>`;
+      const options = anchor.options.map((answer, index) => {
+        const isMine = index === chosen;
+        const isAnswer = index === anchor.answer;
+        const state = submitted ? (isAnswer ? 'is-correct' : isMine ? 'is-wrong' : 'is-dimmed') : isMine ? 'is-selected' : '';
+        return `<label class="mn-option ${state}"><input type="radio" name="choice" value="${index}" ${isMine ? 'checked' : ''} ${submitted ? 'disabled' : ''}><span class="mn-option-letter">${index ? 'B' : 'A'}</span><span class="mn-option-copy">${answer}</span>${submitted ? `<span class="mn-option-mark">${isAnswer ? '正确答案' : isMine ? '你的作答' : ''}</span>` : ''}</label>`;
+      }).join('');
+      return `<section class="mn-review-session">
+        <div class="mn-session-top">${button('pause','暂停')}<div class="mn-session-progress"><i></i></div><span class="mn-session-count">第 ${count} / ${count} 题</span>${button('finish','结束复习')}</div>
+        <article class="mn-question-card mn-review-session-card">
+          <div class="mn-question-heading"><span class="mn-qid">题库第 ${anchor.number} 题</span><span class="mn-question-type">单选</span><span class="mn-session-source">英语时态专项练习</span></div>
+          <p class="mn-stem-text">${anchor.stem}</p><div class="mn-options">${options}</div>
+          ${submitted ? `<div class="mn-session-feedback ${correct() ? 'is-correct' : 'is-wrong'}">
+            <strong>${correct() ? '答对了' : '答错了，已加入错题本'}</strong>
+            <div class="mn-feedback-compare"><div class="mn-feedback-block"><span class="mn-feedback-label">你的作答</span><strong>${anchor.options[chosen]}</strong></div><div class="mn-feedback-block"><span class="mn-feedback-label">正确答案</span><strong>${anchor.options[anchor.answer]}</strong></div></div>
+            <div class="mn-feedback-explanation"><span class="mn-feedback-label">解析</span>${explanation(anchor)}</div></div>
+            <div class="topic-row"><span>知识点</span>${trigger()}</div>` : ''}
+          <div class="mn-session-actions">${submitted ? button('finish', '完成复习', 'mn-primary') : button('submit','提交答案','mn-primary',chosen === null ? 'disabled' : '')}</div>
+        </article></section>`;
+    }
+    function receipt() {
+      const total = selection ? 1 : 4;
+      const wrong = correct() ? 0 : 1;
+      const lines = [['答对', total - wrong], ['答错', wrong], ['跳过', 0], ['已掌握', 0]];
+      return `<section class="mn-review-summary"><div class="mn-receipt-wrap"><div class="mn-receipt">
+        <span class="mn-receipt-stamp">已完成</span><h2 class="mn-receipt-title">本轮复习小票</h2><div class="mn-receipt-date">2026-12-27</div>
+        ${lines.map(([label, value]) => `<div class="mn-receipt-line"><span>${label}</span><span>${value} 题</span></div>`).join('')}
+        <div class="mn-receipt-total"><span>本轮共练</span><span>${total} 题</span></div></div>
+        <div class="mn-receipt-actions">${button('home','返回今日复习')}${button('retry', `错题再练一遍（${wrong} 题）`, 'mn-primary', wrong ? '' : 'disabled')}</div>
+        ${wrong ? `<section class="missed"><h3>本轮错过的知识点</h3>${trigger()}</section>` : ''}</div></section>`;
+    }
+    function drawHost() {
+      let body;
+      if (page === 'review') body = review();
+      if (page === 'receipt') body = receipt();
+      if (page === 'analysis') body = `<section class="mn-card"><h2>薄弱知识点</h2><p>近 7 天，5 次作答，答错 2 次</p><div class="topic-row">${trigger()}<span>40%</span>${button('retry', '练 1 题')}</div></section>`;
+      if (page === 'manage') body = `<section class="mn-card"><h2>管理知识点</h2><p>英语 / 语法 / 时态</p>${trigger()}<p>关联 ${questions().length} 题，待复习 1 题</p></section>`;
+      if (page === 'home') body = `<section class="mn-card"><h2>今日复习</h2><p>英语时态专项练习</p>${button('retry', '再练这道题','mn-primary')}</section>`;
+      host.innerHTML = `<header class="mn-header"><div class="mn-header-inner"><div class="mn-nav">${[['home','今日复习'],['manage','题库'],['analysis','学习分析']].map(([key,label]) => `<button class="mn-tab ${(['review','receipt'].includes(page) ? 'home' : page) === key ? 'is-active' : ''}" data-act="${key}">${label}</button>`).join('')}</div><span class="mn-muted">交互原型 · 示例数据</span></div></header>
+        <div class="mn-body"><div class="mn-body-inner">${body}</div></div>`;
+    }
+    function openCard() {
+      returnTarget = host.querySelector('[data-act="learn"]');
+      step = 0;
+      reflection = null;
+      reading = false;
+      revealed = false;
+      expanded = false;
+      surface.hidden = false;
+      host.inert = true;
+      renderCard();
+      find('#title').focus({preventScroll:true});
+    }
+    function closeCard() {
+      surface.hidden = true;
+      host.inert = false;
+      card.replaceChildren();
+      returnTarget?.focus();
+    }
+    function sentence(question, showClue) {
+      return `<p class="sentence" lang="en">${showClue ? question.stem.replace(question.clue, `<mark>${question.clue}</mark>`) : question.stem}</p>`;
+    }
+    function timeline(question) {
+      const ongoing = question === other;
+      return `<div class="timeline ${ongoing ? 'ongoing' : ''}"><span>过去</span><div class="time-line"><i></i></div><span>现在</span><b>${ongoing ? '仍在继续' : '已经结束'}</b></div>`;
+    }
+    function feedback(question, answer) {
+      const right = answer === question.answer;
+      return `<div class="answers">${right ? '' : `<span class="wrong">${icon('close')}<span class="mn-visually-hidden">我的作答</span><s>${question.options[answer]}</s></span>`}<span class="right">${icon('check')}<span class="mn-visually-hidden">${right ? '我的作答与正确答案一致' : '正确答案'}</span>${question.options[question.answer]}</span></div>
+        <p class="reason">${explanation(question)}</p>${material('explain') ? timeline(question) : ''}`;
+    }
+    function mainQuestion() {
+      return `<section class="example ${correct() ? 'solved' : ''}"><h3>${correct() ? '这次答对' : '这次答错'}<small>题库第 ${anchor.number} 题</small></h3>${sentence(anchor,true)}${feedback(anchor,chosen)}${!selection ? '<small>我记录的错因：只看了时间长度</small>' : ''}</section>`;
+    }
+    function contrast() {
+      const question = compare();
+      if (!question) return '<section class="example"><h3>对照题</h3><p>还没有另一道已作答的相关题。</p></section>';
+      return `<section class="example"><h3>以前做过<small>题库第 ${question.number} 题</small></h3>${sentence(question,revealed)}
+        ${revealed ? `<div class="unfold">${feedback(question,1)}</div>` : ''}
+        ${button('compare',`${revealed ? '收起对照' : '看对照'} ${icon(revealed ? 'up':'down')}`,'mn-subtle',`aria-expanded="${revealed}"`)}</section>`;
+    }
+    function notes() {
+      return `<section class="notes"><h3>${icon('pen')}我的笔记</h3>${material('note') ? `<p>${noteText}</p>${link('note',`读完整笔记 ${icon('open')}`)}` : '<p>还没有知识点笔记。</p>'}</section>`;
+    }
+    function related() {
+      const list = questions();
+      const pending = anchor === fresh && !correct() ? 2 : 1;
+      return `<section class="related"><h3>${icon('stack')}相关题目</h3>${link('related',`${list.length} 题，待复习 ${pending} 题 ${icon(expanded?'up':'down')}`,`aria-expanded="${expanded}"`)}
+        ${expanded ? `<ul class="unfold">${list.map(question => `<li>第 ${question.number} 题 <small>${question === anchor ? '当前题' : question === fresh ? '未作答' : question === other ? '曾答对' : '曾答错'}</small></li>`).join('')}</ul>` : ''}</section>`;
+    }
+    function thought() {
+      return `<div class="thought">${icon('hint')}<span>${hint()}</span></div>`;
+    }
+    function renderA() {
+      return `<div class="reading"><div>${mainQuestion()}${contrast()}${thought()}</div><aside>${notes()}${related()}</aside></div>`;
+    }
+    function renderB() {
+      return `<div class="rail">${mainQuestion()}${contrast()}${thought()}</div><div class="shelf">${notes()}${related()}</div>`;
+    }
+    function selfCheck() {
+      const options = ['持续了多长时间', '这段经历是否延续到现在'];
+      const reply = reflection === null ? '' : reflection === 1 ? '对。再看时间段的终点，就能区分这两种用法。' : '只知道持续了多久，还不能判断这段经历有没有结束。';
+      const practice = noFresh() ? link('step0','重新看一遍') : button('practice', `用一道新题试一试 ${icon('arrow')}`);
+      return `<section class="reflection"><h3>下次遇到 for，先看什么？<small>不计分</small></h3>
+        ${options.map((option,index) => button(`reflect${index}`,option,'mn-choice', `aria-pressed="${reflection === index}"`)).join('')}
+        <div role="status">${reply}</div></section>${reflection === null ? link('reflectSkip','先看笔记') : notes()+related()+practice}`;
+    }
+    function renderC() {
+      const stages = ['回看作答','找出区别','回想规则'];
+      const content = step === 0 ? mainQuestion() : step === 1 ? `${thought()}${sentence(anchor,true)}${contrast()}` : selfCheck();
+      return `<div class="focus"><div class="steps">${stages.map((name,index) => link(`step${index}`,`${index+1}　${name}`,index===step?'aria-current="step"':'')).join('')}</div>
+        <div class="unfold">${content}</div>${step < 2 ? button(`step${step+1}`, `${stages[step+1]} ${icon('arrow')}`) : link('step0','重新看一遍')}</div>`;
+    }
+    function renderCard(focus) {
+      const before = card.querySelector('.mn-app-modal-body')?.scrollTop || 0;
+      const canPractice = page !== 'review' && !noFresh() && anchor !== fresh;
+      const number = initialReview() ? 4 : 1;
+      const label = page === 'review' ? `返回第 ${number} 题` : page === 'receipt' ? '返回小票' : '返回';
+      const context = page === 'review' ? `本轮第 ${number} 题` : sources[page];
+      const tip = page === 'review' ? '本轮进度不变' : canPractice ? '未作答题，演示提交不写入题库' : '暂时没有另一道合适的题';
+      const original = `<article class="original"><h3>简介</h3><p>分清过去已经结束的经历和一直持续到现在的状态。</p><h3>要点</h3><p>${noteText}</p><h3>说明与思考</h3><p>以前我会把 for 当作现在完成时的标志。现在我先问自己：说话的人还住在那里吗？</p></article>`;
+      card.innerHTML = `<header class="mn-app-modal-head"><div><h2 id="title" tabindex="-1">${reading ? '我的笔记' : topic}</h2><div class="meta">${icon('book')} ${reading ? topic : `英语 / 语法 / 时态　·　${context}`}</div></div>${link('close',icon('close'),'aria-label="关闭学习卡"')}</header>
+        <div class="mn-app-modal-body" tabindex="0" aria-label="学习材料">${reading ? original : ({a:renderA,b:renderB,c:renderC})[variant.value]()}</div>
+        <footer class="mn-app-modal-foot">${reading ? button('back','返回学习卡','mn-primary') : `<small>${tip}</small>${button('close',label,canPractice ? 'mn-subtle' : 'mn-primary')}${canPractice ? button('practice',`换一道试试 ${icon('arrow')}`,'mn-primary') : ''}`}</footer>`;
+      const body = card.querySelector('.mn-app-modal-body');
+      body.scrollTop = focus === 'note' ? previousScroll : focus === 'compare' || focus === 'related' ? before : 0;
+      if (focus) {
+        const target = card.querySelector(`[data-act="${focus}"]`) || find('#title');
+        target.focus({preventScroll:true});
+        target.scrollIntoView({block:'nearest'});
+        if (focus === 'related' && expanded) card.querySelector('.related').scrollIntoView({block:'nearest'});
+      }
+    }
+    function cycle(delta) {
+      variant.selectedIndex = (variant.selectedIndex + delta + 3) % 3;
+      changeVariant();
+    }
+    function changeVariant() {
+      syncUrl();
+      if (surface.hidden) {
+        if (returnTarget?.isConnected) openCard();
+        else reset();
+      } else {
+        reading = false;
+        step = 0;
+        renderCard(document.activeElement.closest('#card') ? 'title' : null);
+      }
+    }
+    function navigate(destination) {
+      closeCard();
+      page = destination;
+      if (page !== 'home') entry.value = page;
+      drawHost();
+      syncUrl();
+    }
+    function act(action) {
+      if (action === 'prev' || action === 'next') return cycle(action === 'prev' ? -1 : 1);
+      if (action === 'reset') { sample.value = 'full'; entry.value = 'review'; return reset(); }
+      if (action === 'learn') return openCard();
+      if (action === 'close') return closeCard();
+      if (action === 'note') {
+        previousScroll = card.querySelector('.mn-app-modal-body').scrollTop;
+        reading = true;
+        return renderCard('back');
+      }
+      if (action === 'back') { reading = false; return renderCard('note'); }
+      if (action === 'compare') { revealed = !revealed; return renderCard(action); }
+      if (action === 'related') { expanded = !expanded; return renderCard(action); }
+      if (action.startsWith('reflect')) { reflection = action === 'reflectSkip' ? null : Number(action.slice(-1)); step = 2; return renderCard(action); }
+      if (action.startsWith('step')) { step = Number(action.slice(-1)); return renderCard(action); }
+      if (action === 'retry' || action === 'practice') {
+        if (action === 'practice') anchor = fresh;
+        selection = true;
+        chosen = null;
+        submitted = false;
+        paused = false;
+        return navigate('review');
+      }
+      if (action === 'pause') { paused = !paused; return drawHost(); }
+      if (action === 'finish') return navigate(submitted ? 'receipt' : 'home');
+      if (action === 'submit' && chosen !== null) { submitted = true; return drawHost(); }
+      if (action === 'home') return navigate('home');
+      if (action === 'analysis' || action === 'manage') { entry.value = action; reset(); closeCard(); }
+    }
+    document.addEventListener('click', event => {
+      const target = event.target.closest('[data-act]');
+      if (target) act(target.dataset.act);
+      if (event.target === surface) closeCard();
+    });
+    host.addEventListener('change', event => {
+      if (event.target.name !== 'choice') return;
+      chosen = Number(event.target.value);
+      host.querySelector('[data-act="submit"]').disabled = false;
+      host.querySelectorAll('.mn-option').forEach((row,index) => row.classList.toggle('is-selected', index === chosen));
+    });
+    document.addEventListener('keydown', event => {
+      if (event.target.matches('select,input,textarea,[contenteditable]') || event.metaKey || event.altKey || event.ctrlKey) return;
+      if (event.key === 'Escape' && !surface.hidden) return act(reading ? 'back' : 'close');
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') cycle(event.key === 'ArrowLeft' ? -1 : 1);
+      if (surface.hidden && !submitted && !paused && page === 'review' && /^[ab]$/i.test(event.key)) host.querySelector(`input[value="${event.key.toLowerCase() === 'a' ? 0 : 1}"]`).click();
+    });
+    for (const control of controls) {
+      const value = new URLSearchParams(location.search).get(control.id)?.toLowerCase();
+      if ([...control.options].some(option => option.value === value)) control.value = value;
+      control.addEventListener('change', () => {
+        if (control === variant) return changeVariant();
+        if (control === sample) return changeMaterial();
+        reset();
+      });
+    }
+    reset();
+  </script>
+</body>
+</html>

@@ -370,11 +370,28 @@
   min-height: var(--mn-control-height-sm);
 }
 
-/* 已消除 / 巩固中：复用统一可折叠卡片。 */
+/* 已完成：外框沿用可折叠卡，内部对齐题目卡的 20px 内容轴。 */
+.mn-cleared .mn-card-head {
+  min-height: 64px;
+  padding: 0 20px;
+  border-bottom: 0;
+}
+
+.mn-cleared.is-collapsed {
+  border: var(--mn-line-transparent);
+  background: transparent;
+  box-shadow: var(--mn-shadow);
+}
+
+.mn-cleared.is-collapsed .mn-card-head {
+  width: fit-content;
+  min-height: var(--mn-control-height-sm);
+  padding: 0;
+  border-bottom: 0;
+}
+
 .mn-cleared .mn-card-body {
-  display: grid;
-  gap: 4px;
-  padding: 8px 12px;
+  padding: 0 20px 8px;
 }
 
 .mn-cleared .mn-card-head-title {
@@ -388,7 +405,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 8px;
+  padding: 12px 0;
   border-radius: var(--mn-radius-sm);
   color: var(--mn-muted);
   font-size: var(--mn-font-xs);

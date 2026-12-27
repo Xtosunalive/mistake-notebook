@@ -126,6 +126,30 @@ export interface Knowledge {
   paths: string[];
   /** 以 attempt_id 关联的可编辑错因，独立于只追加的作答流水。 */
   causes: Record<string, string[]>;
+  /** 知识点语义实体；path 只是当前人类可读地址，topic_id 才是稳定身份。 */
+  topics?: KnowledgeTopic[];
+  /** 实体笔记登记表；last_seen_path 是扫描缓存，实际关联以笔记 frontmatter 为准。 */
+  notes?: KnowledgeNote[];
+}
+
+export type KnowledgeTopicStatus = "active" | "archived";
+
+export interface KnowledgeTopic {
+  id: string;
+  path: string;
+  created_at: string;
+  status: KnowledgeTopicStatus;
+  merged_into?: string;
+}
+
+export interface KnowledgeNote {
+  id: string;
+  topic_id: string;
+  preferred_path: string;
+  /** 最近一次扫描到的实际路径；缺失时保留旧值，便于人工找回。 */
+  last_seen_path: string | null;
+  last_seen_at: string | null;
+  created_at: string;
 }
 
 export interface NotebookState {

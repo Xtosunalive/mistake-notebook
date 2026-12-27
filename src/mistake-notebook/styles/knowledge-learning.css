@@ -1,0 +1,382 @@
+/* 知识点学习卡：主栏承担「这次错误、对照、想一想」，窄侧栏放笔记与相关题目。 */
+.mn-modal.mn-learn {
+  max-height: min(84vh, 780px);
+}
+
+.mn-learn-embedded {
+  height: 100%;
+  max-height: min(62vh, 520px);
+  border: var(--mn-line);
+  border-radius: var(--mn-radius);
+  background: var(--mn-surface);
+  box-shadow: var(--mn-card-shadow);
+}
+
+.mn-learn-host {
+  display: flex;
+  flex: 1 1 100%;
+  min-height: 0;
+}
+
+.mn-learn .mn-app-modal-head {
+  align-items: flex-start;
+  padding: 16px 20px 14px 24px;
+  gap: 12px;
+}
+
+.mn-learn-head {
+  display: grid;
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 2px;
+}
+
+.mn-learn-head .mn-app-modal-title {
+  font-size: var(--mn-font-lg);
+  font-weight: 600;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.mn-learn-path,
+.mn-learn-source {
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.mn-learn-source {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.mn-learn-source svg {
+  flex: 0 0 auto;
+}
+
+.mn-modal button.mn-learn-close {
+  flex: 0 0 auto;
+}
+
+.mn-learn .mn-app-modal-body {
+  padding: 0;
+  scrollbar-width: thin;
+}
+
+.mn-learn-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr);
+}
+
+.mn-learn-main {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+  padding: 20px 24px 24px;
+}
+
+.mn-learn-side {
+  display: grid;
+  align-content: start;
+  gap: 20px;
+  min-width: 0;
+  padding: 20px 20px 24px;
+  border-left: var(--mn-line);
+  background: var(--mn-surface-alt);
+}
+
+.mn-learn-section,
+.mn-learn-side-section {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.mn-learn-side-section + .mn-learn-side-section {
+  padding-top: 20px;
+  border-top: var(--mn-line);
+}
+
+.mn-learn-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--mn-text);
+  font-size: var(--mn-font-sm);
+  font-weight: 600;
+}
+
+.mn-learn-heading svg {
+  color: var(--mn-muted);
+}
+
+.mn-learn-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.mn-learn-warn {
+  color: var(--mn-warning);
+}
+
+.mn-learn-stem {
+  margin: 0;
+  color: var(--mn-text);
+  font-size: var(--mn-font-md);
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.mn-learn-answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+}
+
+.mn-learn-answer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.mn-learn-answer strong {
+  color: var(--mn-text);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.mn-learn-answer.is-wrong strong {
+  color: var(--mn-danger);
+  text-decoration: line-through;
+}
+
+.mn-learn-label {
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+}
+
+.mn-learn-muted {
+  color: var(--mn-muted);
+}
+
+.mn-learn-explain p,
+.mn-learn-cause,
+.mn-learn-note-preview {
+  margin: 0;
+  color: var(--mn-text);
+  font-size: var(--mn-font-sm);
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.mn-learn-explain {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: var(--mn-radius-sm);
+  background: var(--mn-surface-alt);
+}
+
+.mn-learn-side .mn-learn-explain,
+.mn-learn-side .mn-learn-empty {
+  background: transparent;
+}
+
+.mn-learn-empty {
+  margin: 0;
+  color: var(--mn-muted);
+  font-size: var(--mn-font-sm);
+  line-height: 1.7;
+}
+
+.mn-learn-compare-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mn-learn-unfold {
+  display: grid;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: var(--mn-line-dotted);
+}
+
+.mn-learn-thought {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: var(--mn-radius-sm);
+  color: var(--mn-accent-soft-fg);
+  background: var(--mn-accent-soft);
+  font-size: var(--mn-font-sm);
+  line-height: 1.6;
+}
+
+.mn-learn-thought svg {
+  flex: 0 0 auto;
+  margin-top: 4px;
+}
+
+.mn-learn-note-path {
+  color: var(--mn-muted);
+  font-family: var(--mn-font-mono);
+  font-size: var(--mn-font-xs);
+  overflow-wrap: anywhere;
+}
+
+.mn-modal .mn-learn-side button.mn-link-button {
+  justify-self: start;
+}
+
+.mn-learn-related-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mn-learn-related-list li {
+  display: grid;
+  gap: 2px;
+  padding-top: 6px;
+  border-top: var(--mn-line-dotted);
+}
+
+.mn-modal button.mn-learn-related-item {
+  display: grid;
+  justify-items: start;
+  gap: 2px;
+  width: 100%;
+  height: auto;
+  padding: 4px 6px;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.mn-modal button.mn-learn-related-item span {
+  font-size: var(--mn-font-xs);
+}
+
+.mn-modal button.mn-learn-related-item small {
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+  line-height: 1.5;
+}
+
+.mn-learn-related-status {
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+}
+
+.mn-learn .mn-app-modal-foot {
+  flex-wrap: wrap;
+}
+
+.mn-learn .mn-app-modal-foot .mn-learn-tip {
+  flex: 1 1 160px;
+  margin-right: auto;
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+  line-height: 1.5;
+}
+
+.mn-learn-head .mn-app-modal-title:focus-visible,
+.mn-learn .mn-app-modal-body:focus-visible {
+  outline: var(--mn-focus-ring);
+  outline-offset: var(--mn-focus-ring-offset);
+}
+
+@media (max-width: 700px) {
+  .mn-learn-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .mn-learn-main,
+  .mn-learn-side {
+    padding: 16px;
+  }
+
+  .mn-learn-side {
+    border-left: 0;
+    border-top: var(--mn-line);
+  }
+
+  .mn-learn .mn-app-modal-head {
+    padding: 12px 16px;
+  }
+}
+
+/* 本轮小票下方的「本轮错过的知识点」：纵向区块，不改小票本身。 */
+.mn-receipt-topics {
+  margin-top: 26px;
+  padding-top: 18px;
+  border-top: var(--mn-line);
+  text-align: left;
+}
+
+.mn-receipt-topics-title {
+  margin: 0 0 6px;
+  color: var(--mn-text);
+  font-size: var(--mn-font-sm);
+  font-weight: 600;
+}
+
+.mn-receipt-topic-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mn-receipt-topic-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+
+.mn-receipt-topic-list small {
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+  white-space: nowrap;
+}
+
+.mn-root button.mn-receipt-topics .mn-button {
+  height: auto;
+  min-height: var(--mn-button-height-sm);
+  padding: 4px 10px;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.mn-receipt-topics [data-summary-topics-more] {
+  margin-top: 10px;
+}
+
+.mn-learn-cause {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+}
