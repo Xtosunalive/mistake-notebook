@@ -393,24 +393,6 @@
   text-align: center;
 }
 
-.mn-analysis-head-actions {
-  display: flex;
-  flex-wrap: nowrap;
-  align-items: center;
-  gap: 10px;
-}
-
-.mn-root .mn-card-head-actions .mn-seg {
-  box-sizing: border-box;
-  height: var(--mn-button-height);
-  padding: 2px;
-}
-
-.mn-root .mn-card-head-actions .mn-seg-btn {
-  height: 26px;
-  padding: 0 10px;
-}
-
 .mn-seg {
   display: inline-flex;
   gap: 2px;
@@ -451,14 +433,19 @@
   outline-offset: var(--mn-focus-ring-offset);
 }
 
-.mn-chart-head {
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 14px;
-  margin: 14px 0 4px;
-  font-size: var(--mn-font-xs);
-  color: var(--mn-muted);
+.mn-overview-card > .mn-card-head {
+  flex-wrap: wrap;
+  row-gap: 4px;
+  padding: 8px 14px 0;
+  border-bottom: 0;
+}
+
+.mn-overview-card .mn-card-body {
+  --mn-body-pad-y: 8px;
+}
+
+.mn-overview-card .mn-card-head-actions .mn-text-seg {
+  flex: 0 0 auto;
 }
 
 .mn-chart-wrap {
@@ -468,7 +455,8 @@
 
 .mn-chart-stage {
   position: relative;
-  height: 208px;
+  width: 100%;
+  aspect-ratio: 720 / 210;
 }
 
 .mn-analysis-canvas {
@@ -501,73 +489,8 @@
   font-size: var(--mn-font-xs);
 }
 
-.mn-area-mean {
-  display: inline-flex;
-  gap: 6px;
-  align-items: center;
-}
-
-.mn-area-mean::before {
-  content: "";
-  width: 16px;
-  border-top: var(--mn-line);
-  border-color: var(--mn-border-strong);
-  border-top-style: dashed;
-}
-
-.mn-trend-summary {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.mn-root button.mn-trend-option {
-  display: grid;
-  align-content: start;
-  justify-items: start;
-  height: auto;
-  padding: 10px 12px;
-  gap: 4px;
-  border-radius: var(--mn-radius-sm);
-  box-shadow: var(--mn-shadow);
-  background: transparent;
-  text-align: left;
-  white-space: normal;
-  font-variant-numeric: tabular-nums;
-  color: var(--mn-muted);
-  font-size: var(--mn-font-xs);
-}
-
-.mn-root button.mn-trend-option:hover {
-  background: var(--mn-hover);
-}
-
-.mn-root button.mn-trend-option[aria-pressed="true"] {
-  background: var(--mn-accent-soft);
-  color: var(--mn-accent);
-}
-
-.mn-root button.mn-trend-option strong {
-  font-size: var(--mn-font-stat);
-  color: var(--mn-text);
-  font-weight: 600;
-}
-
-.mn-root button.mn-trend-option small {
-  font-size: var(--mn-font-xs);
-  color: var(--mn-muted);
-}
-
 @container mn (max-width: 520px) {
-  .mn-root button.mn-trend-option {
-    padding: 8px 6px;
-  }
-
-  .mn-root button.mn-trend-option small span {
-    display: block;
-  }
-
-  .mn-root button.mn-trend-option strong {
-    font-size: var(--mn-font-lg);
+  .mn-overview-card .mn-text-seg {
+    gap: 12px;
   }
 }

@@ -339,10 +339,10 @@ test("学习分析只保留成效、诊断与行动，复盘错题库只放错�
   const analysis = view.slice(analysisStart, analysisEnd) + analysisCards;
   assert.match(analysis, /mn-analysis-canvas/, "学习分析缺少按天趋势");
   assert.match(analysis, /mn-analysis-tag-card/, "学习分析缺少知识点诊断");
-  assert.match(analysis, /collapsibleCard\(\{\s*id: "analysis-overview",\s*title: "作答统计",[\s\S]*?actions: headActions/, "作答统计应使用统一可折叠卡片标头");
-  assert.match(analysis, /const headActions = `[\s\S]*?mn-analysis-head-actions[\s\S]*?mn-seg[\s\S]*?data-analysis-range="\$\{days\}"/, "时间筛选器应放在作答统计标头右侧");
-  assert.match(analysis, /trendSummary[\s\S]*?mn-chart-head[\s\S]*?mn-analysis-canvas/, "指标选择应放在图表上方");
-  assert.match(analysis, /aria-pressed="\$\{this\.analysisRange === days\}"/, "分段胶囊需要暴露选中状态");
+  assert.match(analysis, /collapsibleCard\(\{\s*id: "analysis-overview",\s*headLead: metricTabs,[\s\S]*?actions: rangeTabs/, "作答统计标头左侧放指标页签、右侧放区间页签");
+  assert.match(analysis, /class="mn-text-seg mn-overview-metrics"[\s\S]*?data-trend="\$\{item\.key\}"[\s\S]*?aria-pressed="\$\{this\.trendMetric === item\.key\}"/, "指标改为下划线页签并暴露选中状态");
+  assert.match(analysis, /class="mn-text-seg mn-overview-ranges"[\s\S]*?data-analysis-range="\$\{days\}"[\s\S]*?aria-pressed="\$\{this\.analysisRange === days\}"/, "区间改为下划线页签并暴露选中状态");
+  assert.doesNotMatch(analysis, /trendSummary|mn-chart-head|mn-trend-caption|aria-labelledby="mn-trend-caption"/, "作答统计不再放三张趋势数值卡与图例标题");
   assert.doesNotMatch(analysis, /mn-kpi-grid|mn-kpi-value|作答总数|学习活跃|连续打卡|待优先处理/, "作答统计不再堆 KPI 卡片");
   assert.doesNotMatch(analysis, /data-analysis-jump|data-analysis-start-review/, "分析页不再放待优先处理 KPI 或全量开始复习主入口");
   assert.match(analysis, /mountAnswerTrendChart\(/, "作答统计应挂载 Chart.js 折线图");
@@ -468,18 +468,24 @@ test("学习分析骨架对齐成效、诊断与行动", () => {
   }
 
   // 折线图的画布容器与 Chart.js 配置必须落地。
-  assert.match(allCss, /\.mn-chart-stage \{[^}]*height: 208px/, "折线图缺少固定高度画布容器");
+  assert.match(allCss, /\.mn-chart-stage \{[^}]*aspect-ratio: 720 \/ 210/, "折线图画布按原型 720:210 自适应高度");
   assert.match(allCss, /\.mn-analysis-canvas \{[^}]*width: 100%/, "折线图画布应撑满容器");
+  assert.match(allCss, /\.mn-overview-card > \.mn-card-head \{[^}]*border-bottom: 0/, "概览卡标头下划线由页签组各自承担");
   const chart = readFileSync(join(sourceRoot, "ui/analysis-chart.ts"), "utf8");
   assert.doesNotMatch(chart, /type: "bar"|mountTagBar/, "知识点条形图已移除，只保留作答趋势折线图");
   assert.match(chart, /type: "line"/, "作答统计应使用 Chart.js 折线图");
-  assert.match(chart, /tension: 0\.4/, "折线图应启用平滑曲线");
-  assert.match(chart, /borderDash: \[5, 4\]/, "折线图应保留均值虚线");
-  assert.match(chart, /"每日作答"|label: "每日作答"/, "折线图缺少每日作答系列");
-  assert.match(chart, /"每日答错"/, "折线图缺少每日答错系列");
-  assert.match(chart, /"每日正确率"/, "折线图缺少每日正确率系列");
-  assert.match(chart, /mn-area-mean[\s\S]*日均/, "趋势图应标明日均值");
-  assert.match(chart, /作答次数[\s\S]*答错次数[\s\S]*正确率[\s\S]*data-trend=[\s\S]*aria-pressed/, "作答统计需要三个可选指标");
+  assert.match(chart, /tension: 0,/, "折线图改为原型直线折线");
+  assert.doesNotMatch(chart, /borderDash|cubicInterpolationMode|mn-area-mean|日均|label: "均值"/, "折线图不再保留平滑曲线、均值虚线或日均图例");
+  assert.match(chart, /borderColor: colors\.text,[\s\S]*?backgroundColor: colors\.area,[\s\S]*?fill: true/, "折线走主文字色并铺 5% 同色平涂面积");
+  assert.match(chart, /label: rate \? "每日正确率" : wrong \? "每日答错" : "每日作答"/, "三条指标仍共用同一折线系列");
+  assert.match(chart, /id: "mnDayGuide"[\s\S]*?beforeDatasetsDraw[\s\S]*?lineTo\(x, bottom\)/, "选中日在图上画强调色竖线");
+  assert.match(chart, /pointRadius[\s\S]*?isSelected\(context\.dataIndex\) \? 5\.5 : 3/, "选中日期圆点放大");
+  assert.match(chart, /pointBackgroundColor: pointFill,[\s\S]*?pointBorderColor: pointStroke/, "普通点白底强调色描边，选中点强调色填充");
+  assert.match(chart, /color: \(context\) => isSelected\(context\.index\) \? colors\.text : colors\.muted[\s\S]*?weight: isSelected\(context\.index\) \? 600 : 400/, "选中日日期加粗变深");
+  assert.match(chart, /display: false,\s*stepSize: scaleMax \/ 2/, "Y 轴隐藏数字并保留三条横向网格");
+  assert.match(chart, /backgroundColor: colors\.inverseBg,[\s\S]*?titleColor: colors\.inverseFg/, "浮层改为反色小卡");
+  assert.match(chart, /"今天"/, "日期轴今天显示为今天");
+  assert.match(analysis, /作答次数[\s\S]*答错次数[\s\S]*正确率[\s\S]*data-trend="\$\{item\.key\}"/, "作答统计需要三个可选指标");
   assert.doesNotMatch(analysis, /mn-pulse|mn-day-detail|mn-curve|forgettingCurve|mn-policy-fields|mn-round-list/, "学习分析不应回到热力图、当天明细、理论曲线、策略编辑或轮次日志");
   assert.doesNotMatch(analysis, /统计至/, "量值实时现算且跨天自动重算，分析页不应再显示统计截止日期文案");
 });
@@ -609,6 +615,7 @@ test("全局模块卡片统一为标准标头加可点击收起", () => {
   assert.match(css.get("tokens.css"), /--mn-font-card-title:\s*14px/, "卡片标头应使用 14px 令牌");
   assert.match(css.get("components.css"), /\.mn-card-head \{[^}]*display: flex[^}]*align-items: center[^}]*gap: 8px[^}]*min-height: 46px[^}]*padding: 0 14px/, "卡片标头需保持统一行高与布局");
   assert.doesNotMatch(css.get("components.css"), /\.mn-card-head-icon/, "模块卡片标头不再渲染前置小图标");
+  assert.match(css.get("components.css"), /\.mn-card-head-lead \{[^}]*display: flex[^}]*align-items: center/, "卡片标头支持左侧自定义页签区");
   assert.doesNotMatch(readFileSync(join(sourceRoot, "ui/components.ts"), "utf8"), /mn-card-head-icon/, "模块卡片标头不得回流前置小图标");
   assert.match(css.get("components.css"), /\.mn-card-head-actions \{[^}]*gap: 2px/, "标头操作区需使用 2px 间距");
   assert.match(css.get("components.css"), /\.mn-card-body \{[^}]*--mn-body-pad-y: 12px[^}]*padding: var\(--mn-body-pad-y\) 14px[^}]*overflow: hidden/, "卡片正文需使用 12px/14px 内边距");
@@ -843,11 +850,11 @@ test("UI/UX 第三步：分析页口径联动与全列表自适应分页", () =>
   assert.match(analysisCards, /analysisItem\)[\s\S]*?actions\.practice\(itemsForRows\(state, \[row\]\)\)/, "优先复习点题目直接进入该题作答");
   assert.doesNotMatch(analysisCards, /data-manage-topics|最近 5 次|mn-analysis-recent|练这题/, "分析页移除管理入口、最近 5 次明细与练这题按钮");
   assert.match(analysisChart, /export interface TrendPick[\s\S]*?pickable: boolean/, "折线图提供日期点选回调");
-  assert.match(analysisChart, /pointAt = \([\s\S]*?getValueForPixel\(x\)/, "折线图应按日期整列按横坐标点选，不只命中圆点");
-  assert.match(analysisChart, /canvas\.addEventListener\("click", onCanvasClick\)/, "折线图日期标签区域需要画布 DOM 点击监听");
-  assert.doesNotMatch(analysisChart, /getElementsAtEventForMode\(/, "折线图日期点选不应只依赖 Chart.js 圆点/图内命中");
+  assert.match(analysisChart, /export function pointAt[\s\S]*?getValueForPixel\(x\)/, "点选按横坐标落到最近日期");
+  assert.match(analysisChart, /canvas\.addEventListener\("click", onCanvasClick\)[\s\S]*?canvas\.addEventListener\("mousemove", onCanvasMove\)/, "画布整列监听点击并更新悬停指针");
+  assert.doesNotMatch(analysisChart, /onClick: \(event, _elements, chart\)/, "不再依赖 Chart.js 圆点命中触发点选");
   assert.match(view, /const pickable = this\.analysisRange <= 30;/, "仅近 7/30 天可点日期，近 90 天不可点");
-  assert.match(view, /this\.selectedDay = null;[\s\S]*?this\.analysisCards\.resetTagPage\(\)/, "切换时间范围时清除当日口径并回到第一页");
+  assert.match(view, /this\.selectedDay = null;[\s\S]*?this\.analysisCards\.resetTagPage\(\)/, "切换时间范围或指标时清除当日口径并回到第一页");
   assert.match(allCss, /\.mn-pager \{/, "缺少共享分页条样式");
   assert.match(allCss, /\.mn-root button\.mn-weak-practice \{/, "缺少薄弱行无框练习按钮样式");
   assert.match(allCss, /\.mn-root \.mn-analysis-tools button\.mn-seg-btn\[data-tip\]::after/, "缺少优先复习页签规则浮层样式");

@@ -83,11 +83,8 @@
   --mn-border-strong: var(--sh-border-strong);
   --mn-text: var(--sh-foreground);
   --mn-muted: var(--sh-muted-foreground);
-  --mn-chart-bar: color-mix(in srgb, var(--sh-destructive) 80%, var(--mn-surface));
-  --mn-chart-grid: color-mix(in srgb, var(--mn-border) 55%, transparent);
-  --mn-chart-mean: color-mix(in srgb, var(--mn-muted) 60%, transparent);
-  --mn-chart-top: color-mix(in srgb, var(--mn-accent) 35%, transparent);
-  --mn-chart-bottom: color-mix(in srgb, var(--mn-accent) 1%, transparent);
+  --mn-chart-area: color-mix(in srgb, var(--mn-text) 5%, transparent);
+  --mn-chart-guide: color-mix(in srgb, var(--mn-accent) 55%, transparent);
 
   --mn-font: var(--font-interface, -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif);
   --mn-font-mono: var(--font-monospace, ui-monospace, "Cascadia Mono", Consolas, SFMono-Regular, Menlo, monospace);

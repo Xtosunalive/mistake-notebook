@@ -21,7 +21,7 @@ import { QuestionLibrary } from "./ui/question-library";
 import { QuestionEditor } from "./ui/question-editor";
 import { AnalysisCards } from "./ui/analysis-cards";
 import { pagerHtml, paginate, pagerStep, type PageState } from "./ui/paging";
-import { mountAnswerTrendChart, trendCaption, trendDescription, trendSummary, type TrendMetric } from "./ui/analysis-chart";
+import { mountAnswerTrendChart, trendDescription, type TrendMetric } from "./ui/analysis-chart";
 import type { AnswerTrendChart } from "./ui/analysis-chart";
 import { MistakeNotebookStore } from "./adapters/store";
 import { displayAnswer, questionHeading } from "./adapters/markdown";
@@ -2126,23 +2126,27 @@ export class MistakeNotebookView extends ItemView {
     const emptyOverlay = stats.total
       ? ""
       : `<div class="mn-chart-empty"><p>近 ${stats.days} 天还没有作答记录</p>${this.state.questions.length ? actionButton({ label: "去今日复习", variant: "subtle", attrs: "data-analysis-home" }) : actionButton({ label: "去导入卷子", variant: "subtle", attrs: "data-analysis-import" })}</div>`;
-    const headActions = `<div class="mn-analysis-head-actions">
-      <div class="mn-seg" role="group" aria-label="作答统计时间范围">${[7, 30, 90].map((days) => `<button type="button" class="mn-seg-btn ${this.analysisRange === days ? "is-active" : ""}" data-analysis-range="${days}" aria-pressed="${this.analysisRange === days}">近 ${days} 天</button>`).join("")}</div>
-    </div>`;
-    const body = stats.total ? `${trendSummary(stats, this.trendMetric)}
-      <div class="mn-chart-head" id="mn-trend-caption">${trendCaption(stats, this.trendMetric)}</div>
+    const metrics: Array<{ key: TrendMetric; label: string }> = [
+      { key: "total", label: "作答次数" },
+      { key: "wrong", label: "答错次数" },
+      { key: "accuracy", label: "正确率" },
+    ];
+    const metricTabs = `<div class="mn-text-seg mn-overview-metrics" role="group" aria-label="作答统计指标">${metrics.map((item) => `<button type="button" class="mn-text-seg-btn ${this.trendMetric === item.key ? "is-active" : ""}" data-trend="${item.key}" aria-pressed="${this.trendMetric === item.key}">${item.label}</button>`).join("")}</div>`;
+    const rangeTabs = `<div class="mn-text-seg mn-overview-ranges" role="group" aria-label="作答统计时间范围">${[7, 30, 90].map((days) => `<button type="button" class="mn-text-seg-btn ${this.analysisRange === days ? "is-active" : ""}" data-analysis-range="${days}" aria-pressed="${this.analysisRange === days}">近 ${days} 天</button>`).join("")}</div>`;
+    const activeMetricLabel = metrics.find((item) => item.key === this.trendMetric)?.label || "作答次数";
+    const body = stats.total ? `
+      <p class="mn-visually-hidden" id="mn-trend-description">${trendDescription(stats, this.trendMetric)}${this.analysisRange <= 30 ? "可点击折线日期点查看当天薄弱知识点。" : ""}</p>
       <div class="mn-chart-wrap">
         <div class="mn-chart-stage">
-          <p class="mn-visually-hidden" id="mn-trend-description">${trendDescription(stats, this.trendMetric)}${this.analysisRange <= 30 ? "可点击折线日期点查看当天薄弱知识点。" : ""}</p>
-          <canvas class="mn-analysis-canvas" id="mn-analysis-chart" role="img" aria-labelledby="mn-trend-caption" aria-describedby="mn-trend-description"></canvas>
+          <canvas class="mn-analysis-canvas" id="mn-analysis-chart" role="img" aria-label="${activeMetricLabel}趋势折线图" aria-describedby="mn-trend-description"></canvas>
         </div>
       </div>` : `<div class="mn-chart-stage">${emptyOverlay}</div>`;
     return collapsibleCard({
       id: "analysis-overview",
-      title: "作答统计",
+      headLead: metricTabs,
       collapsed: this.collapsedCards.has("analysis-overview"),
       className: "mn-overview-card",
-      actions: headActions,
+      actions: rangeTabs,
       body,
     });
   }
@@ -2197,14 +2201,9 @@ export class MistakeNotebookView extends ItemView {
     });
     this.bind("[data-trend]", "click", (element) => {
       this.trendMetric = element.dataset.trend as TrendMetric;
-      this.bodyEl.querySelectorAll<HTMLElement>("[data-trend]").forEach(option => {
-        option.setAttribute("aria-pressed", String(option === element));
-      });
-      this.bodyEl.querySelector(".mn-chart-head").innerHTML = trendCaption(stats, this.trendMetric);
-      const description = this.bodyEl.querySelector<HTMLElement>("#mn-trend-description");
-      if (description) description.textContent = trendDescription(stats, this.trendMetric);
-      this.analysisChart?.destroy();
-      this.mountAnalysisChart(series, stats, false);
+      this.selectedDay = null;
+      this.analysisCards.resetTagPage();
+      this.renderAnalysis(false);
     });
     this.bind("[data-analysis-range]", "click", (element) => {
       this.analysisRange = Number(element.dataset.analysisRange) as 7 | 30 | 90;
