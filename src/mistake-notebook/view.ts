@@ -24,14 +24,6 @@ import { pagerHtml, paginate, pagerStep, type PageState } from "./ui/paging";
 import { mountAnswerTrendChart, trendCaption, trendDescription, trendSummary, type TrendMetric } from "./ui/analysis-chart";
 import type { AnswerTrendChart } from "./ui/analysis-chart";
 import { MistakeNotebookStore } from "./adapters/store";
-import {
-  coverOptions,
-  coverUrl,
-  fileToCoverDataUrl,
-  loadCoverState,
-  COVER_STORAGE_KEY,
-} from "./ui/cover";
-import type { ReviewCoverState } from "./ui/cover";
 import { displayAnswer, questionHeading } from "./adapters/markdown";
 import { planImport } from "./domain/import-plan";
 import { choiceKey, choiceOptions, gradeAnswer } from "./domain/grading";
@@ -140,7 +132,6 @@ export class MistakeNotebookView extends ItemView {
   private pausedSession: ReviewSessionState | null = null;
   private reviewSummary: ReviewSummaryState | null = null;
   private preferences: Preferences;
-  private reviewCover: ReviewCoverState;
   private sessionKey: string;
   private draftTimer: number | null = null;
   private polling = false;
@@ -166,7 +157,6 @@ export class MistakeNotebookView extends ItemView {
       void this.refreshDataFingerprint();
     });
     this.preferences = new Preferences(this.app);
-    this.reviewCover = loadCoverState(this.preferences);
     this.sessionKey = REVIEW_SESSION_STORAGE_KEY + ":" + store.dataFolder;
   }
 
@@ -274,12 +264,6 @@ export class MistakeNotebookView extends ItemView {
     const saved = this.preferences.read(key, REVIEW_SESSION_STORAGE_KEY, raw => Boolean(restoreReviewSession(this.state, raw)));
     this.pausedSession = restoreReviewSession(this.state, saved);
     if (saved && !this.pausedSession) this.clearSessionStorage();
-  }
-
-  private saveCover(): void {
-    if (!this.preferences.write(COVER_STORAGE_KEY, this.reviewCover)) {
-      new Notice("封面仅在当前视图生效，存储空间不足或不可用，请尝试较小的图片");
-    }
   }
 
   /** 监听数据目录与已登记原卷的文件变化，debounce 后从磁盘重读并核对源文件。 */
@@ -1088,7 +1072,6 @@ export class MistakeNotebookView extends ItemView {
           return `<label class="mn-option${stateClass ? ` ${stateClass}` : ""}"><input type="radio" name="mn-session-answer-${question.qid}" value="${escapeHtml(choice)}" data-session-answer="${question.qid}" ${answer === choice ? "checked" : ""} ${submitted ? "disabled" : ""}><span class="mn-option-letter">${choice}</span><span class="mn-option-copy">${escapeHtml(optionText)}</span>${mark ? `<span class="mn-option-mark">${mark}</span>` : ""}</label>`;
         }).join("")}</div>`
       : `<input class="mn-text-answer" type="text" data-session-answer="${question.qid}" value="${escapeHtml(submitted ? (submittedAnswer.startsWith("[") ? "" : submittedAnswer) : answer)}" placeholder="${question.type === "spelling" ? "输入正确拼写" : "在这里输入答案"}" autocomplete="off" ${submitted ? "disabled" : ""}>`;
-    const status = !card || card.status === "mastered" ? "自主练习" : card.schedule.phase === "wrong_review" ? "错题重做" : "答对巩固";
     const total = this.reviewSession.items.length;
     const current = this.reviewSession.index + 1;
     const progressPct = Math.round((current / total) * 100);
@@ -1122,21 +1105,12 @@ export class MistakeNotebookView extends ItemView {
     const annotation = annotationRow(question, this.state.knowledge, attemptId);
     this.bodyEl.innerHTML = `
       <div class="mn-review-session">
-        <section class="mn-review-cover" id="mn-review-cover" aria-label="今日复习封面">
-          <div class="mn-cover-top">
-            <div class="mn-cover-eyebrow"><span>今日复习</span><span class="mn-cover-chip">${status}</span></div>
-            <div class="mn-cover-controls">
-              <button class="mn-cover-btn mn-cover-icon-btn" type="button" data-cover-next title="切换下一张封面" aria-label="切换下一张封面"><span data-icon="image" aria-hidden="true"></span></button>
-              <label class="mn-cover-btn mn-cover-icon-btn mn-cover-upload" title="上传自定义照片"><span data-icon="upload" aria-hidden="true"></span><input type="file" accept="image/*" data-cover-upload></label>
-              <button class="mn-cover-btn" type="button" data-session-pause>暂停</button>
-              <button class="mn-cover-btn" type="button" data-session-finish>结束复习</button>
-            </div>
-          </div>
-          <div class="mn-cover-bottom">
-            <h2 class="mn-cover-title">第 ${current} / ${total} 题</h2>
-          </div>
-          <div class="mn-cover-progress" role="progressbar" aria-label="复习进度" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${current}"><i style="width:${progressPct}%"></i></div>
-        </section>
+        <div class="mn-session-top">
+          ${actionButton({ label: "暂停", variant: "subtle", attrs: "data-session-pause" })}
+          <div class="mn-session-progress" role="progressbar" aria-label="复习进度" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${current}"><i style="width:${progressPct}%"></i></div>
+          <span class="mn-session-count">第 ${current} / ${total} 题</span>
+          ${actionButton({ label: "结束复习", variant: "subtle", attrs: "data-session-finish" })}
+        </div>
         <article class="mn-question-card mn-review-session-card${submitted ? " is-submitted" : ""}">
           <div class="mn-question-head"><div class="mn-question-heading"><span class="mn-qid">题库第 ${question.question_no} 题</span><span class="mn-question-type">${typeLabel(question.type)}</span>${paper ? `<span class="mn-session-source">${escapeHtml(paper.title)}　卷内第 ${source.order} 题</span>` : ""}</div>${iconButton({ icon: "history", label: "作答记录", attrs: "data-session-history" })}</div>
           <div class="mn-question-body">
@@ -1150,24 +1124,9 @@ export class MistakeNotebookView extends ItemView {
         </article>
       </div>
     `;
-    this.applyReviewCover();
     this.bindAnnotations();
     this.bindOne("[data-session-finish]", "click", () => this.finishReviewSession());
     this.bindOne("[data-session-pause]", "click", () => this.pauseReviewSession("home", true));
-    this.bind("[data-cover-next]", "click", () => this.cycleReviewCover());
-    this.bind("[data-cover-upload]", "change", (element) => {
-      const input = element as HTMLInputElement;
-      const file = input.files?.[0];
-      if (!file) return;
-      void fileToCoverDataUrl(file).then((url) => {
-        this.reviewCover = { selected: "custom", custom: url };
-        this.saveCover();
-        this.renderReviewSession();
-        this.hydrateIcons();
-      }).catch((error: unknown) => {
-        new Notice(error instanceof Error ? error.message : "上传封面失败");
-      });
-    });
     this.bindOne("[data-session-history]", "click", () => {
       this.openHistory(question.qid);
     });
@@ -1200,28 +1159,6 @@ export class MistakeNotebookView extends ItemView {
     this.bindOne("[data-session-master]", "click", () => this.confirmManualMastery());
     this.bindOne("[data-session-next]", "click", () => this.advanceReviewSession());
     this.renderScanError();
-  }
-
-  private applyReviewCover(): void {
-    const coverEl = this.bodyEl?.querySelector<HTMLElement>("#mn-review-cover");
-    if (!coverEl) return;
-    coverEl.style.backgroundImage = `url("${coverUrl(this.reviewCover).replace(/"/g, "%22")}")`;
-  }
-
-  private setReviewCover(id: string): void {
-    if (!id) return;
-    const available = coverOptions(this.reviewCover);
-    if (!available.some((option) => option.id === id)) return;
-    this.reviewCover = { ...this.reviewCover, selected: id };
-    this.saveCover();
-    this.applyReviewCover();
-  }
-
-  private cycleReviewCover(): void {
-    const available = coverOptions(this.reviewCover);
-    if (!available.length) return;
-    const index = available.findIndex((option) => option.id === this.reviewCover.selected);
-    this.setReviewCover(available[(index + 1) % available.length].id);
   }
 
   private submitReviewAnswer(isCorrect: boolean, answer: string, judgeMode: "auto" | "manual_mark"): Promise<void> {
@@ -1343,27 +1280,30 @@ export class MistakeNotebookView extends ItemView {
   private renderReviewSummary(): void {
     if (!this.bodyEl || !this.reviewSummary) return;
     const { summary, wrongItems } = this.reviewSummary;
-    const cells = [
+    const lines = [
       { label: "答对", value: summary.correct },
       { label: "答错", value: summary.wrong },
       { label: "跳过", value: summary.skipped },
       { label: "已掌握", value: summary.mastered },
-    ].map((cell) => `<div class="mn-summary-cell"><strong>${cell.value}</strong><span>${cell.label}</span></div>`).join("");
+    ].map((cell) => `<div class="mn-receipt-line"><span>${cell.label}</span><span class="mn-num">${cell.value} 题</span></div>`).join("");
     const note = summary.remaining > 0
-      ? `<p class="mn-summary-note">本轮还有 ${summary.remaining} 题未完成。</p>`
+      ? `<p class="mn-receipt-note">本轮还有 ${summary.remaining} 题未完成。</p>`
       : "";
-    const actions = wrongItems.length > 0
-      ? `${actionButton({ label: `错题再练一遍（${wrongItems.length} 题）`, variant: "primary", attrs: "data-summary-retry" })}${actionButton({ label: "返回今日复习", variant: "subtle", attrs: "data-summary-home" })}`
-      : actionButton({ label: "返回今日复习", variant: "primary", attrs: "data-summary-home" });
+    const retryAttrs = wrongItems.length > 0 ? "data-summary-retry" : "data-summary-retry disabled";
+    const actions = `${actionButton({ label: "返回今日复习", variant: "subtle", attrs: "data-summary-home" })}${actionButton({ label: `错题再练一遍（${wrongItems.length} 题）`, variant: "primary", attrs: retryAttrs })}`;
     this.bodyEl.innerHTML = `
       <div class="mn-review-summary">
-        ${collapsibleCard({
-          id: "review-summary",
-          title: "本轮成绩",
-          collapsed: this.collapsedCards.has("review-summary"),
-          className: "mn-summary-card",
-          body: `<div class="mn-summary-grid">${cells}</div>${note}<div class="mn-summary-actions">${actions}</div>`,
-        })}
+        <div class="mn-receipt-wrap">
+          <section class="mn-receipt" aria-label="本轮复习小票">
+            <span class="mn-receipt-stamp">已完成</span>
+            <h2 class="mn-receipt-title">本轮复习小票</h2>
+            <div class="mn-receipt-date">${escapeHtml(todayString())}</div>
+            <div class="mn-receipt-lines">${lines}</div>
+            <div class="mn-receipt-total"><span>本轮共练</span><span class="mn-num">${summary.processed} 题</span></div>
+          </section>
+          ${note}
+          <div class="mn-receipt-actions">${actions}</div>
+        </div>
       </div>
     `;
     this.bindOne("[data-summary-retry]", "click", () => this.startReviewSubset(wrongItems));

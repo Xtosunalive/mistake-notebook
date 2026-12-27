@@ -425,7 +425,7 @@
   gap: 12px;
 }
 
-/* 复习会话：封面头图承载进度与结束入口，题目卡居中 max-w-2xl。 */
+/* 复习会话：顶部暂停、进度条与题号保持单行，题目卡居中 max-w-2xl。 */
 .mn-review-session {
   display: grid;
   gap: 16px;
@@ -434,150 +434,35 @@
   margin: 0 auto;
 }
 
-.mn-review-cover {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 24px;
-  box-sizing: border-box;
-  min-height: 184px;
-  padding: 16px 20px 24px;
-  overflow: hidden;
-  border-radius: var(--mn-radius);
-  background-color: var(--mn-accent);
-  background-position: center;
-  background-size: cover;
-  color: var(--mn-cover-text);
-  box-shadow: var(--mn-card-shadow);
-}
-
-.mn-review-cover::before {
-  position: absolute;
-  inset: 0;
-  background: var(--mn-cover-scrim);
-  content: "";
-  pointer-events: none;
-}
-
-.mn-review-cover > * {
-  position: relative;
-  z-index: 1;
-}
-
-.mn-cover-top {
+.mn-session-top {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   flex-wrap: wrap;
-  gap: 8px 12px;
-}
-
-.mn-cover-eyebrow {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--mn-cover-muted);
-  font-size: var(--mn-font-xs);
-  font-weight: 500;
-  line-height: 1.5;
-}
-
-.mn-cover-chip {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 8px;
-  border-radius: var(--mn-radius-sm);
-  color: var(--mn-cover-text);
-  background: var(--mn-cover-chip);
-  font-size: var(--mn-font-xs);
-  font-weight: 400;
-  line-height: 1.6;
-}
-
-.mn-cover-controls {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.mn-root .mn-cover-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  box-sizing: border-box;
-  height: var(--mn-control-height-sm);
-  min-height: 0;
-  padding: 0 12px;
-  border: 0;
-  border-radius: var(--mn-control-radius);
-  color: var(--mn-cover-text);
-  background: var(--mn-cover-chip);
-  box-shadow: var(--mn-shadow);
-  font-family: var(--mn-font);
-  font-size: var(--mn-font-xs);
-  font-weight: 500;
-  line-height: 1;
-  cursor: pointer;
-  transition: background var(--mn-duration-fast) var(--mn-ease);
-}
-
-.mn-root .mn-cover-btn:hover {
-  background: var(--mn-cover-chip-hover);
-}
-
-.mn-root .mn-cover-btn:focus-visible {
-  outline: var(--mn-focus-ring);
-  outline-offset: var(--mn-focus-ring-offset);
-}
-
-.mn-root .mn-cover-icon-btn {
-  width: var(--mn-control-height-sm);
-  padding: 0;
-}
-
-.mn-root .mn-cover-icon-btn svg {
-  width: 15px;
-  height: 15px;
-}
-
-.mn-root .mn-cover-upload input {
-  display: none;
-}
-
-.mn-cover-bottom {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
   gap: 12px;
 }
 
-.mn-cover-title {
-  margin: 0;
-  color: var(--mn-cover-text);
-  font-size: var(--mn-font-lg);
-  font-weight: 600;
-  line-height: 1.35;
-}
-
-.mn-cover-progress {
-  position: absolute;
-  right: 20px;
-  bottom: 10px;
-  left: 20px;
-  height: 3px;
+.mn-session-progress {
+  flex: 1;
+  min-width: 140px;
+  height: 6px;
   overflow: hidden;
-  border-radius: 50%;
-  background: var(--mn-cover-track);
+  border-radius: var(--mn-radius-pill);
+  background: var(--mn-subtle);
 }
 
-.mn-cover-progress i {
+.mn-session-progress i {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: var(--mn-cover-progress);
+  background: var(--mn-accent);
   transition: width var(--mn-duration) var(--mn-ease);
+}
+
+.mn-session-count {
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .mn-review-session .mn-review-session-card {
@@ -765,8 +650,7 @@
   line-height: 1.6;
 }
 
-.mn-resume-actions,
-.mn-summary-actions {
+.mn-resume-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -779,41 +663,109 @@
   margin: 0 auto;
 }
 
-.mn-summary-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-  gap: 12px;
+.mn-receipt-wrap {
+  width: 100%;
+  max-width: 430px;
+  margin: 18px auto 0;
 }
 
-.mn-summary-cell {
-  display: grid;
-  gap: 4px;
-  padding: 12px 16px;
+.mn-receipt {
+  position: relative;
+  padding: 26px 26px 20px;
+  border: var(--mn-line-strong);
+  border-radius: var(--mn-radius);
+  background: var(--mn-surface);
+  box-shadow: var(--mn-card-shadow);
+}
+
+.mn-receipt::before,
+.mn-receipt::after {
+  position: absolute;
+  right: 0;
+  left: 0;
+  height: 7px;
+  background: radial-gradient(circle at 6px -2px, transparent 5px, var(--mn-surface) 5.5px);
+  background-size: 14px 7px;
+  content: "";
+  pointer-events: none;
+}
+
+.mn-receipt::before {
+  top: -7px;
+  transform: rotate(180deg);
+}
+
+.mn-receipt::after {
+  bottom: -7px;
+}
+
+.mn-receipt-stamp {
+  position: absolute;
+  top: 56px;
+  right: 20px;
+  padding: 4px 8px 4px 10px;
   border: var(--mn-line);
+  border-color: var(--mn-accent);
   border-radius: var(--mn-radius-sm);
-  background: var(--mn-canvas);
-}
-
-.mn-summary-cell strong {
-  color: var(--mn-text);
-  font-family: var(--mn-font-mono);
-  font-size: var(--mn-font-lg);
+  color: var(--mn-accent-soft-fg);
+  background: var(--mn-accent-soft);
+  font-size: var(--mn-font-xs);
   font-weight: 600;
-  line-height: 1.2;
+  letter-spacing: 0.18em;
+  transform: rotate(-8deg);
+  opacity: 0.85;
 }
 
-.mn-summary-cell span {
+.mn-receipt-title {
+  margin: 0;
+  color: var(--mn-text);
+  font-size: var(--mn-font-md);
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.mn-receipt-date {
+  margin: 4px 0 16px;
   color: var(--mn-muted);
   font-size: var(--mn-font-xs);
+  text-align: center;
 }
 
-.mn-summary-note {
-  margin: 12px 0 0;
-  color: var(--mn-muted);
+.mn-receipt-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: var(--mn-line-dotted);
   font-size: var(--mn-font-sm);
-  line-height: 1.6;
 }
 
-.mn-summary-actions {
-  margin-top: 16px;
+.mn-receipt-line span:first-child {
+  color: var(--mn-muted);
+}
+
+.mn-receipt-total {
+  display: flex;
+  justify-content: space-between;
+  padding: 12px 0 4px;
+  color: var(--mn-text);
+  font-size: var(--mn-font-md);
+  font-weight: 600;
+}
+
+.mn-receipt-note {
+  margin: 10px 0 0;
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+  line-height: 1.6;
+  text-align: center;
+}
+
+.mn-receipt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 22px;
 }
