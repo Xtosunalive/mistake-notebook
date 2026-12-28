@@ -100,9 +100,10 @@ export function reconcileKnowledgeNotes(
   for (const [noteId, notes] of idCounts) {
     if (notes.length < 2) continue;
     duplicateNoteIds.add(noteId);
+    const paths = notes.map(note => note.file_path).join("、");
     conflicts.push({
       kind: "duplicate_note_id",
-      message: `笔记 ID ${noteId} 被多个文件使用`,
+      message: `笔记 ID ${noteId} 被多个文件使用：${paths}`,
       note_paths: notes.map(note => note.file_path),
       note_ids: [noteId],
       topic_ids: [...new Set(notes.map(note => note.topic_id).filter(Boolean))],

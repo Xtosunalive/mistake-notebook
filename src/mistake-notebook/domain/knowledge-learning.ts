@@ -1,6 +1,6 @@
 import type { Attempt, Card, NotebookState, Question } from "../types";
 import { belongsTo, topics } from "./knowledge";
-import { tagQueueItems, type ReviewSessionItem } from "./review-queue";
+import { buildReviewQueue, type ReviewSessionItem } from "./review-queue";
 import type { SessionOutcome } from "./review-session";
 import { dayKey, safeFileName } from "../utils";
 
@@ -253,12 +253,19 @@ export function selectPractice(
   tag: string,
   exclude: Set<string>,
   anchorQid?: string,
+  hierarchical = false,
 ): PracticeResult {
-  const due = tagQueueItems(state, tag).filter((item) => !exclude.has(item.qid) && item.qid !== anchorQid);
+  const scoped = (question: Question) => hierarchical
+    ? topics(question.tags).some((name) => belongsTo(name, tag))
+    : question.tags.includes(tag);
+  const due = buildReviewQueue(state).filter((item) => {
+    const question = state.questions.find(entry => entry.qid === item.qid);
+    return Boolean(question && scoped(question) && !exclude.has(item.qid) && item.qid !== anchorQid);
+  });
   const dueByQid = new Map(due.map((item) => [item.qid, item]));
   const attempted = new Set(state.attempts.map((attempt) => attempt.qid));
   const unseen = state.questions
-    .filter((question) => question.tags.includes(tag) && !attempted.has(question.qid) && !exclude.has(question.qid) && question.qid !== anchorQid)
+    .filter((question) => scoped(question) && !attempted.has(question.qid) && !exclude.has(question.qid) && question.qid !== anchorQid)
     .map((question) => ({ question, item: startable(state, question.qid) }))
     .filter((entry): entry is { question: Question; item: ReviewSessionItem } => Boolean(entry.item))
     .sort((left, right) => left.question.question_no - right.question.question_no);

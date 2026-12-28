@@ -913,6 +913,7 @@ test("知识点学习 K01–K08：共享学习卡、四入口、换题语义、�
   assert.match(learning, /export class KnowledgeLearningModal extends AppModal/, "学习卡必须复用 AppModal");
   assert.match(learning, /size: "lg", className: "mn-learn"/, "学习卡使用 lg 档");
   assert.match(view, /private openLearning\(/, "缺少学习卡统一入口");
+  assert.match(view, /const revision = this\.store\.stateRevision;[\s\S]*?isStale: \(\) => folder !== this\.store\.dataFolder \|\| revision !== this\.store\.stateRevision/, "换题过期判断必须用业务版本，不用对象身份");
   for (const source of ["review", "receipt", "analysis", "topic"]) {
     assert.match(view, new RegExp(`source: "${source}"`), `缺少 ${source} 来处的学习入口`);
   }
@@ -930,6 +931,7 @@ test("知识点学习 K01–K08：共享学习卡、四入口、换题语义、�
   assert.match(topicManager, /学习这个知识点/, "管理入口文案");
   assert.match(topicManager, /this\.learning = this\.learn\(path,\s*host,\s*returnToManager\)/, "管理入口未接到嵌入式学习卡");
   assert.doesNotMatch(topicManager.split("data-topic-learn")[1], /this\.close\(\);\s*this\.learn\(/, "管理学习卡不得关闭管理器");
+  assert.match(topicManager, /if \(!this\.learning\) this\.select\(this\.path, true, true\);/, "resize 不得卸载已打开学习卡");
 
   // K02 来源行：日期、题号、作答、判定；无解析诚实空态；错因只来自 knowledge.causes。
   assert.match(learning, /knowledge\.causes\[anchor\.attempt\.attempt_id\]/, "本次错因只能来自对应错误作答的 causes");
@@ -960,6 +962,7 @@ test("知识点学习 K01–K08：共享学习卡、四入口、换题语义、�
 
   // K06 Esc / A–D 在弹窗内消化，不穿透；关闭回到触发控件。
   assert.match(learning, /this\.contentEl\.addEventListener\("keydown", \(event\) => this\.view\.trapKeys\(event\)\)/, "按键拦截要覆盖整个弹窗而非只正文");
+  assert.match(learning, /host\.addEventListener\("keydown", this\.keydownHandler\)/, "内嵌学习卡也要拦截按键");
   assert.match(learning, /if \(key === "Escape"\) \{[\s\S]*?event\.stopPropagation\(\);[\s\S]*?this\.close\(\);/, "Esc 只关学习卡");
   assert.match(learning, /private async openNote\(path: string\)[\s\S]*?trapKeys\(event: KeyboardEvent\): void \{[\s\S]*?event\.preventDefault\(\);\s*event\.stopPropagation\(\);/, "作答字母不得穿透");
   assert.match(learning, /window\.setTimeout\(\(\) => \{\s*if \(trigger\?\.isConnected\) trigger\.focus\(\{ preventScroll: true \}\);/, "关闭后焦点回到触发控件（延后一帧，晚于宿主还焦）");
@@ -977,15 +980,23 @@ test("知识点学习 K01–K08：共享学习卡、四入口、换题语义、�
   assert.match(store, /已存在，未覆盖/, "新建不得覆盖");
   assert.match(store, /async readTopicNote\(path: string\): Promise<TopicNoteSnapshot>/, "读取笔记必须返回稳定 ID 对账快照");
   assert.match(store, /async adoptTopicNote\(path: string, filePath: string\): Promise<TFile>/, "认领必须显式确认并走串行队列");
+  assert.match(store, /get stateRevision\(\): number/, "Store 暴露业务数据版本供打开态复核");
+  assert.match(store, /知识点登记表的自动修复不算/, "登记表修复不得误判业务数据更新");
   assert.match(learning, /data-learn-note-adopt/, "待认领笔记要显式展示");
   assert.match(learning, /笔记关联有冲突，插件不会自动选择。/, "冲突不能静默选择");
   assert.match(learning, /笔记路径已移动，仍按笔记 ID 关联。/, "外部路径要解释仍保持关联");
+  assert.match(learning, /noteState === "missing_registered"[\s\S]*?重新检查/, "登记缺失不得诱导新建，必须给重试");
+  assert.doesNotMatch(learning.split('noteState === "unclaimed"')[1].split('noteState === "missing"')[0], /data-learn-note-create/, "待认领时不得同时提供新建入口");
+  assert.match(learning, /private confirmOpen = false;/, "确认框要做打开态互斥");
   assert.doesNotMatch(learning, /vault\.create\(|vault\.modify\(/, "UI 不得直接写文件");
   assert.doesNotMatch(topicManager, /vault\.create\(|vault\.modify\(/, "知识点管理不得直接写文件");
   assert.match(view, /private manageTopics\(\): void \{[\s\S]*?this\.store\.createTopicNote\(path, content\)/, "知识点管理新建笔记必须注入 store");
+  assert.match(view, /if \(this\.reviewSession\) this\.pauseReviewSession\("notebook", true\);\s*this\.jumpToNotebook/, "复习会话打开原卷必须显式暂停并保留进度");
 
   // K08 稳定 ID：frontmatter 是证据，路径只是缓存；移动/合并不改实体身份，冲突只暴露。
   assert.doesNotMatch(store, /planKnowledgeChangeNotes/, "旧路径阻塞逻辑必须整链移除");
+  assert.match(topicManager, /planKnowledgeChangeNotes\(/, "移动合并前必须接入笔记路径预检");
+  assert.match(topicManager, /知识点笔记保护已阻止本次变更/, "高风险笔记冲突要阻止保存");
   assert.match(store, /await this\.persist\(next\);\s*if \(change\.kind === "move" \|\| change\.kind === "merge"\) await this\.reconcileTopicNotes\(\);/, "移动合并后要重新对账");
   assert.match(knowledgeNotes, /frontmatter 是关联证据，数据库登记表是可修复缓存。/, "稳定 ID 语义要写在核心对账器");
   assert.match(knowledgeNotes, /kind: "duplicate_note_id" \| "duplicate_topic_link" \| "ownership_mismatch" \| "unknown_topic"/, "四类冲突都要建模");

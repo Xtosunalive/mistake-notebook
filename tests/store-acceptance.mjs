@@ -430,6 +430,25 @@ test("知识点笔记用稳定 ID 新建、跟随外部移动并支持显式认�
   assert.equal(after.path, legacyPath);
 });
 
+test("读取知识点笔记不触发业务状态过期，登记缺失返回可重试状态", async () => {
+  const { store, adapter } = await withOneMistake();
+  await store.createTopicNote("语法", "# 语法\n\n正文\n");
+  const before = store.stateRevision;
+  await store.readTopicNote("语法");
+  assert.equal(store.stateRevision, before, "登记表自动修复不应让已打开的学习卡误判过期");
+
+  const missingPath = "知识点/语法.md";
+  await adapter.remove(missingPath);
+  const missing = await store.readTopicNote("语法");
+  assert.equal(missing.state, "missing_registered", JSON.stringify(missing));
+  assert.equal(missing.path, missingPath);
+  assert.match(missing.message, /找回文件后重试/);
+
+  const judged = await store.judge(store.snapshot.questions[0].qid, store.snapshot.paper_links[0].paper_id, false, "is", "auto");
+  assert.notEqual(store.stateRevision, before);
+  assert.ok(judged.attempt_id);
+});
+
 test("离线移动的随卷笔记按唯一标识重连，原卷有多个候选时保持登记", async () => {
   const { adapter, open, paper, judge } = await withOneMistake();
   await adapter.rename(paper.nb_path, "new/随卷.md");

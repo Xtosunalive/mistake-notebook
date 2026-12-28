@@ -1,7 +1,7 @@
 import { App, Notice, TFile, setIcon } from "obsidian";
 import { displayAnswer } from "../adapters/markdown";
 import type { TopicNoteSnapshot } from "../adapters/store";
-import { topicNoteTemplate } from "../domain/knowledge";
+import { belongsTo, topics, topicNoteTemplate } from "../domain/knowledge";
 import {
   analysisStats,
   notePreview,
@@ -13,7 +13,7 @@ import {
   type LearningSource,
   type PracticeResult,
 } from "../domain/knowledge-learning";
-import { tagQueueItems, type ReviewSessionItem } from "../domain/review-queue";
+import { buildReviewQueue, type ReviewSessionItem } from "../domain/review-queue";
 import type { SessionOutcome } from "../domain/review-session";
 import type { Attempt, NotebookState, Question } from "../types";
 import { escapeHtml, formatTime, questionDisplayTitle } from "../utils";
@@ -44,7 +44,7 @@ export interface LearningEntry {
   readTopicNote: (path: string) => Promise<TopicNoteSnapshot>;
   createNote: (path: string, content: string) => Promise<TFile>;
   adoptNote: (path: string, filePath: string) => Promise<TFile>;
-  /** 弹窗打开期间题库是否仍是打开时的快照。 */
+  /** 弹窗打开期间业务数据版本是否仍一致；笔记登记表自动修复不触发。 */
   isStale?: () => boolean;
 }
 
@@ -80,11 +80,17 @@ export function buildLearningModel(entry: LearningEntry): LearningModel {
   if (anchor) exclude.add(anchor.question.qid);
   const comparison = selectComparison(state, tag, anchor, exclude);
   if (comparison) exclude.add(comparison.question.qid);
-  const practice = selectPractice(state, tag, exclude, anchor?.question.qid);
-  const dueItems = tagQueueItems(state, tag);
-  const dueQids = new Set(dueItems.map((item) => item.qid));
+  const inScope = (question: Question) => source === "topic"
+    ? topics(question.tags).some(name => belongsTo(name, tag))
+    : question.tags.includes(tag);
+  const practice = selectPractice(state, tag, exclude, anchor?.question.qid, source === "topic");
+  const dueQids = new Set(
+    buildReviewQueue(state)
+      .filter(item => state.questions.some(question => question.qid === item.qid && inScope(question)))
+      .map(item => item.qid),
+  );
   const related = state.questions
-    .filter((question) => question.tags.includes(tag))
+    .filter(inScope)
     .sort((left, right) => left.question_no - right.question_no);
   let sourceLabel = SOURCE_LABELS[source];
   if (source === "review" && entry.question) sourceLabel = `题库第 ${entry.question.question_no} 题　本次${entry.attempt && entry.attempt.is_correct ? "答对" : "答错"}`;
@@ -251,6 +257,8 @@ export class KnowledgeLearningView {
   private openedDetail = new Set<string>();
   private host: HTMLElement | null = null;
   private busy = false;
+  private confirmOpen = false;
+  private keydownHandler: ((event: KeyboardEvent) => void) | null = null;
 
   constructor(
     private app: App,
@@ -262,6 +270,8 @@ export class KnowledgeLearningView {
 
   mount(host: HTMLElement, mode: "modal" | "embedded" = "embedded"): void {
     this.host = host;
+    this.keydownHandler = (event: KeyboardEvent) => this.trapKeys(event);
+    host.addEventListener("keydown", this.keydownHandler);
     if (mode === "embedded") {
       host.addClass("mn-modal", "mn-app-modal", "mn-app-modal--lg", "mn-learn", "mn-learn-embedded");
       host.dataset.theme = getCurrentThemePreset();
@@ -271,6 +281,8 @@ export class KnowledgeLearningView {
   }
 
   private close(): void {
+    if (this.keydownHandler && this.host) this.host.removeEventListener("keydown", this.keydownHandler);
+    this.keydownHandler = null;
     if (this.options.onClose) this.options.onClose();
     else this.host?.dispatchEvent(new CustomEvent("knowledge-learning-close"));
   }
@@ -357,7 +369,10 @@ export class KnowledgeLearningView {
     }
     if (this.noteState === "unclaimed") {
       const items = snapshot.unclaimed.map(note => `<li><div class="mn-learn-note-path">${escapeHtml(note.file_path)}</div>${linkButton({ label: "认领这篇笔记", attrs: `data-learn-note-adopt="${escapeHtml(note.file_path)}"` })}</li>`).join("");
-      return `<section class="mn-learn-side-section mn-learn-notes">${heading}<p class="mn-learn-empty">${escapeHtml(snapshot.message)}</p><ul class="mn-learn-note-issues">${items}</ul>${linkButton({ label: "新建笔记", attrs: "data-learn-note-create" })}</section>`;
+      return `<section class="mn-learn-side-section mn-learn-notes">${heading}<p class="mn-learn-empty">${escapeHtml(snapshot.message)}</p><ul class="mn-learn-note-issues">${items}</ul></section>`;
+    }
+    if (this.noteState === "missing_registered") {
+      return `<section class="mn-learn-side-section mn-learn-notes">${heading}<p class="mn-learn-empty">${escapeHtml(snapshot.message || "登记的笔记文件已不在库中。")}</p><div class="mn-learn-note-path">${escapeHtml(snapshot.path || snapshot.preferred_path)}</div>${linkButton({ label: "重新检查", attrs: "data-learn-note-retry" })}</section>`;
     }
     if (this.noteState === "missing") {
       return `<section class="mn-learn-side-section mn-learn-notes">${heading}<p class="mn-learn-empty">${escapeHtml(snapshot.message || "还没有知识点笔记。")}</p>${linkButton({ label: "新建笔记", attrs: "data-learn-note-create" })}</section>`;
@@ -379,25 +394,47 @@ export class KnowledgeLearningView {
   }
 
   private confirmCreateNote(): void {
+    if (this.busy || this.confirmOpen) return;
     const snapshot = this.noteSnapshot;
     const path = snapshot?.preferred_path || topicNotePathOf(this.entry.tag);
-    new ConfirmActionModal(
+    const modal = new ConfirmActionModal(
       this.app,
       "新建知识点笔记？",
       `将在 ${path} 新建并写入稳定 ID 元数据，不会改动题库或复习计划。`,
       "新建并打开",
-      () => void this.createNote(),
-    ).open();
+      () => {
+        this.confirmOpen = false;
+        void this.createNote();
+      },
+    );
+    modal.open();
+    this.confirmOpen = true;
+    const originalClose = modal.onClose.bind(modal);
+    modal.onClose = () => {
+      this.confirmOpen = false;
+      originalClose();
+    };
   }
 
   private confirmAdoptNote(path: string): void {
-    new ConfirmActionModal(
+    if (this.busy || this.confirmOpen) return;
+    const modal = new ConfirmActionModal(
       this.app,
       "认领这篇笔记？",
       `将为 ${path} 写入或补齐稳定 ID 元数据；正文不会改动。`,
       "认领并打开",
-      () => void this.adoptNote(path),
-    ).open();
+      () => {
+        this.confirmOpen = false;
+        void this.adoptNote(path);
+      },
+    );
+    modal.open();
+    this.confirmOpen = true;
+    const originalClose = modal.onClose.bind(modal);
+    modal.onClose = () => {
+      this.confirmOpen = false;
+      originalClose();
+    };
   }
 
   private async createNote(): Promise<void> {

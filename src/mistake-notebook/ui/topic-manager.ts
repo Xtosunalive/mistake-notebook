@@ -6,6 +6,7 @@ import type { NotebookState, Question } from "../types";
 import { escapeHtml, questionDisplayTitle } from "../utils";
 import { actionButton, linkButton, searchBox } from "./components";
 import { AppModal, ConfirmActionModal } from "./modals";
+import { planKnowledgeChangeNotes } from "../domain/knowledge-learning";
 import { TopicEditor, TopicPicker, type SaveKnowledge } from "./topic-editor";
 import { KnowledgeLearningView } from "./knowledge-learning";
 import { pagerHtml, paginate, pagerStep, type PageState } from "./paging";
@@ -13,6 +14,7 @@ import { pagerHtml, paginate, pagerStep, type PageState } from "./paging";
 type CreateTopicNote = (path: string, content: string) => Promise<TFile>;
 type ReadTopicNote = (path: string) => Promise<TopicNoteSnapshot>;
 type AdoptTopicNote = (path: string, filePath: string) => Promise<TFile>;
+type KnowledgeNotePaths = () => Promise<string[]>;
 
 class PathEditor extends AppModal {
   constructor(app: App, private original: string, private submit: (path: string) => Promise<void>) {
@@ -52,17 +54,21 @@ export class TopicManager extends AppModal {
   private groups: ReturnType<typeof topicIndex>;
   private saving = false;
   private learning: KnowledgeLearningView | null = null;
+  private openedToken = Number.MIN_SAFE_INTEGER;
   private pageState: PageState = { page: 0, size: 0 };
   private resizeHandler: (() => void) | null = null;
   private resizeTimer: number | null = null;
 
   constructor(app: App, private state: NotebookState, private save: SaveKnowledge,
-    private latest: () => NotebookState, private practice: (items: ReviewSessionItem[]) => void,
+    private latest: () => NotebookState,
+    private stateToken: () => number, private practice: (items: ReviewSessionItem[]) => void,
     private learn: (tag: string, host: HTMLElement, returnToManager: () => void) => KnowledgeLearningView = () => { throw new Error("学习卡未接入"); },
     private createNote: CreateTopicNote = () => Promise.reject(new Error("知识点笔记创建未接入")),
     private readNote: ReadTopicNote = () => Promise.reject(new Error("知识点笔记读取未接入")),
-    private adoptNote: AdoptTopicNote = () => Promise.reject(new Error("知识点笔记认领未接入"))) {
+    private adoptNote: AdoptTopicNote = () => Promise.reject(new Error("知识点笔记认领未接入")),
+    private notePaths: KnowledgeNotePaths = () => Promise.reject(new Error("笔记路径预检未接入"))) {
     super(app, { size: "lg", className: "mn-topic-manager" });
+    this.openedToken = this.stateToken();
   }
 
   onOpen(): void {
@@ -98,7 +104,7 @@ export class TopicManager extends AppModal {
       this.resizeTimer = window.setTimeout(() => {
         this.resizeTimer = null;
         if (!this.contentEl.isConnected) return;
-        this.select(this.path, true, true);
+        if (!this.learning) this.select(this.path, true, true);
       }, 120);
     };
     window.addEventListener("resize", this.resizeHandler);
@@ -116,6 +122,7 @@ export class TopicManager extends AppModal {
     if (this.saving) throw new Error("正在保存，请稍候");
     this.saving = true;
     try {
+      await this.checkKnowledgeNoteProtection(change);
       await this.save(change);
       this.state = this.latest();
       if (!this.contentEl.isConnected) return;
@@ -126,6 +133,18 @@ export class TopicManager extends AppModal {
     } finally {
       this.saving = false;
     }
+  }
+
+  private async checkKnowledgeNoteProtection(change: KnowledgeChange): Promise<void> {
+    if (change.kind !== "move" && change.kind !== "merge") return;
+    const conflicts = planKnowledgeChangeNotes(
+      this.latest(),
+      change,
+      new Set(await this.notePaths()),
+    );
+    if (!conflicts.length) return;
+    const detail = conflicts.map(conflict => `${conflict.path}：${conflict.detail}`).join("；");
+    throw new Error(`知识点笔记保护已阻止本次变更：${detail}`);
   }
 
   private commit(change: KnowledgeChange, path: string): void {
@@ -152,6 +171,10 @@ export class TopicManager extends AppModal {
       }
       if (snapshot.state === "conflict") {
         new Notice(snapshot.conflicts.join("\n") || snapshot.message || "知识点笔记存在冲突");
+        return;
+      }
+      if (snapshot.state === "missing_registered") {
+        new Notice(`${snapshot.message || "登记的笔记文件已不在库中"}：${snapshot.path || snapshot.preferred_path}`);
         return;
       }
       if (snapshot.state === "error") throw new Error(snapshot.message || "读取知识点笔记失败");
@@ -279,7 +302,7 @@ export class TopicManager extends AppModal {
     <div class="mn-topic-list"></div><div class="mn-topic-pager"></div>`;
     const learn = pane.querySelector<HTMLButtonElement>("[data-topic-learn]");
     if (learn) learn.onclick = () => {
-      if (this.state !== this.latest() || this.saving) {
+      if (this.stateToken() !== this.openedToken || this.saving) {
         new Notice("题库正在更新，请重新打开知识点管理");
         return;
       }
@@ -298,7 +321,7 @@ export class TopicManager extends AppModal {
     const note = pane.querySelector<HTMLButtonElement>("[data-topic-note]");
     if (note) note.onclick = () => void this.openTopicNote(path);
     pane.querySelector<HTMLButtonElement>("[data-practice-topic]").onclick = () => {
-      if (this.state !== this.latest() || this.saving) {
+      if (this.stateToken() !== this.openedToken || this.saving) {
         new Notice("题库正在更新，请重新打开知识点管理");
         return;
       }

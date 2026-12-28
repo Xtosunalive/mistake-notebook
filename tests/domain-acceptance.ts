@@ -33,6 +33,7 @@ import { addDays, emptyState, hash16, joinPath, pruneOrphanAttempts, rebuildDail
 import {
   analysisStats,
   notePreview,
+  planKnowledgeChangeNotes,
   processedQids,
   receiptTopics,
   selectAnchor,
@@ -1181,6 +1182,37 @@ test("K08 稳定 ID：旧库迁移、frontmatter 解析、对账冲突与移动�
   assert.equal(moved.knowledge.topics?.[0].id, "top_1", "移动保留 topic_id");
   assert.equal(moved.knowledge.notes?.[0].preferred_path, "知识点/英语/语法/现在完成时.md", "移动更新首选路径缓存");
   assert.equal(moved.knowledge.notes?.[0].id, "n_1", "移动不改 note_id");
+
+  const duplicateMessage = reconcileKnowledgeNotes(linkedState, duplicateScan, "2026-12-27T00:00:00.000Z")
+    .conflicts.find(issue => issue.kind === "duplicate_note_id");
+  assert.match(duplicateMessage?.message || "", /知识点\/新目录\.md、知识点\/副本\.md/, "重复 note_id 必须列出文件路径");
+
+  const parentPaths = ["英语/时态", "英语/时态/现在", "英语/时态/过去"];
+  const parentState: NotebookState = {
+    ...learningState(),
+    knowledge: {
+      paths: parentPaths,
+      causes: {},
+      topics: parentPaths.map((path, index) => ({ id: `top_${index + 1}`, path, created_at: today, status: "active" as const })),
+      notes: [{
+        id: "n_child", topic_id: "top_2", preferred_path: "知识点/英语/时态/现在.md",
+        last_seen_path: "知识点/英语/时态/现在.md", last_seen_at: null, created_at: today,
+      }],
+    },
+  };
+  const renamed = changeKnowledge(parentState, { kind: "move", from: "英语/时态", to: "英语/语法" });
+  assert.deepEqual(
+    renamed.knowledge.topics?.map(topic => [topic.id, topic.path, topic.status]),
+    [["top_1", "英语/语法", "active"], ["top_2", "英语/语法/现在", "active"], ["top_3", "英语/语法/过去", "active"]],
+    "移动父节点时每个子实体都按 topic_id 续接，不能归档",
+  );
+  assert.equal(renamed.knowledge.notes?.[0].topic_id, "top_2");
+  assert.equal(renamed.knowledge.notes?.[0].preferred_path, "知识点/英语/语法/现在.md");
+
+  const existingNotes = new Set(["知识点/英语/语法/现在.md", "知识点/英语/时态/现在.md"]);
+  const conflicts = planKnowledgeChangeNotes(parentState, { kind: "move", from: "英语/时态", to: "英语/语法" }, existingNotes);
+  assert.ok(conflicts.some(conflict => conflict.kind === "target_exists" && conflict.path === "知识点/英语/语法/现在.md"));
+  assert.ok(conflicts.some(conflict => conflict.kind === "source_exists" && conflict.path === "知识点/英语/时态/现在.md"));
 });
 
 console.log(`\nDomain acceptance passed: ${passed} tests`);

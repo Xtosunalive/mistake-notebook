@@ -273,6 +273,9 @@ function applyKnowledgeChange(state: NotebookState, change: KnowledgeChange): No
     ?? [...sourceTopics].sort((left, right) => left.path.length - right.path.length || left.path.localeCompare(right.path))[0];
   const nextTopics = (knowledge.topics ?? []).map(topic => {
     if (!sourceTopics.some(source => source.id === topic.id)) return topic;
+    if (kind === "move") {
+      return { ...topic, path: replace(topic.path), status: "active" as const, merged_into: undefined };
+    }
     if (survivor && topic.id === survivor.id) return { ...topic, path: target, status: "active" as const, merged_into: undefined };
     return { ...topic, status: "archived" as const, merged_into: survivor?.id };
   });

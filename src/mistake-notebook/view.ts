@@ -1642,7 +1642,10 @@ export class MistakeNotebookView extends ItemView {
     new QuestionDetailModal(this.app, this.state, {
       questionId: qid,
       onEdit: id => this.editTopics(id),
-      onOpenPaper: (paperId, questionId) => this.jumpToNotebook(paperId, questionId),
+      onOpenPaper: (paperId, questionId) => {
+        if (this.reviewSession) this.pauseReviewSession("notebook", true);
+        this.jumpToNotebook(paperId, questionId);
+      },
       onStartPractice: (questionId) => {
         const item = reviewItemForQuestion(this.state, questionId, paperId);
         if (item) this.startReviewSubset([item]);
@@ -1653,6 +1656,7 @@ export class MistakeNotebookView extends ItemView {
   /** 知识点学习卡统一入口：四个来处只提供上下文，内容与动作都在共享弹窗里。 */
   private openLearning(entry: Omit<LearningEntry, "state" | "readTopicNote" | "createNote" | "adoptNote" | "onPractice" | "onDetail" | "isStale">): void {
     const folder = this.store.dataFolder;
+    const revision = this.store.stateRevision;
     const session = this.reviewSession;
     const snapshot = this.state;
     new KnowledgeLearningModal(this.app, {
@@ -1661,7 +1665,7 @@ export class MistakeNotebookView extends ItemView {
       readTopicNote: path => this.store.readTopicNote(path),
       createNote: (path, content) => this.store.createTopicNote(path, content),
       adoptNote: (path, filePath) => this.store.adoptTopicNote(path, filePath),
-      isStale: () => folder !== this.store.dataFolder || this.state !== snapshot,
+      isStale: () => folder !== this.store.dataFolder || revision !== this.store.stateRevision,
       onPractice: (item) => {
         if (session && session !== this.reviewSession) return;
         this.startReviewSubset([item]);
@@ -1672,6 +1676,7 @@ export class MistakeNotebookView extends ItemView {
 
   private mountLearning(tag: string, host: HTMLElement, returnToManager: () => void): KnowledgeLearningView {
     const folder = this.store.dataFolder;
+    const revision = this.store.stateRevision;
     const snapshot = this.state;
     const view = new KnowledgeLearningView(this.app, {
       source: "topic",
@@ -1680,7 +1685,7 @@ export class MistakeNotebookView extends ItemView {
       readTopicNote: path => this.store.readTopicNote(path),
       createNote: (path, content) => this.store.createTopicNote(path, content),
       adoptNote: (path, filePath) => this.store.adoptTopicNote(path, filePath),
-      isStale: () => folder !== this.store.dataFolder || this.state !== snapshot,
+      isStale: () => folder !== this.store.dataFolder || revision !== this.store.stateRevision,
       onPractice: (item) => this.startReviewSubset([item]),
       onDetail: (qid) => this.openQuestionDetail(qid),
       onReturn: returnToManager,
@@ -2063,12 +2068,13 @@ export class MistakeNotebookView extends ItemView {
   }
 
   private manageTopics(): void {
-    new TopicManager(this.app, this.state, this.knowledgeSaver(), () => this.state,
+    new TopicManager(this.app, this.state, this.knowledgeSaver(), () => this.state, () => this.store.stateRevision,
       items => this.startReviewSubset(items),
       (tag, host, returnToManager) => this.mountLearning(tag, host, returnToManager),
       (path, content) => this.store.createTopicNote(path, content),
       path => this.store.readTopicNote(path),
-      (path, filePath) => this.store.adoptTopicNote(path, filePath)).open();
+      (path, filePath) => this.store.adoptTopicNote(path, filePath),
+      () => this.store.knowledgeNotePaths()).open();
   }
 
   private renderLibrary(): void {

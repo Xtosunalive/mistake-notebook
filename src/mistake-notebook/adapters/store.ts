@@ -73,7 +73,7 @@ import { canRenderWithTemplater, hasTemplaterTag, renderWithTemplater } from "..
 
 const ARRAY_FILES = ["questions", "paper_links", "cards", "papers"] as const;
 
-export type TopicNoteState = "ready" | "external" | "missing" | "unclaimed" | "conflict" | "error";
+export type TopicNoteState = "ready" | "external" | "missing" | "missing_registered" | "unclaimed" | "conflict" | "error";
 
 export interface TopicNoteSnapshot {
   state: TopicNoteState;
@@ -95,6 +95,7 @@ export class MistakeNotebookStore {
   private app: App;
   private getSettings: () => MistakeNotebookSettings;
   private state: NotebookState = emptyState();
+  private workflowRevision = 0;
   private operationQueue: Promise<unknown> = Promise.resolve();
   private loadedFolder = "";
 
@@ -105,6 +106,11 @@ export class MistakeNotebookStore {
 
   get snapshot(): NotebookState {
     return this.state;
+  }
+
+  /** 业务数据版本；知识点登记表的自动修复不算，避免误杀已打开的学习卡。 */
+  get stateRevision(): number {
+    return this.workflowRevision;
   }
 
   get themePreset(): string {
@@ -359,6 +365,7 @@ export class MistakeNotebookStore {
   /** 流水已追加后，后续写入失败只重放保存步骤，不能让调用者再次判分。 */
   private async persist(
     next: NotebookState, qids: string[] = [], source?: PendingSave["source"], syncIds: string[] = [],
+    trackWorkflow = true,
   ): Promise<void> {
     const transaction = new VaultTransaction(this.app.vault.adapter, this.dataFolder);
     const affected = new Set(qids);
@@ -374,6 +381,7 @@ export class MistakeNotebookStore {
     }
     const pending = await transaction.prepare(this.state, next, [...notebooks], source);
     this.state = next;
+    if (trackWorkflow) this.workflowRevision += 1;
     try {
       await transaction.writeTables(pending);
       await this.finishSave(transaction, pending);
@@ -760,7 +768,7 @@ export class MistakeNotebookStore {
 
   private async persistKnowledge(nextKnowledge: NotebookState["knowledge"]): Promise<void> {
     if (nextKnowledge === this.state.knowledge) return;
-    await this.persist({ ...this.state, knowledge: nextKnowledge });
+    await this.persist({ ...this.state, knowledge: nextKnowledge }, [], undefined, [], false);
   }
 
   private async reconcileTopicNotes(): Promise<KnowledgeNoteScan> {
@@ -793,6 +801,13 @@ export class MistakeNotebookStore {
         || (issue.kind === "duplicate_topic_link" && issue.topic_ids.includes(topic?.id ?? "")),
       );
       if (!topic) {
+        const unclaimed = reconciliation.unclaimed.filter(item => item.topic_path === topicPathValue);
+        if (unclaimed.length) {
+          return {
+            state: "unclaimed", topic_path: topicPathValue, preferred_path: preferredPath, path: null, content: null,
+            message: "发现可认领的笔记，确认后才建立语义实体和关联。", conflicts: [], unclaimed,
+          };
+        }
         return {
           state: "missing", topic_path: topicPathValue, preferred_path: preferredPath, path: null, content: null,
           message: "这个知识点还没有登记为语义实体。", conflicts: [], unclaimed: [],
@@ -806,11 +821,21 @@ export class MistakeNotebookStore {
         };
       }
       const linked = reconciliation.linked.find(item => item.topic_path === topicPathValue);
+      if (!linked) {
+        const registered = reconciliation.knowledge.notes?.find(note => note.topic_id === topic.id);
+        if (registered) {
+          return {
+            state: "missing_registered", topic_path: topicPathValue, preferred_path: registered.preferred_path,
+            path: registered.last_seen_path, content: null,
+            message: "登记的笔记文件已不在库中，可找回文件后重试。", conflicts: [], unclaimed: [],
+          };
+        }
+      }
       if (linked) {
         const file = this.app.vault.getAbstractFileByPath(linked.last_seen_path);
         if (!(file instanceof TFile)) {
           return {
-            state: "missing", topic_path: topicPathValue, preferred_path: preferredPath, path: linked.last_seen_path,
+            state: "missing_registered", topic_path: topicPathValue, preferred_path: preferredPath, path: linked.last_seen_path,
             content: null, message: "登记的笔记文件已不在库中，可找回文件后重试。", conflicts: [], unclaimed: [],
           };
         }
@@ -821,6 +846,18 @@ export class MistakeNotebookStore {
         };
       }
       const unclaimed = reconciliation.unclaimed.filter(item => item.topic_path === topicPathValue);
+      if (!topic && unclaimed.length) {
+        return {
+          state: "unclaimed", topic_path: topicPathValue, preferred_path: preferredPath, path: null, content: null,
+          message: "发现可认领的笔记，确认后才建立语义实体和关联。", conflicts: [], unclaimed,
+        };
+      }
+      if (!unclaimed.length) {
+        return {
+          state: "missing", topic_path: topicPathValue, preferred_path: preferredPath, path: null, content: null,
+          message: "还没有知识点笔记。", conflicts: [], unclaimed: [],
+        };
+      }
       const preferredUnclaimed = unclaimed.find(item => item.file_path === preferredPath);
       return {
         state: "unclaimed", topic_path: topicPathValue, preferred_path: preferredPath, path: null, content: null,
@@ -897,6 +934,14 @@ export class MistakeNotebookStore {
       await this.reconcileTopicNotes();
       return file;
     }, false);
+  }
+
+  /** 只读扫描知识点笔记路径；供移动 / 合并前预检使用。 */
+  async knowledgeNotePaths(): Promise<string[]> {
+    return this.serialize(async () => {
+      const scan = await this.scanKnowledgeNotes();
+      return scan.scanned.map(note => note.file_path);
+    });
   }
 
   async judge(
