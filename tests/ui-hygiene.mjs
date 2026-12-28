@@ -948,22 +948,23 @@ test("知识点学习 K01–K08：共享学习卡、四入口、换题语义、�
   assert.match(learning, /如果只改一个条件，答案还成立吗/, "无对照时的思考提示");
   assert.match(domain, /const differs = attempt\.is_correct === anchorWrong;/, "对照优先与锚题判定不同");
   assert.match(domain, /if \(!tag \|\| !anchor\) return null;/, "无锚题或父级不选对照");
-  assert.match(view, /session\.outcomes\[entry\.qid\] === "skipped"/, "对照要排除本轮已跳过的题");
+  assert.match(view, /pendingReviewQuestions\(this\.extraPracticeReturn \?\? session\)/, "加练期间仍须排除原轮未完成与跳过题");
 
-  // K05 换一道试试：仅非答题来处且有锚题有候选；文案区分未作答 / 待复习；无候选不放宽。
-  assert.match(learning, /this\.entry\.source !== "review" && Boolean\(model\.anchor\) && model\.practice\.kind === "candidate"/, "答题中主按钮始终为返回第 N 题");
+  assert.match(learning, /const canPractice = [^;]*model\.practice\.kind === "candidate"/, "有候选才允许换题");
+  assert.doesNotMatch(learning, /const canPractice = [^;]*source !== "review"/, "答题反馈有候选时也能加练");
   assert.match(learning, /label: "换一道试试"/, "缺少换一道试试");
   assert.match(learning, /未作答题，提交后记入正常作答/, "未作答题提示");
   assert.match(learning, /另一道待复习题，提交后记入正常作答/, "待复习题提示");
   assert.match(learning, /暂时没有另一道合适的题/, "无候选要诚实");
   assert.match(domain, /const attempted = new Set\(state\.attempts\.map\(\(attempt\) => attempt\.qid\)\);/, "未作答优先");
   assert.match(domain, /card\.status === "mastered" \|\| card\.status === "archived"/, "已掌握与已归档排除");
-  assert.match(view, /onPractice: \(item\) => \{[\s\S]*?this\.startReviewSubset\(\[item\]\)/, "换题必须进入现有单题复习，沿用替换确认");
+  assert.match(view, /if \(entry\.source === "review"\) this\.startExtraPractice\(item\);\s*else this\.startReviewSubset\(\[item\]\)/, "答题反馈临时加练，其余入口沿用统一练习");
 
   // K06 Esc / A–D 在弹窗内消化，不穿透；关闭回到触发控件。
   assert.match(learning, /this\.contentEl\.addEventListener\("keydown", \(event\) => this\.view\.trapKeys\(event\)\)/, "按键拦截要覆盖整个弹窗而非只正文");
-  assert.match(learning, /host\.addEventListener\("keydown", this\.keydownHandler\)/, "内嵌学习卡也要拦截按键");
-  assert.match(learning, /if \(key === "Escape"\) \{[\s\S]*?event\.stopPropagation\(\);[\s\S]*?this\.close\(\);/, "Esc 只关学习卡");
+  assert.match(topicManager, /new Scope\(this\.scope\)[\s\S]*?register\(\[\], "Escape"[\s\S]*?this\.learning\.trapKeys\(event\)/, "内嵌卡在管理弹窗处理 Escape 之前接管按键");
+  assert.match(learning, /host\.addEventListener\("keydown", this\.keydownHandler, true\)/, "内嵌学习卡也要拦截按键");
+  assert.match(learning, /if \(key === "Escape"\) \{[\s\S]*?event\.stopImmediatePropagation\(\);[\s\S]*?this\.close\(\);/, "Esc 只关学习卡");
   assert.match(learning, /private async openNote\(path: string\)[\s\S]*?trapKeys\(event: KeyboardEvent\): void \{[\s\S]*?event\.preventDefault\(\);\s*event\.stopPropagation\(\);/, "作答字母不得穿透");
   assert.match(learning, /window\.setTimeout\(\(\) => \{\s*if \(trigger\?\.isConnected\) trigger\.focus\(\{ preventScroll: true \}\);/, "关闭后焦点回到触发控件（延后一帧，晚于宿主还焦）");
   assert.match(learning, /isStale/, "题库变化后行动前要复核");
@@ -991,10 +992,10 @@ test("知识点学习 K01–K08：共享学习卡、四入口、换题语义、�
   assert.doesNotMatch(learning, /vault\.create\(|vault\.modify\(/, "UI 不得直接写文件");
   assert.doesNotMatch(topicManager, /vault\.create\(|vault\.modify\(/, "知识点管理不得直接写文件");
   assert.match(view, /private manageTopics\(\): void \{[\s\S]*?this\.store\.createTopicNote\(path, content\)/, "知识点管理新建笔记必须注入 store");
-  assert.match(view, /if \(this\.reviewSession\) this\.pauseReviewSession\("notebook", true\);\s*this\.jumpToNotebook/, "复习会话打开原卷必须显式暂停并保留进度");
+  assert.match(view, /this\.pauseReviewSession\("notebook", true\);\s*if \(this\.reviewSession\) return;[\s\S]*?今日复习[\s\S]*?closeLearning\?\.\(\);\s*this\.jumpToNotebook/, "暂停成功才关闭学习卡并跳转原卷");
 
   // K08 稳定 ID：frontmatter 是证据，路径只是缓存；移动/合并不改实体身份，冲突只暴露。
-  assert.doesNotMatch(store, /planKnowledgeChangeNotes/, "旧路径阻塞逻辑必须整链移除");
+  assert.match(store, /planKnowledgeChangeNotes\(/, "移动合并写前必须复查身份与冲突");
   assert.match(topicManager, /planKnowledgeChangeNotes\(/, "移动合并前必须接入笔记路径预检");
   assert.match(topicManager, /知识点笔记保护已阻止本次变更/, "高风险笔记冲突要阻止保存");
   assert.match(store, /await this\.persist\(next\);\s*if \(change\.kind === "move" \|\| change\.kind === "merge"\) await this\.reconcileTopicNotes\(\);/, "移动合并后要重新对账");

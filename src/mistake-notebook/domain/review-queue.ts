@@ -1,4 +1,5 @@
 import type { Card, NotebookState, PaperLink, Question } from "../types";
+import { belongsTo, topics } from "./knowledge";
 
 export type QueueFilter = "review" | "scheduled" | "leech" | "mastered";
 export type PriorityBucket = "leech" | "returned";
@@ -97,12 +98,12 @@ export function itemsForRows(state: NotebookState, rows: QueueRow[], index = que
   });
 }
 
-/** 某个知识点标签下的待复习子集。 */
+/** 某个知识点节点（含下级）下的待复习子集。 */
 export function tagQueueItems(state: NotebookState, tag: string): ReviewSessionItem[] {
   const questionMap = new Map(state.questions.map((question) => [question.qid, question]));
   return buildReviewQueue(state).filter((item) => {
     const question = questionMap.get(item.qid);
-    return Boolean(question && question.tags.includes(tag));
+    return Boolean(question && topics(question.tags).some((name) => belongsTo(name, tag)));
   });
 }
 

@@ -102,8 +102,8 @@ export type AnchorResult =
  * 锚题按来处选定，不用「历史错误最多」替代「刚刚错的这次」。
  * - review：当前已提交的题 + 本次反馈
  * - receipt：本轮该标签最后一道答错
- * - analysis：日期范围内该精确标签最近一次错误作答
- * - topic：节点范围内最近一次错误作答，否则最近一次作答
+ * - analysis：日期范围内节点范围（含下级）最近一次错误作答
+ * - topic：节点范围（含下级）最近一次错误作答，否则最近一次作答
  */
 export function selectAnchor(
   state: NotebookState,
@@ -126,17 +126,16 @@ export function selectAnchor(
     return anchor ? { kind: "anchor", anchor } : { kind: "no_attempt" };
   }
   const questions = questionById(state);
-  const scope = (question: Question) => (source === "topic" ? belongsToTag(question, tag) : question.tags.includes(tag));
   if (source === "analysis" && context.range) {
     const { start, end } = context.range;
     const scoped = state.attempts
-      .filter((attempt) => !attempt.is_correct && attempt.timestamp >= start && dayKey(attempt.timestamp) <= end)
+      .filter((attempt) => !attempt.is_correct && dayKey(attempt.timestamp) >= start && dayKey(attempt.timestamp) <= end)
       .sort((left, right) => right.timestamp.localeCompare(left.timestamp));
     for (const attempt of scoped) {
       const question = questions.get(attempt.qid);
-      if (question && scope(question)) return { kind: "anchor", anchor: { question, attempt } };
+      if (question && questionInTopic(question, tag)) return { kind: "anchor", anchor: { question, attempt } };
       // 历史题已移除：保留可核实的记录并注明，不提供跳转或开练。
-      if (!question && (attempt.tags || []).includes(tag)) return { kind: "anchor", anchor: { question: removedQuestion(attempt), attempt, removed: true } };
+      if (!question && (attempt.tags || []).some((name) => belongsTo(name, tag))) return { kind: "anchor", anchor: { question: removedQuestion(attempt), attempt, removed: true } };
     }
     return { kind: "no_attempt" };
   }
@@ -144,11 +143,11 @@ export function selectAnchor(
     const ordered = [...state.attempts].sort((left, right) => right.timestamp.localeCompare(left.timestamp));
     const wrong = ordered.find((attempt) => {
       const question = questions.get(attempt.qid);
-      return !attempt.is_correct && question && belongsToTag(question, tag);
+      return !attempt.is_correct && question && questionInTopic(question, tag);
     });
     const picked = wrong ?? ordered.find((attempt) => {
       const question = questions.get(attempt.qid);
-      return question && belongsToTag(question, tag);
+      return question && questionInTopic(question, tag);
     });
     const question = picked ? questions.get(picked.qid) : undefined;
     return picked && question ? { kind: "anchor", anchor: { question, attempt: picked } } : { kind: "no_attempt" };
@@ -172,20 +171,21 @@ function removedQuestion(attempt: Attempt): Question {
   };
 }
 
-function belongsToTag(question: Question, tag: string): boolean {
+export function questionInTopic(question: Question, tag: string): boolean {
   if (!tag) return true;
   return topics(question.tags).some((name) => belongsTo(name, tag));
 }
 
-/** 分析口径：复用 tagStats 的日期区间与精确标签，父级路径不混算。 */
 export function analysisStats(state: NotebookState, tag: string, range: { start: string; end: string }) {
   let attempts = 0;
   let wrong = 0;
+  const questionMap = new Map(state.questions.map((question) => [question.qid, question]));
   for (const attempt of state.attempts) {
     const date = dayKey(attempt.timestamp);
     if (date < range.start || date > range.end) continue;
-    const tags = attempt.tags || [];
-    if (!tags.includes(tag)) continue;
+    const question = questionMap.get(attempt.qid);
+    const tags = question ? question.tags : (attempt.tags || []);
+    if (!topics(tags).some((name) => belongsTo(name, tag))) continue;
     attempts += 1;
     if (!attempt.is_correct) wrong += 1;
   }
@@ -195,7 +195,7 @@ export function analysisStats(state: NotebookState, tag: string, range: { start:
 /**
  * 对照题：精确同标签、不同 qid、有过实际作答；每题取最近一次作答。
  * 优先与锚题判定不同且有解析，其次判定不同，再有解析，最后其余；组内最近作答倒序，同刻按题号升序。
- * 父级分支不拼对照（tag 不是任何题目的精确标签时返回 null）。
+ * 父节点不跨子项拼对照：只在锚题自身的精确标签内找。
  */
 export function selectComparison(
   state: NotebookState,
@@ -211,8 +211,11 @@ export function selectComparison(
     const current = latestByQid.get(attempt.qid);
     if (!current || attempt.timestamp > current.timestamp) latestByQid.set(attempt.qid, attempt);
   }
-  const exact = new Set(state.questions.filter((question) => question.tags.includes(tag)).map((question) => question.qid));
-  if (!exact.size) return null;
+  const anchorTags = topics(anchor.question.tags).filter((name) => belongsTo(name, tag));
+  const shared = new Set(state.questions
+    .filter((question) => topics(question.tags).some((name) => anchorTags.includes(name)))
+    .map((question) => question.qid));
+  if (!shared.size) return null;
   const rank = (question: Question, attempt: Attempt) => {
     // 与锚题判定不同：锚题答错时优先找答对过的，锚题答对时优先找答错过的。
     const differs = attempt.is_correct === anchorWrong;
@@ -220,7 +223,7 @@ export function selectComparison(
     return differs && explained ? 0 : differs ? 1 : explained ? 2 : 3;
   };
   const candidates = state.questions
-    .filter((question) => exact.has(question.qid) && question.qid !== anchor.question.qid && latestByQid.has(question.qid))
+    .filter((question) => shared.has(question.qid) && question.qid !== anchor.question.qid && latestByQid.has(question.qid))
     .map((question) => ({ question, attempt: latestByQid.get(question.qid) as Attempt }))
     .sort((left, right) =>
       rank(left.question, left.attempt) - rank(right.question, right.attempt)
@@ -244,7 +247,8 @@ function startable(state: NotebookState, qid: string): ReviewSessionItem | null 
 }
 
 /**
- * 换一道试试：同一精确标签、当前题库存在、有卷子关联、可开练。
+ * 换一道试试：同一标签、当前题库存在、有卷子关联、可开练。
+ * review / receipt 精确匹配标签；analysis / topic 含下级。
  * 排除锚题、当前对照题、卡内打开过详情的题、已掌握和已归档题；从汇总进入还排除整轮出现过的题。
  * 先取没有任何作答记录的题（题号升序），没有再按待复习队列顺序取第一道合格题。
  */
@@ -255,9 +259,7 @@ export function selectPractice(
   anchorQid?: string,
   hierarchical = false,
 ): PracticeResult {
-  const scoped = (question: Question) => hierarchical
-    ? topics(question.tags).some((name) => belongsTo(name, tag))
-    : question.tags.includes(tag);
+  const scoped = (question: Question) => hierarchical ? questionInTopic(question, tag) : question.tags.includes(tag);
   const due = buildReviewQueue(state).filter((item) => {
     const question = state.questions.find(entry => entry.qid === item.qid);
     return Boolean(question && scoped(question) && !exclude.has(item.qid) && item.qid !== anchorQid);
@@ -375,41 +377,107 @@ export function topicNotePathOf(path: string): string {
 }
 
 export interface NoteConflict {
-  kind: "source_exists" | "target_exists" | "sanitized" | "case";
+  kind: "source_exists" | "target_exists" | "sanitized" | "case" | "unregistered" | "external" | "ownership" | "missing";
   path: string;
   detail: string;
 }
 
+export interface KnowledgeChangeNoteContext {
+  scanned: Array<{ file_path: string; note_id: string | null; topic_id: string | null; topic_path: string | null }>;
+  now?: string;
+}
+
+function normalizeNotePath(path: string): string {
+  return path.replace(/\\/g, "/").replace(/\/{2,}/g, "/").replace(/^\/+|\/+$/g, "");
+}
+
+function isStandardNotePath(path: string): boolean {
+  return normalizeNotePath(path).startsWith("知识点/");
+}
+
+/** 身份核对：文件 frontmatter 与登记表在 note_id、topic_id 上必须完全一致。 */
+export function verifyKnowledgeChangeNotes(
+  state: NotebookState,
+  change: { kind: "move" | "merge"; from: string; to: string },
+  context: KnowledgeChangeNoteContext,
+): NoteConflict[] {
+  const { from, to, kind } = change;
+  const conflicts: NoteConflict[] = [];
+  const scanned = context.scanned;
+  const topicById = new Map((state.knowledge.topics ?? []).map(topic => [topic.id, topic]));
+  const registeredByTopic = new Map<string, typeof scanned>();
+  for (const note of scanned) {
+    if (!note.topic_id) continue;
+    registeredByTopic.set(note.topic_id, [...(registeredByTopic.get(note.topic_id) ?? []), note]);
+  }
+  const affectedTopics = (state.knowledge.topics ?? [])
+    .filter(topic => topic.status === "active" && belongsTo(topic.path, from));
+  const targetTopics = (state.knowledge.topics ?? [])
+    .filter(topic => topic.status === "active" && belongsTo(topic.path, to));
+  for (const topic of affectedTopics) {
+    const note = (state.knowledge.notes ?? []).find(item => item.topic_id === topic.id);
+    const expected = topicNotePathOf(topic.path);
+    const files = registeredByTopic.get(topic.id) ?? [];
+    if (!note && files.length) {
+      for (const file of files) conflicts.push({ kind: "unregistered", path: file.file_path, detail: "文件未登记到知识点，请先处理笔记冲突" });
+      continue;
+    }
+    if (!note) continue;
+    const owner = files.find(file => file.note_id === note.id);
+    if (!owner) {
+      conflicts.push({ kind: "missing", path: note.last_seen_path ?? note.preferred_path, detail: "登记的笔记文件已不在库中" });
+      continue;
+    }
+    if (owner.topic_id !== note.topic_id) {
+      conflicts.push({ kind: "ownership", path: owner.file_path, detail: "笔记归属与登记不一致" });
+      continue;
+    }
+    if (isStandardNotePath(owner.file_path) === false) {
+      conflicts.push({ kind: "external", path: owner.file_path, detail: "笔记已移到知识点目录外，不会自动迁移" });
+      continue;
+    }
+    if (normalizeNotePath(owner.file_path) !== normalizeNotePath(expected)) {
+      conflicts.push({ kind: "ownership", path: owner.file_path, detail: "笔记不在标准位置，请先移回知识点目录" });
+      continue;
+    }
+    if (kind === "move") continue;
+    const survivor = targetTopics.find(candidate => candidate.id !== topic.id)
+      ?? targetTopics[0];
+    const survivorNote = survivor ? (state.knowledge.notes ?? []).find(item => item.topic_id === survivor.id) : undefined;
+    if (survivorNote) {
+      conflicts.push({
+        kind: "target_exists",
+        path: survivorNote.last_seen_path ?? survivorNote.preferred_path,
+        detail: `目标知识点已有笔记：${note.last_seen_path ?? note.preferred_path}、${survivorNote.last_seen_path ?? survivorNote.preferred_path}`,
+      });
+    }
+  }
+  return conflicts;
+}
+
 /**
- * 改名 / 合并前的笔记预检（只读，不改状态）：
- * 1. 源节点及其子树已有笔记 → 列明路径并阻止（首版不迁移文件）。
- * 2. 映射后的目标路径已有笔记（含子树映射后的目标）→ 阻止，不覆盖。
- * 3. 两个源路径清洗后落到同一笔记，或仅大小写不同 → 阻止，请用户改名。
- * 4. 目标与清洗后的源重名 → 阻止。
+ * 改名 / 合并前的笔记预检（只读，不改状态）。
+ * 与 Store 写前复查共用同一判定，保证预检与实际写入口径一致。
  */
 export function planKnowledgeChangeNotes(
   state: NotebookState,
   change: { kind: "move" | "merge"; from: string; to: string },
   existingNotePaths: Set<string>,
+  context?: KnowledgeChangeNoteContext,
 ): NoteConflict[] {
   const { from, to, kind } = change;
   const names = [...knownTopicNames(state)];
   const affected = names.filter((name) => belongsTo(name, from));
-  const conflicts: NoteConflict[] = [];
+  let conflicts: NoteConflict[] = [];
   const lower = (path: string) => path.toLowerCase();
   const existingLower = new Set([...existingNotePaths].map(lower));
   const targetPath = topicNotePathOf(to);
   const targetLower = lower(targetPath);
-  // 3. 目标本身已有笔记，或只有大小写不同的同名笔记。
   if (existingNotePaths.has(targetPath)) conflicts.push({ kind: "target_exists", path: targetPath, detail: "目标位置已有笔记" });
   else if (existingLower.has(targetLower)) conflicts.push({ kind: "case", path: targetPath, detail: "目标位置已有仅大小写不同的笔记" });
-  // 1. 源子树已有笔记：首版不迁移，阻止本次变更。
-  for (const name of affected) {
-    const path = topicNotePathOf(name);
-    if (existingNotePaths.has(path)) conflicts.push({ kind: "source_exists", path, detail: "原知识点已有笔记，首版不自动迁移" });
-    else if (existingLower.has(lower(path))) conflicts.push({ kind: "case", path, detail: "原知识点位置已有仅大小写不同的笔记" });
+  if (context) {
+    conflicts = conflicts.concat(verifyKnowledgeChangeNotes(state, change, context));
   }
-  // 2 + 4. 映射后的目标：任一受影响路径落到已有笔记，或清洗后互相重名。
   const mapped = new Map<string, string[]>();
   for (const name of affected) {
     const next = topicNotePathOf(to + name.slice(from.length));
@@ -420,7 +488,6 @@ export function planKnowledgeChangeNotes(
   for (const [path, sources] of mapped) {
     if (sources.length > 1) conflicts.push({ kind: "sanitized", path, detail: `清洗后重名：${sources.join("、")}` });
   }
-  // 合并时目标子树里的源会被并到自身路径之外，这里统一按 from 的子树映射，逻辑与 move 一致。
   if (kind === "merge" && belongsTo(to, from)) {
     conflicts.push({ kind: "sanitized", path: targetPath, detail: "合并目标不能是原知识点或其下级" });
   }

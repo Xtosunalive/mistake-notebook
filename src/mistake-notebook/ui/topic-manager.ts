@@ -1,4 +1,4 @@
-import { App, Menu, Notice, TFile, setIcon } from "obsidian";
+import { App, Menu, Notice, Scope, TFile, setIcon } from "obsidian";
 import { belongsTo, catalog, topicIndex, topicNoteTemplate, topicPath, topics, UNCLASSIFIED, type KnowledgeChange } from "../domain/knowledge";
 import type { TopicNoteSnapshot } from "../adapters/store";
 import { buildReviewQueue, type ReviewSessionItem } from "../domain/review-queue";
@@ -15,6 +15,7 @@ type CreateTopicNote = (path: string, content: string) => Promise<TFile>;
 type ReadTopicNote = (path: string) => Promise<TopicNoteSnapshot>;
 type AdoptTopicNote = (path: string, filePath: string) => Promise<TFile>;
 type KnowledgeNotePaths = () => Promise<string[]>;
+type KnowledgeNoteScan = () => Promise<Array<{ file_path: string; note_id: string | null; topic_id: string | null; topic_path: string | null }>>;
 
 class PathEditor extends AppModal {
   constructor(app: App, private original: string, private submit: (path: string) => Promise<void>) {
@@ -66,8 +67,15 @@ export class TopicManager extends AppModal {
     private createNote: CreateTopicNote = () => Promise.reject(new Error("知识点笔记创建未接入")),
     private readNote: ReadTopicNote = () => Promise.reject(new Error("知识点笔记读取未接入")),
     private adoptNote: AdoptTopicNote = () => Promise.reject(new Error("知识点笔记认领未接入")),
-    private notePaths: KnowledgeNotePaths = () => Promise.reject(new Error("笔记路径预检未接入"))) {
+    private notePaths: KnowledgeNotePaths = () => Promise.reject(new Error("笔记路径预检未接入")),
+    private noteScan: KnowledgeNoteScan = () => Promise.reject(new Error("笔记身份预检未接入"))) {
     super(app, { size: "lg", className: "mn-topic-manager" });
+    this.scope = new Scope(this.scope);
+    this.scope.register([], "Escape", event => {
+      if (!this.learning) return;
+      this.learning.trapKeys(event);
+      return false;
+    });
     this.openedToken = this.stateToken();
   }
 
@@ -125,6 +133,7 @@ export class TopicManager extends AppModal {
       await this.checkKnowledgeNoteProtection(change);
       await this.save(change);
       this.state = this.latest();
+      this.openedToken = this.stateToken();
       if (!this.contentEl.isConnected) return;
       this.groups = topicIndex(this.state);
       this.contentEl.querySelector<HTMLInputElement>("[data-find-topic]").value = "";
@@ -141,6 +150,7 @@ export class TopicManager extends AppModal {
       this.latest(),
       change,
       new Set(await this.notePaths()),
+      { scanned: await this.noteScan() },
     );
     if (!conflicts.length) return;
     const detail = conflicts.map(conflict => `${conflict.path}：${conflict.detail}`).join("；");
@@ -263,9 +273,15 @@ export class TopicManager extends AppModal {
       return;
     }
     new TopicPicker(this.app, targets, to => {
-      new ConfirmActionModal(this.app, "合并知识点？", `「${from}」的 ${this.groups.get(from).questions.length} 道题将归入「${to}」，子知识点也会移入。`,
-        "合并", () => this.commit({ kind: "merge", from, to }, to)).open();
+      void this.checkKnowledgeNoteProtection({ kind: "merge", from, to })
+        .then(() => this.openMergeConfirm(from, to))
+        .catch(error => new Notice(error.message));
     }, false).open();
+  }
+
+  private openMergeConfirm(from: string, to: string): void {
+    new ConfirmActionModal(this.app, "合并知识点？", `「${from}」的 ${this.groups.get(from).questions.length} 道题将归入「${to}」，子知识点也会移入。`,
+      "合并", () => this.commit({ kind: "merge", from, to }, to)).open();
   }
 
   private menu(from: string, event: MouseEvent): void {
@@ -309,7 +325,7 @@ export class TopicManager extends AppModal {
       const host = pane.createDiv({ cls: "mn-learn-host" });
       const returnToManager = () => {
         this.select(path, true, true);
-        window.setTimeout(() => this.contentEl.querySelector<HTMLElement>(".mn-topic-questions [data-topic-learn]")?.focus({ preventScroll: true }), 300);
+        this.contentEl.querySelector<HTMLElement>(".mn-topic-questions [data-topic-learn]")?.focus({ preventScroll: true });
       };
       this.learning = this.learn(path, host, returnToManager);
       host.querySelector<HTMLElement>("#mn-learn-title")?.focus({ preventScroll: true });

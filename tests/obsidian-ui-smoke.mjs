@@ -293,7 +293,27 @@ try {
   // 知识点学习 K01–K06：答题反馈入口、看对照、Esc 回原题、小票行动区、换一道试试。
   evaluate(`(()=>{const r=${ACTIVE_ROOT};r.querySelector('[data-home-primary]').click();const session=r.querySelector('.mn-review-session');if(!session)throw new Error('K01 开始复习未进入会话');if(session.querySelector('[data-learn-topic]'))throw new Error('K01 未提交时不应出现学习入口');session.querySelector('[data-session-judge="false"]').click();return 'PASS'})()`);
   await new Promise((resolve) => setTimeout(resolve, 400));
-  evaluate(`(()=>{const r=${ACTIVE_ROOT};const learn=r.querySelector('.mn-session-feedback [data-learn-topic]')||r.querySelector('[data-learn-topic]');if(!learn)throw new Error('K01 提交后反馈区缺少知识点学习入口');const label=learn.getAttribute('aria-label')||'';if(!label.startsWith('学习'))throw new Error('K01 学习入口读屏名称不完整：'+label);learn.focus();learn.click();const card=document.querySelector('.mn-learn');if(!card)throw new Error('K01 点击知识点没有打开学习卡');const title=card.querySelector('#mn-learn-title')?.textContent||'';if(!title)throw new Error('K01 学习卡缺少知识点名');if(!card.querySelector('.mn-learn-source')?.textContent.includes('来自：'))throw new Error('K01 学习卡缺少来源行');if(!card.querySelector('.mn-learn-anchor'))throw new Error('K02 学习卡缺少先看这次错误');if(!card.querySelector('.mn-learn-anchor')?.textContent.includes('我的答案'))throw new Error('K02 锚题缺少我的答案');if(!card.querySelector('.mn-learn-anchor')?.textContent.includes('当前答案'))throw new Error('K02 锚题缺少当前答案');const reveal=card.querySelector('[data-learn-reveal]');const compare=card.querySelector('[data-learn-compare]');if(reveal){if(card.querySelector('#mn-learn-compare-body'))throw new Error('K03 看对照前不得提前展示作答与解析');if(reveal.getAttribute('aria-expanded')!=='false')throw new Error('K03 看对照缺少 aria-expanded');reveal.click();}else if(compare&&!compare.textContent.includes('还没有另一道已作答的相关题'))throw new Error('K03 无对照时缺少诚实空态');if(!card.querySelector('.mn-learn-thought'))throw new Error('K03 缺少想一想提示');if(!card.querySelector('.mn-learn-notes'))throw new Error('K07 缺少知识点笔记区');const practice=card.querySelector('[data-learn-practice]');if(practice)throw new Error('K05 答题中主按钮只能是返回第 N 题，不应出现换一道试试');const ret=card.querySelector('[data-learn-return]');if(!ret||!ret.textContent.startsWith('返回第 '))throw new Error('K06 答题来处缺少返回第 N 题');if(r.querySelector('.mn-review-session')?.querySelector('[data-session-next]')){}else throw new Error('K06 底层会话不在原题提交态');return 'PASS'})()`);
+  evaluate(`(() => {
+    const root = ${ACTIVE_ROOT};
+    const learn = root.querySelector('.mn-session-feedback [data-learn-topic]') || root.querySelector('[data-learn-topic]');
+    if (!learn?.getAttribute('aria-label')?.startsWith('学习')) throw new Error('K01 提交后缺少可访问的学习入口');
+    learn.focus();
+    learn.click();
+    const card = document.querySelector('.mn-learn');
+    if (!card?.querySelector('#mn-learn-title')?.textContent || !card.querySelector('.mn-learn-source')?.textContent.includes('来自：')) throw new Error('K01 缺少知识点名或来源');
+    const anchor = card.querySelector('.mn-learn-anchor')?.textContent;
+    if (!anchor?.includes('我的答案') || !anchor.includes('当前答案')) throw new Error('K02 缺少锚题与答案');
+    const reveal = card.querySelector('[data-learn-reveal]');
+    const compare = card.querySelector('[data-learn-compare]');
+    if (reveal) {
+      if (card.querySelector('#mn-learn-compare-body') || reveal.getAttribute('aria-expanded') !== 'false') throw new Error('K03 对照未默认收起');
+      reveal.click();
+    } else if (compare && !compare.textContent.includes('还没有另一道已作答的相关题')) throw new Error('K03 缺少对照空态');
+    if (!card.querySelector('.mn-learn-thought') || !card.querySelector('.mn-learn-notes')) throw new Error('K03/K07 缺少思考或笔记区');
+    if (!card.querySelector('[data-learn-return]')?.textContent.startsWith('返回第 ')) throw new Error('K06 缺少返回原题动作');
+    if (!root.querySelector('.mn-review-session [data-session-next]')) throw new Error('K06 底层会话不在原题提交态');
+    return 'PASS';
+  })()`);
   await new Promise((resolve) => setTimeout(resolve, 200));
   evaluate(`(()=>{const card=document.querySelector('.mn-learn');const reveal=card?.querySelector('[data-learn-reveal]');if(reveal){if(!card.querySelector('#mn-learn-compare-body'))throw new Error('K03 看对照后没有展示那次作答');if(reveal.getAttribute('aria-expanded')!=='true')throw new Error('K03 看对照后 aria-expanded 未更新')}return 'PASS'})()`);
   await new Promise((resolve) => setTimeout(resolve, 200));
@@ -377,12 +397,17 @@ try {
       const weakCard = root.querySelector('.mn-analysis-tag-card');
       const weakSize = Number(weakCard.querySelector('.mn-pager-size .mn-pager-num')?.textContent);
       if (!(weakSize >= 5)) throw new Error('薄弱分页每页条数异常：' + weakSize);
-      if (root.querySelectorAll('.mn-weak-row').length !== Math.min(weakSize, 7)) throw new Error('薄弱首屏条数未按每页大小裁切');
+      const branchCount = tags.length + 1;
+      if (root.querySelectorAll('.mn-weak-row').length !== Math.min(weakSize, branchCount)) throw new Error('薄弱首屏条数未按每页大小裁切');
+      const parentPractice = weakCard.querySelector('[data-analysis-tag-practice="测试"]');
+      if (parentPractice?.textContent.trim() !== '练 7 题') throw new Error('父级练习未按题去重');
+      parentPractice.click();
+      if (selected?.length !== 7 || new Set(selected).size !== 7) throw new Error('父级待复习队列与题数不符');
       const chart = view.analysisChart;
       if (weakCard.querySelector('[data-analysis-tag-page="next"]')) {
         weakCard.querySelector('[data-analysis-tag-page="next"]').click();
         if (!weakCard.querySelector('.mn-pager').textContent.includes('2 /')) throw new Error('薄弱分页未切到第 2 页');
-        if (root.querySelectorAll('.mn-weak-row').length !== 7 - weakSize) throw new Error('薄弱第 2 页条数错误');
+        if (root.querySelectorAll('.mn-weak-row').length !== branchCount - weakSize) throw new Error('薄弱第 2 页条数错误');
         weakCard.querySelector('[data-analysis-tag-page="prev"]').click();
       }
       const sortToggle = weakCard.querySelector('[data-weak-sort-toggle]');
@@ -416,14 +441,14 @@ try {
       input.value = '';
       input.dispatchEvent(new Event('input'));
       const restoredSize = Number(weakCard.querySelector('.mn-pager-size .mn-pager-num')?.textContent);
-      if (!(restoredSize >= 5) || root.querySelectorAll('.mn-weak-row').length !== Math.min(restoredSize, 7)) throw new Error('清空薄弱搜索未恢复列表');
+      if (!(restoredSize >= 5) || root.querySelectorAll('.mn-weak-row').length !== Math.min(restoredSize, branchCount)) throw new Error('清空薄弱搜索未恢复列表');
       input.value = '__none__';
       input.dispatchEvent(new Event('input'));
       if (!root.querySelector('.mn-analysis-tag-card .mn-side-empty')?.textContent.includes('没有匹配')) throw new Error('薄弱搜索无结果缺少空状态');
       input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       if (!searchRow.hidden || searchToggle.getAttribute('aria-expanded') !== 'false' || input.value !== '') throw new Error('Esc 未收起薄弱搜索或未清空关键词');
       const closedSize = Number(weakCard.querySelector('.mn-pager-size .mn-pager-num')?.textContent);
-      if (!(closedSize >= 5) || root.querySelectorAll('.mn-weak-row').length !== Math.min(closedSize, 7)) throw new Error('Esc 收起后薄弱列表未恢复');
+      if (!(closedSize >= 5) || root.querySelectorAll('.mn-weak-row').length !== Math.min(closedSize, branchCount)) throw new Error('Esc 收起后薄弱列表未恢复');
       const clickChartPoint = async () => {
         const current = view.analysisChart;
         const meta = current.getDatasetMeta(0);
@@ -513,12 +538,12 @@ try {
       };
       ensureMetric('wrong');
       let top = root.querySelector('.mn-weak-row');
-      if (!top || top.querySelector('.mn-weak-topic').title !== '语法/时态' || !top.querySelector('.mn-weak-rate').textContent.includes('25%')) {
+      if (!top || top.querySelector('.mn-weak-topic').title !== '语法' || !top.querySelector('.mn-weak-rate').textContent.includes('25%')) {
         throw new Error('按答错次数排序或错误率统计错误');
       }
       ensureMetric('rate');
       top = root.querySelector('.mn-weak-row');
-      if (!top || top.querySelector('.mn-weak-topic').title !== '词汇/时态' || !top.querySelector('.mn-weak-rate').textContent.includes('100%')) {
+      if (!top || top.querySelector('.mn-weak-topic').title !== '词汇' || !top.querySelector('.mn-weak-rate').textContent.includes('100%')) {
         throw new Error('切换按错误率未重排');
       }
       ensureMetric('wrong');
@@ -567,6 +592,13 @@ try {
     learning.querySelector('[data-learn-return]').click();
     await new Promise((resolve) => setTimeout(resolve, 500));
     if (manager.querySelector('.mn-learn-embedded') || !manager.querySelector('.mn-topic-list')) throw new Error('嵌入式学习卡返回后未恢复知识点管理');
+    manager.querySelector('[data-topic-learn]').click();
+    await new Promise(resolve => setTimeout(resolve, 350));
+    manager.querySelector('#mn-learn-title').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await new Promise(resolve => setTimeout(resolve, 350));
+    if (!manager.isConnected || manager.querySelector('.mn-learn-embedded') || document.activeElement !== manager.querySelector('[data-topic-learn]')) {
+      throw new Error('Esc 应只关闭学习卡，并聚焦原管理页的学习按钮');
+    }
     manager.querySelector('[data-topic=""]').click();
     const select = manager.querySelector('[data-select-all]');
     select.click();
@@ -713,7 +745,18 @@ try {
     const childId = before.find(topic => topic.path === '英语/语法/现在完成时')?.id;
     if (!parentId || !childId || parentId === childId) throw new Error('父/子知识点缺少稳定 topic_id');
 
-    await store.updateKnowledge({ kind: 'move', from: '英语/语法', to: '英语/语法-新' });
+    const ids = store.snapshot.knowledge.notes.filter(note => [parentId, childId].includes(note.topic_id));
+    root.querySelector('[data-manage-topics]').click();
+    const manager = document.querySelector('.mn-topic-manager');
+    if (!manager || ids.length !== 2) throw new Error('父子笔记或管理页未就绪');
+    manager.querySelector('[data-topic="英语/语法"]').click();
+    manager.querySelector('[data-topic-rename]').click();
+    const editor = document.querySelector('.mn-topic-path');
+    editor.querySelector('input').value = '英语/语法-新';
+    editor.querySelector('[data-save]').click();
+    const start = Date.now();
+    while (editor.isConnected && Date.now() - start < 5000) await new Promise(resolve => setTimeout(resolve, 80));
+    if (editor.isConnected) throw new Error('标准位置父子笔记被误拦：' + [...document.querySelectorAll('.notice')].map(item => item.textContent));
     const after = store.snapshot.knowledge.topics ?? [];
     const movedParent = after.find(topic => topic.id === parentId);
     const movedChild = after.find(topic => topic.id === childId);
@@ -724,25 +767,15 @@ try {
       throw new Error('父级移动后子笔记关联丢失：' + JSON.stringify(linked));
     }
 
-    root.querySelector('[data-manage-topics]').click();
-    await new Promise((resolve) => setTimeout(resolve, 220));
-    const manager = document.querySelector('.mn-topic-manager');
-    if (!manager) throw new Error('A-I 高风险回归：知识点管理未打开');
-    manager.querySelector('[data-topic="英语/语法-新/现在完成时"]').click();
-    await new Promise((resolve) => setTimeout(resolve, 120));
-    manager.querySelector('[data-topic-rename]').click();
-    await new Promise((resolve) => setTimeout(resolve, 120));
-    const editor = document.querySelector('.mn-topic-path');
-    const input = editor?.querySelector('input');
-    if (!editor || !input) throw new Error('路径改名弹窗未打开');
-    input.value = '英语/语法-新/被动语态';
-    editor.querySelector('[data-save]').click();
-    await new Promise((resolve) => setTimeout(resolve, 350));
-    if (!document.querySelector('.mn-topic-path')) throw new Error('源子树已有笔记时必须被路径预检阻断');
-    if (store.snapshot.knowledge.topics?.some(topic => topic.path === '英语/语法-新/被动语态')) {
-      throw new Error('路径保护失败：已有笔记的子知识点仍被改名');
+    for (const note of ids) {
+      const moved = store.snapshot.knowledge.notes.find(entry => entry.id === note.id && entry.topic_id === note.topic_id);
+      if (!moved || moved.last_seen_path !== note.last_seen_path.replace('语法', '语法-新') || await app.vault.adapter.exists(note.last_seen_path)) throw new Error('改名丢失关联或遗留原文件');
     }
-    editor.querySelector('[data-cancel]').click();
+    manager.querySelector('[data-topic="英语/语法-新/现在完成时"]').click();
+    manager.querySelector('[data-topic-learn]').click();
+    await new Promise(resolve => setTimeout(resolve, 500));
+    if (!manager.querySelector('.mn-learn-notes')?.textContent.includes('子级。')) throw new Error('改名后原管理页不能立即读取子笔记');
+    manager.querySelector('[data-learn-return]').click();
     manager.mnModal.close();
     const closeStart = Date.now();
     while (document.querySelector('.mn-topic-manager') && Date.now() - closeStart < 3000) {
@@ -751,6 +784,66 @@ try {
     return 'PASS';
   })()`);
   console.log("PASS A-I 高风险回归：换题版本、父级稳定 ID 与路径保护");
+
+  evaluate(`(async () => {
+    const root = ${ACTIVE_ROOT};
+    const view = app.workspace.getLeavesOfType('${pluginId}')[0].view;
+    const waitFor = async (check, message) => {
+      const started = Date.now();
+      while (!check()) {
+        if (Date.now() - started > 5000) throw new Error(message);
+        await new Promise(resolve => setTimeout(resolve, 80));
+      }
+    };
+    const tag = '练习/同一考点';
+    const ids = view.state.cards.filter(card => !['archived', 'mastered'].includes(card.status)).slice(0, 4).map(card => card.qid);
+    if (ids.length < 4) throw new Error('加练夹具不足');
+    await view.store.updateKnowledge({kind: 'add', path: tag, qids: ids});
+    view.startReviewSubset(ids.slice(0, 2).map(qid => ({ qid, paperId: view.state.paper_links.find(link => link.qid === qid).paper_id })));
+    root.querySelector('[data-session-judge="false"]').click();
+    await waitFor(() => root.querySelector('[data-session-next]'), '原题未提交');
+    const original = JSON.stringify(view.reviewSession);
+    const saved = JSON.stringify(app.loadLocalStorage('${sessionKey}'));
+    const attempts = view.state.attempts.length;
+    const rounds = view.state.rounds.length;
+    const learn = '[data-learn-topic="' + tag + '"]';
+    root.querySelector(learn).click();
+    await waitFor(() => document.querySelector('.mn-learn [data-learn-practice]'), '答题反馈有候选题却无法换题');
+    document.querySelector('.mn-learn [data-learn-practice]').click();
+    await waitFor(() => !document.querySelector('.mn-learn') && root.querySelector('[data-session-submit]'), '加练未进入统一作答');
+    const candidate = root.querySelector('[data-session-answer]').dataset.sessionAnswer;
+    if (!ids.slice(2).includes(candidate) || view.reviewSession.items.length !== 1) throw new Error('加练占用了原轮次的题');
+    root.querySelector('[data-session-judge="false"]').click();
+    await waitFor(() => root.querySelector('.mn-session-feedback') && root.querySelector('[data-session-return]'), '加练未显示返回动作');
+    if (JSON.stringify(app.loadLocalStorage('${sessionKey}')) !== saved) throw new Error('加练覆盖了原进度');
+    root.querySelector('[data-session-return]').click();
+    await waitFor(() => root.querySelector('[data-session-next]'), '未返回原反馈');
+    if (JSON.stringify(view.reviewSession) !== original || view.state.attempts.length !== attempts + 1 || view.state.attempts.at(-1).qid !== candidate || view.state.rounds.length !== rounds) throw new Error('加练未独立记一次作答，或原轮次被改动');
+    root.querySelector(learn).click();
+    const jump = async () => {
+      document.querySelector('.mn-learn [data-learn-detail="' + ids[0] + '"]').click();
+      await waitFor(() => document.querySelector('.mn-question-detail [data-detail-jump]'), '缺少关联卷子');
+      document.querySelector('.mn-question-detail [data-detail-jump]').click();
+      await waitFor(() => !document.querySelector('.mn-question-detail'), '详情弹窗没有关闭');
+    };
+    document.querySelector('.mn-learn [data-learn-related]').click();
+    const write = view.preferences.write;
+    try {
+      view.preferences.write = () => false;
+      await jump();
+      if (!document.querySelector('.mn-learn') || JSON.stringify(view.reviewSession) !== original || view.activeTab !== 'home') throw new Error('暂停保存失败仍离开原会话');
+    } finally {
+      view.preferences.write = write;
+    }
+    await jump();
+    await waitFor(() => !document.querySelector('.mn-learn') && root.querySelector('[data-notebook-qid="' + ids[0] + '"]'), '跳原卷后被遮挡或未定位');
+    if (!document.querySelector('.notice-container')?.textContent.includes('今日复习') || JSON.stringify(view.pausedSession) !== original) throw new Error('未提示恢复路径或暂停进度错误');
+    root.querySelector('[data-tab=home]').click();
+    root.querySelector('[data-home-resume]').click();
+    if (!root.querySelector('[data-session-next]') || view.reviewSession.attemptId !== JSON.parse(original).attemptId) throw new Error('恢复后丢失原题反馈');
+    return 'PASS';
+  })()`);
+  console.log('PASS 临时加练独立作答与返回、跳原卷保护、恢复原题提交态');
 
   // 基线截图是人工验收的依据，必须由本次运行真实产出，不能是历史遗留文件。
   const expected = [

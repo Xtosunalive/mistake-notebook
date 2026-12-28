@@ -78,6 +78,17 @@ export function belongsTo(path: string, parent: string): boolean {
   return path === parent || path.startsWith(parent + "/");
 }
 
+/** 路径自身及其全部上级。 */
+export function topicBranches(path: string): string[] {
+  const result = [path];
+  let slash = path.indexOf("/");
+  while (slash > 0) {
+    result.push(path.slice(0, slash));
+    slash = path.indexOf("/", slash + 1);
+  }
+  return result;
+}
+
 /** 目录按题去重。同一题的多个子标签在父级只贡献一次作答。 */
 export function topicIndex(state: NotebookState) {
   const groups = new Map<string, { questions: Question[]; total: number; wrong: number }>();
@@ -85,15 +96,6 @@ export function topicIndex(state: NotebookState) {
     if (!groups.has(path)) groups.set(path, { questions: [], total: 0, wrong: 0 });
     return groups.get(path);
   };
-  function parents(path: string) {
-    const result = [path];
-    let slash = path.indexOf("/");
-    while (slash > 0) {
-      result.push(path.slice(0, slash));
-      slash = path.indexOf("/", slash + 1);
-    }
-    return result;
-  }
   const counts = new Map<string, { total: number; wrong: number }>();
   for (const attempt of state.attempts) {
     const count = counts.get(attempt.qid) ?? { total: 0, wrong: 0 };
@@ -103,9 +105,9 @@ export function topicIndex(state: NotebookState) {
   }
   group("");
   group(UNCLASSIFIED);
-  for (const path of state.knowledge.paths) parents(path).forEach(group);
+  for (const path of state.knowledge.paths) topicBranches(path).forEach(group);
   for (const question of state.questions) {
-    const paths = new Set(topics(question.tags).flatMap(parents));
+    const paths = new Set(topics(question.tags).flatMap(topicBranches));
     if (!paths.size) paths.add(UNCLASSIFIED);
     paths.add("");
     const count = counts.get(question.qid);
