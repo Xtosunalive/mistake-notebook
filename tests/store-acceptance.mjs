@@ -500,6 +500,67 @@ test("合并双方都有笔记时写前阻断并列出双方路径，零写盘",
   assert.equal(await adapter.read("知识点/英语/语法/一般过去时.md"), beforeRaw2);
 });
 
+test("合并到没有笔记的目标时预检阻断，来源笔记不被遗弃", async () => {
+  const { store, adapter } = await withOneMistake();
+  await store.updateKnowledge({ kind: "create", path: "英语/语法/一般过去时" });
+  await store.createTopicNote("英语/语法/现在完成时", "# 甲\n\n正文甲\n");
+  const before = structuredClone(store.snapshot);
+  const beforeRaw = await adapter.read("知识点/英语/语法/现在完成时.md");
+
+  await assert.rejects(
+    () => store.updateKnowledge({ kind: "merge", from: "英语/语法/现在完成时", to: "英语/语法/一般过去时" }),
+    /目标知识点没有笔记；合并会让来源笔记不可达/,
+  );
+  assert.deepEqual(store.snapshot, before);
+  assert.equal(await adapter.read("知识点/英语/语法/现在完成时.md"), beforeRaw);
+});
+
+test("标准位置存在未认领笔记时，来源分支变更预检阻断", async () => {
+  const { store, adapter } = await withOneMistake();
+  await store.updateKnowledge({ kind: "create", path: "英语/语法" });
+  await adapter.mkdir("知识点/英语/语法");
+  await adapter.write("知识点/英语/语法/旧手记.md", "# 旧手记\n\n还没有稳定 ID。\n");
+
+  const scanned = await store.knowledgeNoteScan();
+  const conflicts = planKnowledgeChangeNotes(
+    store.snapshot,
+    { kind: "move", from: "英语/语法", to: "英语/语法-新" },
+    new Set(await store.knowledgeNotePaths()),
+    { scanned },
+  );
+  assert.ok(conflicts.some(conflict => conflict.kind === "unregistered" && conflict.path === "知识点/英语/语法/旧手记.md"));
+});
+
+test("多笔记迁移中途失败时回滚已完成改名", async () => {
+  const { store, adapter } = await withOneMistake();
+  await store.createTopicNote("英语/语法", "# 语法\n\n父级\n");
+  await store.createTopicNote("英语/语法/现在完成时", "# 现在完成时\n\n子级\n");
+  const before = structuredClone(store.snapshot);
+  const parentRaw = await adapter.read("知识点/英语/语法.md");
+  const childRaw = await adapter.read("知识点/英语/语法/现在完成时.md");
+  const originalRename = adapter.rename.bind(adapter);
+  let semanticRenameCount = 0;
+  adapter.rename = async (from, to) => {
+    if (!String(from).endsWith(".tmp")) {
+      semanticRenameCount += 1;
+      if (semanticRenameCount === 2) throw new Error("模拟第二次改名失败");
+    }
+    return originalRename(from, to);
+  };
+
+  await assert.rejects(
+    () => store.updateKnowledge({ kind: "move", from: "英语/语法", to: "英语/语法-新" }),
+    /模拟第二次改名失败/,
+  );
+  assert.deepEqual(store.snapshot, before);
+  assert.equal(await adapter.exists("知识点/英语/语法.md"), true);
+  assert.equal(await adapter.exists("知识点/英语/语法/现在完成时.md"), true);
+  assert.equal(await adapter.exists("知识点/英语/语法-新.md"), false);
+  assert.equal(await adapter.exists("知识点/英语/语法-新/现在完成时.md"), false);
+  assert.equal(await adapter.read("知识点/英语/语法.md"), parentRaw);
+  assert.equal(await adapter.read("知识点/英语/语法/现在完成时.md"), childRaw);
+});
+
 test("重复笔记 ID 提示补充登记 topic_id 与安全处理说明", async () => {
   const { store, adapter } = await withOneMistake();
   const first = await store.createTopicNote("英语/语法/甲", "# 甲\n\n正文甲\n");

@@ -1314,6 +1314,22 @@ test("K08 稳定 ID：旧库迁移、frontmatter 解析、对账冲突与移动�
   });
   assert.ok(conflicts.some(conflict => conflict.kind === "target_exists" && conflict.path === "知识点/英语/语法/现在.md"));
   assert.ok(!conflicts.some(conflict => conflict.path === "知识点/英语/时态/现在.md"), "身份匹配的标准位置源笔记可以随移动迁移");
+
+  const mergeWithoutTargetNote = planKnowledgeChangeNotes(parentState, { kind: "merge", from: "英语/时态/现在", to: "英语/时态/过去" }, existingNotes, {
+    scanned: [{ file_path: "知识点/英语/时态/现在.md", note_id: "n_child", topic_id: "top_2", topic_path: "英语/时态/现在" }],
+  });
+  assert.ok(mergeWithoutTargetNote.some(conflict => conflict.kind === "missing" && /目标知识点没有笔记/.test(conflict.detail)));
+
+  const unclaimedBranch = planKnowledgeChangeNotes(parentState, { kind: "move", from: "英语/时态", to: "英语/语法" }, new Set([
+    "知识点/英语/时态/现在.md",
+    "知识点/英语/时态/旧手记.md",
+  ]), {
+    scanned: [
+      { file_path: "知识点/英语/时态/现在.md", note_id: "n_child", topic_id: "top_2", topic_path: "英语/时态/现在" },
+      { file_path: "知识点/英语/时态/旧手记.md", note_id: null, topic_id: null, topic_path: null },
+    ],
+  });
+  assert.ok(unclaimedBranch.some(conflict => conflict.kind === "unregistered" && conflict.path === "知识点/英语/时态/旧手记.md"));
 });
 
 console.log(`\nDomain acceptance passed: ${passed} tests`);
