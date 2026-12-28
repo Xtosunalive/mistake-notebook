@@ -373,10 +373,8 @@
   display: inline-flex;
   align-items: center;
   max-width: 160px;
-  padding: 1px 8px;
+  padding: 0;
   overflow: hidden;
-  border: var(--mn-line);
-  border-radius: var(--mn-radius-pill);
   color: var(--mn-muted);
   font-size: var(--mn-font-xs);
   font-weight: 500;

@@ -12,11 +12,11 @@ export function statusLabel(status: string): string {
 }
 
 export function statusPill(status: string): string {
-  return `<span class="mn-status mn-status-${escapeHtml(status)}"><i aria-hidden="true"></i>${escapeHtml(statusLabel(status))}</span>`;
+  return `<span class="mn-plain-status">${escapeHtml(statusLabel(status))}</span>`;
 }
 
 export function resultStatus(correct: boolean, label = ""): string {
-  return `<span class="mn-status ${correct ? "mn-correct" : "mn-wrong"}"><i aria-hidden="true"></i>${escapeHtml(label || (correct ? "答对" : "答错"))}</span>`;
+  return `<span class="mn-plain-status">${escapeHtml(label || (correct ? "答对" : "答错"))}</span>`;
 }
 
 export function emptyState(title: string, detail: string, action = ""): string {
@@ -192,22 +192,34 @@ export interface FilterPopoverOptions {
   queryAriaLabel: string;
   queryValue?: string;
   count?: number;
+  showQuery?: boolean;
+  showClear?: boolean;
+  doneLabel?: string;
+  manageLabel?: string;
 }
 
-/** 共享筛选弹层：左侧输入搜候选，中间列表由调用方填充，底部收题干搜索框。 */
+/** 共享筛选弹层：输入搜候选，中间列表由调用方填充；题干搜索可收进弹层或放在工具条。 */
 export function filterPopover(options: FilterPopoverOptions): string {
   const id = escapeHtml(options.id);
   const count = options.count ? ` ${options.count}` : "";
   const value = options.queryValue ? ` value="${escapeHtml(options.queryValue)}"` : "";
+  const queryField = options.showQuery === false ? "" : `
+        <div class="mn-pop-foot">
+          <label class="mn-pop-label" for="${id}-query">${escapeHtml(options.queryLabel)}</label>
+          <input id="${id}-query" type="search" data-query placeholder="${escapeHtml(options.queryPlaceholder)}" aria-label="${escapeHtml(options.queryAriaLabel)}" autocomplete="off"${value}>
+        </div>`;
+  const actions = options.showClear || options.doneLabel || options.manageLabel ? `
+        <div class="mn-pop-actions">
+          ${options.showClear ? `<button class="mn-link-button" type="button" data-filter-clear>清除筛选</button>` : ""}
+          ${options.doneLabel ? `<button class="mn-button mn-subtle mn-button-sm" type="button" data-filter-done>${escapeHtml(options.doneLabel)}</button>` : ""}
+        </div>
+        ${options.manageLabel ? `<button class="mn-pop-manage" type="button" data-manage-topics>${escapeHtml(options.manageLabel)}</button>` : ""}` : "";
   return `<div class="mn-pop-anchor" data-filter-anchor="${id}">
     <button class="mn-filter-btn${options.count ? " has-count" : ""}" type="button" id="${id}-btn" data-filter-toggle aria-haspopup="true" aria-expanded="false">${escapeHtml(options.label || "筛选")}<span data-filter-count>${count}</span></button>
     <div class="mn-filter-pop" id="${id}-pop" data-filter-pop hidden>
       <label class="mn-pop-search"><span class="mn-search-box-icon" data-icon="search" aria-hidden="true"></span><input type="search" data-filter-search placeholder="${escapeHtml(options.placeholder)}" aria-label="${escapeHtml(options.searchLabel)}" autocomplete="off"></label>
       <div class="mn-pop-list" data-filter-list></div>
-      <div class="mn-pop-foot">
-        <label class="mn-pop-label" for="${id}-query">${escapeHtml(options.queryLabel)}</label>
-        <input id="${id}-query" type="search" data-query placeholder="${escapeHtml(options.queryPlaceholder)}" aria-label="${escapeHtml(options.queryAriaLabel)}" autocomplete="off"${value}>
-      </div>
+      ${queryField}${actions}
     </div>
   </div>`;
 }

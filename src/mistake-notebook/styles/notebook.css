@@ -96,7 +96,7 @@
 }
 
 .mn-question-card.mn-pulse {
-  background: var(--mn-accent-soft);
+  background: var(--mn-hover);
 }
 
 /* 卡头：题号、题型与进度一句说完，右侧是原卷与作答记录。 */
@@ -127,10 +127,7 @@
 .mn-question-type {
   display: inline-flex;
   align-items: center;
-  padding: 2px 8px;
-  border-radius: var(--mn-radius-sm);
   color: var(--mn-muted);
-  background: var(--mn-surface-alt);
   font-size: var(--mn-font-xs);
   font-weight: 400;
   line-height: 1.6;
@@ -191,8 +188,8 @@
 }
 
 .mn-option.is-selected {
-  border-color: var(--mn-accent);
-  background: var(--mn-accent-soft);
+  border-color: var(--mn-border-strong);
+  background: var(--mn-hover);
 }
 
 .mn-option input {
@@ -239,21 +236,23 @@
 }
 
 .mn-option.is-correct {
-  background: var(--mn-success-soft);
+  border-color: var(--mn-border-strong);
+  background: var(--mn-surface);
 }
 
 .mn-option.is-wrong {
-  background: var(--mn-danger-soft);
+  border-color: var(--mn-border-strong);
+  background: var(--mn-surface);
 }
 
 .mn-option.is-correct .mn-option-letter {
-  color: var(--mn-on-accent);
-  background: var(--mn-success);
+  color: var(--mn-text);
+  background: var(--mn-surface);
 }
 
 .mn-option.is-wrong .mn-option-letter {
-  color: var(--mn-on-accent);
-  background: var(--mn-danger);
+  color: var(--mn-text);
+  background: var(--mn-surface);
 }
 
 .mn-option-mark {
@@ -264,14 +263,6 @@
   font-weight: 500;
   line-height: 1.4;
   white-space: nowrap;
-}
-
-.mn-option.is-correct .mn-option-mark {
-  color: var(--mn-success);
-}
-
-.mn-option.is-wrong .mn-option-mark {
-  color: var(--mn-danger);
 }
 
 .mn-option-copy {
@@ -358,11 +349,11 @@
 }
 
 .mn-root .mn-correct-button {
-  color: var(--mn-success);
+  color: var(--mn-text);
 }
 
 .mn-root .mn-wrong-button {
-  color: var(--mn-danger);
+  color: var(--mn-text);
 }
 
 .mn-root .mn-correct-button,
@@ -496,11 +487,11 @@
 }
 
 .mn-session-feedback.is-wrong {
-  background: var(--mn-danger-soft);
+  background: var(--mn-surface-alt);
 }
 
 .mn-session-feedback.is-correct {
-  background: var(--mn-success-soft);
+  background: var(--mn-surface-alt);
 }
 
 .mn-feedback-verdict strong {
@@ -510,11 +501,11 @@
 }
 
 .mn-session-feedback.is-correct .mn-feedback-verdict strong {
-  color: var(--mn-success);
+  color: var(--mn-text);
 }
 
 .mn-session-feedback.is-wrong .mn-feedback-verdict strong {
-  color: var(--mn-danger);
+  color: var(--mn-text);
 }
 
 .mn-feedback-prev {
@@ -714,23 +705,6 @@
 
 .mn-receipt::after {
   bottom: -7px;
-}
-
-.mn-receipt-stamp {
-  position: absolute;
-  top: 56px;
-  right: 20px;
-  padding: 4px 8px 4px 10px;
-  border: var(--mn-line);
-  border-color: var(--mn-accent);
-  border-radius: var(--mn-radius-sm);
-  color: var(--mn-accent-soft-fg);
-  background: var(--mn-accent-soft);
-  font-size: var(--mn-font-xs);
-  font-weight: 600;
-  letter-spacing: 0.18em;
-  transform: rotate(-8deg);
-  opacity: 0.85;
 }
 
 .mn-receipt-title {

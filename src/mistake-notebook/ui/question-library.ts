@@ -4,44 +4,41 @@ import { belongsTo, catalog, topics, UNCLASSIFIED } from "../domain/knowledge";
 import type { ReviewSessionItem } from "../domain/review-queue";
 import type { NotebookState, Paper, Question } from "../types";
 import { escapeHtml, questionDisplayTitle } from "../utils";
-import { actionButton, appliedFilterTags, emptyState, filterPopover, iconButton } from "./components";
-import { mountLibraryTopics } from "./library-topics";
+import { actionButton, appliedFilterTags, emptyState, filterPopover, iconButton, searchBox } from "./components";
 import { ManualTopicModal, TopicPicker, type SaveKnowledge } from "./topic-editor";
 import { TopicSuggestions } from "./topic-suggestions";
 import { pagerHtml, paginate, pagerStep, type PageMetrics, type PageState } from "./paging";
 
-const modes = { all: "全部题目", paper: "按卷子", topics: "按知识点", mistakes: "错题本" };
-const filters = { all: "全部", missing: "未分类", fresh: "未作答", wrong: "曾答错" };
-type Mode = keyof typeof modes;
+const filters = { all: "全部", missing: "未分类", fresh: "未作答", wrong: "曾答错", notebook: "错题本中" };
 type Filter = keyof typeof filters;
 const ROW_METRICS: PageMetrics = { row: 73, rowNarrow: 112, reserve: 56 };
-const PAPER_METRICS: PageMetrics = { row: 255, rowNarrow: 390, reserve: 48 };
 
 interface LibraryActions {
   analysis: TopicAnalysis;
   render: () => void;
   hydrate: (root: HTMLElement) => void;
-  notebook: () => void;
-  choosePaper: (id: string) => void;
   manage: () => void;
   save: SaveKnowledge;
   edit: (question?: Question) => void;
   detail: (qid: string, paperId?: string) => void;
   practice: (items: ReviewSessionItem[]) => void;
+  choosePaper: (id: string) => void;
 }
 
 class ScopePicker extends FuzzySuggestModal<string> {
   constructor(app: App, private choices: Map<string, string>, private choose: (value: string) => void) {
     super(app);
-    this.setPlaceholder("搜索");
+    this.setPlaceholder("搜索卷子");
   }
+
   getItems() { return [...this.choices.keys()]; }
-  getItemText(key: string) { return this.choices.get(key); }
+  getItemText(key: string) { return this.choices.get(key) || key; }
   onChooseItem(key: string) { this.choose(key); }
 }
 
 export class QuestionLibrary {
-  mode: Mode = "all";
+  view: "list" | "notebook" = "list";
+  scopeId = "";
   private path = "";
   private query = "";
   private filter: Filter = "all";
@@ -50,8 +47,7 @@ export class QuestionLibrary {
   private focusQid = "";
   private redraw: (() => void) | null = null;
 
-  open(mode: Mode, focusId = "", state?: NotebookState, paperId?: string): void {
-    this.mode = mode;
+  open(focusId = "", state?: NotebookState, paperId?: string): void {
     this.query = "";
     this.filter = "all";
     this.popQuery = "";
@@ -63,43 +59,61 @@ export class QuestionLibrary {
     }
   }
 
-  /** 容器高度变化时只重画当前页，保留筛选、输入与勾选。 */
   relayout(): void {
-    if (this.mode === "mistakes") return;
     this.redraw?.();
   }
 
   render(app: App, root: HTMLElement, state: NotebookState, paper: Paper | undefined, actions: LibraryActions): void {
-    const mistakes = this.mode === "mistakes";
-    if (mistakes) actions.notebook();
-    else root.empty();
-
-    const byPaper = this.mode === "paper";
-    const byTopic = this.mode === "topics";
-    const tagList = [...new Set(state.questions.flatMap(q => topics(q.tags)))].sort((a, b) => a.localeCompare(b, "zh-CN"));
-    const hasUncat = state.questions.some(q => !topics(q.tags).length);
+    root.empty();
+    const notebookView = this.view === "notebook";
+    const byPaper = Boolean(this.scopeId && paper?.id === this.scopeId);
+    const tagList = [...new Set(state.questions.flatMap(question => topics(question.tags)))]
+      .sort((left, right) => left.localeCompare(right, "zh-CN"));
+    const hasUncat = state.questions.some(question => !topics(question.tags).length);
     if (this.path && this.path !== UNCLASSIFIED && !tagList.includes(this.path)) this.path = "";
     if (this.path === UNCLASSIFIED && !hasUncat) this.path = "";
-    const links = new Map<string, { paperId: string; order: number }>();
-    const papers = new Set(state.papers.map(p => p.id));
+
+    const papers = new Map(state.papers.map(item => [item.id, item] as const));
+    const links = new Map<string, { paperId: string; order: number; paperTitle: string }>();
     for (const link of state.paper_links) {
-      if (!papers.has(link.paper_id) || (byPaper && link.paper_id !== paper?.id)) continue;
-      if (!links.has(link.qid)) links.set(link.qid, { paperId: link.paper_id, order: link.order });
+      const linkedPaper = papers.get(link.paper_id);
+      if (!linkedPaper || (byPaper && link.paper_id !== paper?.id)) continue;
+      if (!links.has(link.qid)) links.set(link.qid, { paperId: link.paper_id, order: link.order, paperTitle: linkedPaper.title });
     }
-    const scopeQuestions = byPaper ? state.questions.filter(q => links.has(q.qid)) : state.questions;
-    const pointMatched = (q: Question) => !this.path
-      || (this.path === UNCLASSIFIED ? !topics(q.tags).length : q.tags.some(tag => belongsTo(tag, this.path)));
-    const questions = state.questions.filter(pointMatched);
-    const pool = byPaper ? questions.filter(q => links.has(q.qid)).sort((a, b) => links.get(a.qid).order - links.get(b.qid).order) : questions;
-    const numberFor = (q: Question) => byPaper ? "第 " + links.get(q.qid).order + " 题" : "#" + q.question_no;
+    const scopeQuestions = state.questions
+      .filter(question => links.has(question.qid))
+      .sort((left, right) => byPaper
+        ? (links.get(left.qid)?.order || 0) - (links.get(right.qid)?.order || 0)
+        : left.question_no - right.question_no);
     const answered = new Set(state.attempts.map(attempt => attempt.qid));
     const wrong = new Set(state.attempts.filter(attempt => !attempt.is_correct).map(attempt => attempt.qid));
-    const pending = pool.filter(q => !topics(q.tags).length);
+    const notebookQids = new Set(state.cards.filter(card => card.in_notebook).map(card => card.qid));
+    const pending = scopeQuestions.filter(question => !topics(question.tags).length);
     const job = byPaper && paper ? actions.analysis.status(paper.id, pending) : null;
-
-    const mistakeIds = new Set(state.paper_links.filter(link => link.paper_id === paper?.id).map(link => link.qid));
-    const mistakeCards = new Set(state.cards.filter(card => card.in_notebook).map(card => card.qid));
-    const mistakeRows = mistakes ? state.questions.filter(q => mistakeIds.has(q.qid) && mistakeCards.has(q.qid)) : [];
+    const numberFor = (question: Question) => byPaper
+      ? `第 ${links.get(question.qid)?.order ?? 0} 题`
+      : `#${question.question_no}`;
+    const pointMatched = (question: Question) => !this.path
+      || (this.path === UNCLASSIFIED ? !topics(question.tags).length : question.tags.some(tag => belongsTo(tag, this.path)));
+    const searchMatched = (question: Question) => {
+      const key = this.query.trim().toLowerCase();
+      if (!key) return true;
+      const paperTitle = links.get(question.qid)?.paperTitle || "";
+      return [question.stem, numberFor(question), ...topics(question.tags), paperTitle]
+        .some(text => text.toLowerCase().includes(key));
+    };
+    const filterMatched = (question: Question, key: Filter) => key === "all" ? true
+      : key === "missing" ? !topics(question.tags).length
+      : key === "fresh" ? !answered.has(question.qid)
+      : key === "wrong" ? wrong.has(question.qid)
+      : notebookQids.has(question.qid);
+    const matchView = (question: Question) => notebookView ? notebookQids.has(question.qid) : true;
+    const rowsFor = (options: { skipFilter?: boolean; skipPoint?: boolean; skipSearch?: boolean; skipView?: boolean } = {}) => scopeQuestions.filter(question => {
+      if (!options.skipView && !matchView(question)) return false;
+      if (!options.skipFilter && !filterMatched(question, this.filter)) return false;
+      if (!options.skipPoint && !pointMatched(question)) return false;
+      return options.skipSearch || searchMatched(question);
+    });
     const appliedTags = () => {
       const tags: Array<{ kind: string; label: string }> = [];
       if (this.filter !== "all") tags.push({ kind: "filter", label: filters[this.filter] });
@@ -109,13 +123,13 @@ export class QuestionLibrary {
     };
 
     const top = root.createDiv({ cls: "mn-library-top" });
-    root.prepend(top);
-    const bar = top.createDiv({ cls: "mn-filter-bar" });
-    const aiDisabled = mistakes ? !mistakeRows.length : !pool.length || Boolean(job?.running);
-    bar.innerHTML = `<div class="mn-text-seg" role="group" aria-label="题库看法">${Object.entries(modes).map(([key, label]) =>
-      `<button class="mn-text-seg-btn${this.mode === key ? " is-active" : ""}" type="button" aria-pressed="${this.mode === key}" data-library-mode="${key}">${label}</button>`).join("")}</div>
-      <div class="mn-library-actions">
-        ${mistakes ? "" : filterPopover({
+    const scopeLabel = byPaper ? paper?.title || "全部卷子" : "全部卷子";
+    const scopeCount = scopeQuestions.length;
+    const notebookCount = scopeQuestions.filter(question => notebookQids.has(question.qid)).length;
+    top.innerHTML = `<div class="mn-page-head mn-library-page-head"><h1>题库</h1>${iconButton({ label: "新增题目", icon: "plus", attrs: "data-new-question" })}</div>
+      <div class="mn-library-bar">
+        <button class="mn-scope-button" type="button" data-scope aria-label="选择卷子范围">${escapeHtml(scopeLabel)}<span class="mn-scope-count">${scopeCount} 题</span></button>
+        ${filterPopover({
           id: "mn-lib-filter",
           placeholder: "输入搜条件或知识点…",
           searchLabel: "搜索筛选条件",
@@ -124,38 +138,45 @@ export class QuestionLibrary {
           queryAriaLabel: "搜索题库",
           queryValue: this.query,
           count: appliedTags().length,
+          showQuery: false,
+          showClear: true,
+          doneLabel: "完成",
+          manageLabel: "管理知识点",
         })}
-        ${actionButton({ label: "AI 给题目分类", icon: "sparkles", size: "sm", variant: "primary", attrs: "data-ai" + (aiDisabled ? " disabled" : "") })}
-        ${actionButton({ label: "新增题目", icon: "plus", size: "sm", attrs: "data-new-question" })}
-        ${actionButton({ label: "管理知识点", size: "sm", attrs: "data-manage-topics" })}
+        <div class="mn-applied-tags" data-applied></div>
+        <div class="mn-library-search-wrap">
+          ${iconButton({ label: "搜索题库", icon: "search", attrs: "data-search-toggle aria-expanded=\"false\"" })}
+          ${searchBox({ attrs: "data-lib-query", value: this.query, placeholder: "搜题干、卷子名…", ariaLabel: "搜索题库", className: "mn-library-search" })}
+        </div>
+        <div class="mn-text-seg mn-library-view-seg" role="group" aria-label="题库看法">
+          <button class="mn-text-seg-btn${notebookView ? "" : " is-active"}" type="button" aria-pressed="${!notebookView}" data-library-view="list">题目列表</button>
+          <button class="mn-text-seg-btn${notebookView ? " is-active" : ""}" type="button" aria-pressed="${notebookView}" data-library-view="notebook">错题作答<span class="mn-text-seg-count">${notebookCount}</span></button>
+        </div>
       </div>`;
-    bar.querySelectorAll<HTMLElement>("[data-library-mode]").forEach(button => button.onclick = () => {
-      this.open(button.dataset.libraryMode as Mode);
-      actions.render();
-    });
-    bar.querySelector<HTMLButtonElement>("[data-new-question]").onclick = () => actions.edit();
-    bar.querySelector<HTMLButtonElement>("[data-manage-topics]").onclick = () => actions.manage();
-    bar.querySelector<HTMLButtonElement>("[data-ai]").onclick = () => {
-      if (mistakes) {
-        if (!mistakeRows.length) return void new Notice("本卷暂无待复习题目。可在「按卷子」中整理整卷");
-        new TopicSuggestions(app, mistakeRows, catalog(state), actions.save, q => "#" + q.question_no).open();
-        return;
+    top.querySelector<HTMLButtonElement>("[data-new-question]").onclick = () => actions.edit();
+    top.querySelector<HTMLButtonElement>("[data-search-toggle]").onclick = () => {
+      const bar = top.querySelector<HTMLElement>(".mn-library-bar");
+      const wrap = top.querySelector<HTMLElement>(".mn-library-search-wrap");
+      const input = wrap?.querySelector<HTMLInputElement>("[data-lib-query]");
+      const open = bar?.classList.toggle("search-open");
+      if (open) input?.focus();
+      else if (input) {
+        input.value = this.query;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
       }
-      if (!pool.length) return void new Notice("当前范围没有题目");
-      new TopicSuggestions(app, pool, catalog(state), actions.save, numberFor).open();
     };
-    actions.hydrate(bar);
-    if (mistakes) return;
+    const appliedEl = top.querySelector<HTMLElement>("[data-applied]")!;
+    const scopeButton = top.querySelector<HTMLButtonElement>("[data-scope]")!;
+    actions.hydrate(top);
 
-    const appliedEl = top.createDiv({ cls: "mn-applied-tags" });
     const panel = root.createDiv({ cls: "mn-card mn-library-panel" });
-    panel.innerHTML = `<div class="mn-library-coverage"></div><div data-results></div>`;
-    const anchor = bar.querySelector<HTMLElement>("[data-filter-anchor]");
+    panel.innerHTML = `<div data-results></div>`;
+    const anchor = top.querySelector<HTMLElement>("[data-filter-anchor]");
     const pop = anchor?.querySelector<HTMLElement>("[data-filter-pop]");
     const toggle = anchor?.querySelector<HTMLButtonElement>("[data-filter-toggle]");
     const popSearch = anchor?.querySelector<HTMLInputElement>("[data-filter-search]");
     const popList = anchor?.querySelector<HTMLElement>("[data-filter-list]");
-    const queryInput = anchor?.querySelector<HTMLInputElement>("[data-query]");
+    const queryInput = top.querySelector<HTMLInputElement>("[data-lib-query]");
     const results = panel.querySelector<HTMLElement>("[data-results]");
     if (!anchor || !pop || !toggle || !popSearch || !popList || !queryInput || !results) return;
     const selected = new Set<string>();
@@ -176,29 +197,23 @@ export class QuestionLibrary {
       else if (kind === "point") this.path = "";
       else this.query = "";
       this.pageState.page = 0;
-      actions.render();
+      draw();
     });
 
     const draw = () => {
-      const key = this.query.trim().toLowerCase();
-      const rows = (this.filter === "missing" ? pending : pool).filter(q => {
-        if (this.filter === "fresh" && answered.has(q.qid)) return false;
-        if (this.filter === "wrong" && !wrong.has(q.qid)) return false;
-        return !key || [q.stem, numberFor(q), ...topics(q.tags)].some(text => text.toLowerCase().includes(key));
-      });
+      const rows = rowsFor();
       renderApplied();
       if (!rows.length) {
-        results.innerHTML = emptyState(pool.length ? "没有匹配的题目" : "暂无题目", "");
+        results.innerHTML = emptyState(rowsFor({ skipSearch: true }).length ? "没有匹配的题目" : "暂无题目", "");
         return;
       }
-      const metrics = byPaper ? PAPER_METRICS : ROW_METRICS;
-      let slice = paginate(rows, this.pageState, results, metrics);
+      let slice = paginate(rows, this.pageState, results, ROW_METRICS);
       if (this.focusQid) {
-        const index = rows.findIndex(q => q.qid === this.focusQid);
+        const index = rows.findIndex(question => question.qid === this.focusQid);
         this.focusQid = "";
         if (index >= 0) {
           this.pageState.page = Math.floor(index / this.pageState.size);
-          slice = paginate(rows, this.pageState, results, metrics);
+          slice = paginate(rows, this.pageState, results, ROW_METRICS);
         }
       }
       const start = slice.page * slice.size;
@@ -207,32 +222,40 @@ export class QuestionLibrary {
         const link = links.get(qid);
         return link ? [{ qid, paperId: link.paperId }] : [];
       });
-      const picked = rows.filter(q => selected.has(q.qid));
-      results.innerHTML = `<div class="mn-library-bar mn-library-bulk">
-        <label><input type="checkbox" data-all> ${selected.size ? `已选 ${selected.size} 题` : `全选 ${rows.length} 题`}</label>
-        ${selected.size ? actionButton({ label: "关联知识点", size: "sm", attrs: "data-batch" }) : ""}
-        ${selected.size ? actionButton({ label: "手动标注知识点", size: "sm", attrs: "data-batch-manual" }) : ""}
-        ${actionButton({ label: `练习 ${practice.length} 题`, variant: "primary", size: "sm", attrs: "data-practice" + (practice.length ? "" : " disabled") })}
-      </div>${slice.items.map((q, offset) => {
-        const index = start + offset;
-        const names = topics(q.tags);
-        const number = numberFor(q);
-        const status = wrong.has(q.qid) ? "曾答错" : answered.has(q.qid) ? "已答对" : "未作答";
-        return `<div class="mn-library-row" data-row="${index}" data-notebook-qid="${escapeHtml(q.qid)}">
-          <input type="checkbox" aria-label="选择${number}" ${selected.has(q.qid) ? "checked" : ""}>
-          <div><button class="mn-question-link" type="button" data-detail>${escapeHtml(questionDisplayTitle(q.stem))}</button>
-          <div class="mn-library-info"><span>${number}</span><span>${status}</span>
-          <span class="mn-library-tag">${escapeHtml(names.join("、") || UNCLASSIFIED)}</span></div></div>
-          ${iconButton({ label: "编辑题目", icon: "pencil", attrs: "data-edit" })}</div>`;
-      }).join("")}${pagerHtml("data-lib-page", slice)}`;
+      const picked = rows.filter(question => selected.has(question.qid));
+      const visibleUncat = rowsFor({ skipView: true, skipFilter: true }).filter(question => !topics(question.tags).length).length;
+      const aiDisabled = Boolean(job?.running);
+      results.innerHTML = `<div class="mn-library-head">
+          <label><input type="checkbox" data-all> ${selected.size ? `已选 ${selected.size} 题` : `全选 ${rows.length} 题`}</label>
+          ${job?.running ? '<span class="mn-topic-hint">AI 正在分析…</span>' : ""}
+          <span class="mn-library-coverage">已分类 <span class="mn-num">${rows.length - visibleUncat}</span>，未分类 <span class="mn-num">${visibleUncat}</span></span>
+          ${visibleUncat ? actionButton({ label: "AI 给题目分类", icon: "sparkles", size: "sm", variant: "primary", attrs: "data-ai" + (aiDisabled ? " disabled" : "") }) : ""}
+        </div>
+        <div class="mn-library-bulk">
+          ${selected.size ? actionButton({ label: "关联知识点", size: "sm", attrs: "data-batch" }) : ""}
+          ${selected.size ? actionButton({ label: "手动标注知识点", size: "sm", attrs: "data-batch-manual" }) : ""}
+          ${actionButton({ label: notebookView ? `作答 ${practice.length} 题` : `练习 ${practice.length} 题`, variant: "primary", size: "sm", attrs: "data-practice" + (practice.length ? "" : " disabled") })}
+        </div>${slice.items.map((question, offset) => {
+          const index = start + offset;
+          const names = topics(question.tags);
+          const number = numberFor(question);
+          const context = byPaper ? names.join("、") || UNCLASSIFIED : papers.get(links.get(question.qid)?.paperId || "")?.title || "未关联卷子";
+          return `<div class="mn-library-row" data-row="${index}" data-notebook-qid="${escapeHtml(question.qid)}">
+            <input type="checkbox" aria-label="选择${number}" ${selected.has(question.qid) ? "checked" : ""}>
+            <div><button class="mn-question-link" type="button" data-detail>${escapeHtml(questionDisplayTitle(question.stem))}</button>
+            <div class="mn-library-info"><span>${number}</span><span>${escapeHtml(context)}</span></div></div>
+            ${iconButton({ label: "编辑题目", icon: "pencil", attrs: "data-edit" })}</div>`;
+        }).join("")}${pagerHtml("data-lib-page", slice)}`;
       const all = results.querySelector<HTMLInputElement>("[data-all]");
-      all.checked = selected.size === rows.length;
-      all.indeterminate = selected.size > 0 && !all.checked;
-      all.onchange = () => {
-        selected.clear();
-        if (all.checked) rows.forEach(q => selected.add(q.qid));
-        draw();
-      };
+      if (all) {
+        all.checked = selected.size === rows.length;
+        all.indeterminate = selected.size > 0 && !all.checked;
+        all.onchange = () => {
+          selected.clear();
+          if (all.checked) rows.forEach(question => selected.add(question.qid));
+          draw();
+        };
+      }
       results.onclick = event => {
         const target = event.target as HTMLElement;
         const step = pagerStep(event, "data-lib-page");
@@ -242,6 +265,11 @@ export class QuestionLibrary {
           return;
         }
         if (target.closest("[data-practice]")) actions.practice(practice);
+        if (target.closest("[data-ai]")) {
+          const rows = rowsFor();
+          if (!rows.length) return void new Notice("当前范围没有题目");
+          new TopicSuggestions(app, rows, catalog(state), actions.save, numberFor).open();
+        }
         if (target.closest("[data-batch]")) {
           const qids = [...selected];
           new TopicPicker(app, catalog(state), path => {
@@ -254,6 +282,7 @@ export class QuestionLibrary {
         const row = target.closest<HTMLElement>("[data-row]");
         if (!row) return;
         const question = rows[Number(row.dataset.row)];
+        if (!question) return;
         if (target.closest("[data-edit]")) actions.edit(question);
         if (target.closest("[data-detail]")) actions.detail(question.qid, byPaper ? paper?.id : undefined);
         if (target.matches('input[type="checkbox"]')) {
@@ -271,11 +300,9 @@ export class QuestionLibrary {
       const nodes = [...tagList, ...(hasUncat ? [UNCLASSIFIED] : [])];
       const visible = nodes.filter(node => !keyword || node.toLowerCase().includes(keyword)
         || nodes.some(other => other !== node && belongsTo(other, node) && other.toLowerCase().includes(keyword)));
+      const base = rowsFor({ skipFilter: true });
       const statusEntries = Object.entries(filters).filter(([, label]) => !keyword || label.toLowerCase().includes(keyword));
-      const statusCount = (key: Filter) => key === "all" ? scopeQuestions.length
-        : key === "missing" ? scopeQuestions.filter(q => !topics(q.tags).length).length
-        : key === "fresh" ? scopeQuestions.filter(q => !answered.has(q.qid)).length
-        : scopeQuestions.filter(q => wrong.has(q.qid)).length;
+      const statusCount = (key: Filter) => base.filter(question => filterMatched(question, key)).length;
       let statusHtml = "";
       if (statusEntries.length) {
         statusHtml = `<span class="mn-pop-label">状态</span>${statusEntries.map(([key, label]) => {
@@ -288,13 +315,15 @@ export class QuestionLibrary {
         let rowsHtml = "";
         if (!keyword || "全部知识点".includes(keyword)) {
           const on = !this.path;
-          rowsHtml += `<button class="mn-pop-row${on ? " is-active" : ""}" type="button" data-lib-point="" aria-pressed="${on}"><span class="mn-pop-name">全部知识点</span><span class="mn-pop-count">${scopeQuestions.length}</span><span class="mn-pop-check">${on ? '<span data-icon="check" aria-hidden="true"></span>' : ""}</span></button>`;
+          rowsHtml += `<button class="mn-pop-row${on ? " is-active" : ""}" type="button" data-lib-point="" aria-pressed="${on}"><span class="mn-pop-name">全部知识点</span><span class="mn-pop-count">${base.length}</span><span class="mn-pop-check">${on ? '<span data-icon="check" aria-hidden="true"></span>' : ""}</span></button>`;
         }
         rowsHtml += visible.map(node => {
           const on = this.path === node;
           const depth = node === UNCLASSIFIED ? 1 : node.split("/").length;
           const leaf = node === UNCLASSIFIED ? node : node.split("/").pop() || node;
-          const count = scopeQuestions.filter(q => node === UNCLASSIFIED ? !topics(q.tags).length : q.tags.some(tag => belongsTo(tag, node))).length;
+          const count = base.filter(question => node === UNCLASSIFIED
+            ? !topics(question.tags).length
+            : question.tags.some(tag => belongsTo(tag, node))).length;
           return `<button class="mn-pop-row${on ? " is-active" : ""}" type="button" data-lib-point="${escapeHtml(node)}" aria-pressed="${on}" style="padding-left:${10 + (depth - 1) * 18}px" title="完整路径：${escapeHtml(node.split("/").join(" / "))}"><span class="mn-pop-name">${escapeHtml(leaf)}</span><span class="mn-pop-count">${count}</span><span class="mn-pop-check">${on ? '<span data-icon="check" aria-hidden="true"></span>' : ""}</span></button>`;
         }).join("");
         pointHtml = `<span class="mn-pop-label">知识点</span>${rowsHtml}`;
@@ -314,6 +343,24 @@ export class QuestionLibrary {
       event.stopPropagation();
       setPopOpen(pop.hidden);
     });
+    pop.addEventListener("click", event => {
+      const target = event.target as HTMLElement;
+      if (target.closest("[data-filter-done]")) setPopOpen(false);
+      if (target.closest("[data-manage-topics]")) {
+        setPopOpen(false);
+        actions.manage();
+        return;
+      }
+      if (target.closest("[data-filter-clear]")) {
+        this.filter = "all";
+        this.path = "";
+        this.query = "";
+        queryInput.value = "";
+        this.pageState.page = 0;
+        draw();
+        drawPopList();
+      }
+    });
     popSearch.addEventListener("input", event => {
       if (!(event as InputEvent).isComposing) {
         this.popQuery = popSearch.value;
@@ -330,16 +377,18 @@ export class QuestionLibrary {
       if (filterButton) {
         this.filter = filterButton.dataset.libFilter as Filter;
         this.pageState.page = 0;
-        setPopOpen(false);
-        actions.render();
+        draw();
+        drawPopList();
+        popList.querySelector<HTMLElement>(`[data-lib-filter="${this.filter}"]`)?.focus({ preventScroll: true });
         return;
       }
       const pointButton = target.closest<HTMLElement>("[data-lib-point]");
       if (pointButton) {
         this.path = pointButton.dataset.libPoint || "";
         this.pageState.page = 0;
-        setPopOpen(false);
-        actions.render();
+        draw();
+        drawPopList();
+        popList.querySelector<HTMLElement>(`[data-lib-point="${this.path}"]`)?.focus({ preventScroll: true });
       }
     });
     queryInput.addEventListener("input", event => {
@@ -356,40 +405,33 @@ export class QuestionLibrary {
       draw();
     });
     queryInput.addEventListener("keydown", event => {
-      if (event.key === "Enter" && !event.isComposing) {
-        event.preventDefault();
-        setPopOpen(false);
-      }
+      if (event.key === "Enter" && !event.isComposing) event.preventDefault();
     });
 
-    const selectedPath = this.path || "全部知识点";
-    const scopes = new Map<string, string>();
-    if (byPaper) state.papers.forEach(p => scopes.set(p.id, p.title));
-    if (byTopic) {
-      scopes.set("", `全部知识点　${state.questions.length} 题`);
-      tagList.forEach(tag => scopes.set(tag, `${tag}　${state.questions.filter(q => q.tags.some(item => belongsTo(item, tag))).length} 题`));
-      if (hasUncat) scopes.set(UNCLASSIFIED, `${UNCLASSIFIED}　${state.questions.filter(q => !topics(q.tags).length).length} 题`);
-    }
-    mountLibraryTopics(app, panel.querySelector(".mn-library-coverage"), {
-      scope: byPaper ? paper?.title || "暂无卷子" : byTopic ? (this.path === UNCLASSIFIED ? UNCLASSIFIED : selectedPath.split("/").join(" / ")) : "",
-      total: pool.length,
-      pending: pending.length,
-      job,
-      refresh: actions.render,
-      review: () => new TopicSuggestions(app, pool, catalog(state), actions.save, numberFor, job?.suggestions || []).open(),
-      retry: () => {
-        if (!paper) return;
-        void actions.analysis.start(paper.id, true);
-        actions.render();
-      },
+    top.querySelectorAll<HTMLElement>("[data-library-view]").forEach(button => button.onclick = () => {
+      const next = button.dataset.libraryView as QuestionLibrary["view"];
+      if (this.view === next) return;
+      this.view = next;
+      this.pageState.page = 0;
+      draw();
+      top.querySelectorAll<HTMLElement>("[data-library-view]").forEach(option => {
+        const on = option.dataset.libraryView === this.view;
+        option.classList.toggle("is-active", on);
+        option.setAttribute("aria-pressed", String(on));
+      });
     });
-    const scope = panel.querySelector<HTMLButtonElement>("[data-scope]");
-    if (scope) scope.onclick = () => new ScopePicker(app, scopes, key => {
-      this.open(this.mode);
-      if (byPaper) actions.choosePaper(key);
-      else this.path = key;
+
+    const scopes = new Map<string, string>([["all", "全部卷子"]]);
+    state.papers.forEach(item => scopes.set(item.id, `${item.title}　${state.questions.filter(question => links.has(question.qid)).length} 题`));
+    scopeButton.onclick = () => new ScopePicker(app, scopes, key => {
+      const next = key === "all" ? "" : key;
+      if (this.scopeId === next) return;
+      this.scopeId = next;
+      this.pageState.page = 0;
+      actions.choosePaper(next);
       actions.render();
     }).open();
+
     this.redraw = draw;
     draw();
   }

@@ -68,6 +68,7 @@ export interface QuestionDetailProps {
   defaultExpandAnswer?: boolean;
   onOpenPaper?: (paperId: string, questionId: string) => void;
   onEdit?: (questionId: string) => void;
+  onLearn?: (tag: string) => void;
   onStartPractice?: (questionId: string) => void;
 }
 
@@ -84,7 +85,7 @@ function renderDetailTags(tags: string[]): string {
     const parts = tag.split("/").map((part) => part.trim()).filter(Boolean);
     const leaf = parts.length ? parts[parts.length - 1] : tag;
     const prefix = parts.slice(0, -1).join(" / ");
-    return `<span class="mn-tag mn-detail-tag${cause ? " mn-detail-tag-cause" : ""}">${prefix ? `<span class="mn-tag-prefix">${escapeHtml(prefix)} / </span>` : ""}<span class="mn-tag-leaf">${escapeHtml(leaf)}</span></span>`;
+    return `<button type="button" class="mn-detail-tag${cause ? " mn-detail-tag-cause" : ""}" data-detail-topic="${escapeHtml(tag)}">${prefix ? `<span class="mn-tag-prefix">${escapeHtml(prefix)} / </span>` : ""}<span class="mn-tag-leaf">${escapeHtml(leaf)}</span></button>`;
   }).join("")}</div>`;
 }
 
@@ -178,6 +179,12 @@ export class QuestionDetailModal extends AppModal {
     this.contentEl.querySelector("[data-edit-topic]")?.addEventListener("click", () => {
       this.close();
       this.props.onEdit?.(question.qid);
+    });
+    this.contentEl.querySelectorAll<HTMLElement>("[data-detail-topic]").forEach((button) => {
+      button.addEventListener("click", () => {
+        this.close();
+        this.props.onLearn?.(button.dataset.detailTopic || "");
+      });
     });
     const practiceButton = this.contentEl.querySelector<HTMLButtonElement>("[data-detail-practice]");
     if (practiceButton && links.length && this.props.onStartPractice) {

@@ -7,7 +7,7 @@ import { dayKey, safeFileName } from "../utils";
 export const TOPIC_NOTE_SECTION_KEYS = { 简介: "简介", 要点: "要点", 说明与思考: "说明与思考" } as const;
 
 /** 学习卡从哪里打开：决定锚题、主动作和返回目标。 */
-export type LearningSource = "review" | "receipt" | "analysis" | "topic";
+export type LearningSource = "review" | "receipt" | "analysis" | "topic" | "detail";
 
 export interface AnchorQuestion {
   question: Question;
@@ -101,6 +101,7 @@ export type AnchorResult =
 /**
  * 锚题按来处选定，不用「历史错误最多」替代「刚刚错的这次」。
  * - review：当前已提交的题 + 本次反馈
+ * - detail：题目详情给出的知识点和最近一次可核实作答
  * - receipt：本轮该标签最后一道答错
  * - analysis：日期范围内节点范围（含下级）最近一次错误作答
  * - topic：节点范围（含下级）最近一次错误作答，否则最近一次作答
@@ -117,6 +118,10 @@ export function selectAnchor(
   } = {},
 ): AnchorResult {
   if (source === "review") {
+    if (!context.question) return { kind: "no_attempt" };
+    return { kind: "anchor", anchor: { question: context.question, attempt: context.attempt ?? null } };
+  }
+  if (source === "detail") {
     if (!context.question) return { kind: "no_attempt" };
     return { kind: "anchor", anchor: { question: context.question, attempt: context.attempt ?? null } };
   }
@@ -248,7 +253,7 @@ function startable(state: NotebookState, qid: string): ReviewSessionItem | null 
 
 /**
  * 换一道试试：同一标签、当前题库存在、有卷子关联、可开练。
- * review / receipt 精确匹配标签；analysis / topic 含下级。
+ * review / receipt / detail 精确匹配标签；analysis / topic 含下级。
  * 排除锚题、当前对照题、卡内打开过详情的题、已掌握和已归档题；从汇总进入还排除整轮出现过的题。
  * 先取没有任何作答记录的题（题号升序），没有再按待复习队列顺序取第一道合格题。
  */

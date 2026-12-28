@@ -119,14 +119,17 @@
   gap: 6px;
 }
 
-.mn-detail-tag {
+.mn-modal button.mn-detail-tag {
   max-width: 100%;
+  padding: 0;
+  border: 0;
+  color: var(--mn-muted);
+  background: transparent;
+  font: inherit;
+  font-size: var(--mn-font-xs);
+  cursor: pointer;
   white-space: normal;
   line-height: 1.5;
-}
-
-.mn-detail-tag-cause {
-  background: var(--mn-warning-soft);
 }
 
 .mn-tag-prefix {
@@ -212,7 +215,8 @@
 }
 
 .mn-detail-option.is-answer {
-  background: var(--mn-accent-soft);
+  border: var(--mn-line);
+  background: var(--mn-surface);
 }
 
 .mn-option-key {
@@ -224,7 +228,7 @@
 }
 
 .mn-detail-option.is-answer .mn-option-key {
-  color: var(--mn-accent);
+  color: var(--mn-text);
 }
 
 .mn-option-text {
@@ -234,7 +238,7 @@
 
 .mn-option-mark {
   flex: 0 0 auto;
-  color: var(--mn-accent);
+  color: var(--mn-text);
   font-size: var(--mn-font-xs);
   font-weight: 500;
   white-space: nowrap;
