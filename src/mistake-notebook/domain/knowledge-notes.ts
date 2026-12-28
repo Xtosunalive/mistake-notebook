@@ -101,9 +101,13 @@ export function reconcileKnowledgeNotes(
     if (notes.length < 2) continue;
     duplicateNoteIds.add(noteId);
     const paths = notes.map(note => note.file_path).join("、");
+    const registeredTopicIds = [...new Set(notes
+      .map(note => existingNotes.find(item => item.id === noteId)?.topic_id)
+      .filter((id): id is string => Boolean(id)))];
+    const topicDetail = registeredTopicIds.length ? `；登记的知识点 ID：${registeredTopicIds.join("、")}` : "";
     conflicts.push({
       kind: "duplicate_note_id",
-      message: `笔记 ID ${noteId} 被多个文件使用：${paths}`,
+      message: `笔记 ID ${noteId} 被多个文件使用：${paths}${topicDetail}。请核对内容后保留其中一篇，并移除其余文件的 note_id，或联系开发者处理；插件不会自动打开、新建或认领这些笔记。`,
       note_paths: notes.map(note => note.file_path),
       note_ids: [noteId],
       topic_ids: [...new Set(notes.map(note => note.topic_id).filter(Boolean))],

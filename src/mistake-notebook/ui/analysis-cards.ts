@@ -1,4 +1,4 @@
-import { topics } from "../domain/knowledge";
+import { topicBranches, topics } from "../domain/knowledge";
 import { setIcon } from "obsidian";
 import { compareTagStats, tagStats, type TagMetric, type TagStat } from "../domain/review";
 import {
@@ -97,13 +97,13 @@ export class AnalysisCards {
 
   private mountTags(root: HTMLElement, rows: QueueRow[], actions: CardContext): void {
     const { state, today, days, selectedDay, collapsed } = actions;
-    const counts = new Map<string, number>();
-    for (const { question } of rows) {
-      for (const tag of new Set(question.tags)) counts.set(tag, (counts.get(tag) ?? 0) + 1);
-    }
     const start = selectedDay || addDays(today, 1 - days);
     const end = selectedDay || today;
     const tags = tagStats(state, start, end, this.metric);
+    const counts = new Map<string, number>();
+    for (const { question } of rows) {
+      for (const tag of new Set(topics(question.tags).flatMap(topicBranches))) counts.set(tag, (counts.get(tag) ?? 0) + 1);
+    }
     const scope = selectedDay
       ? `<button type="button" class="mn-day-tag" data-clear-analysis-day aria-label="清除${escapeHtml(analysisDayLabel(selectedDay))}的当日筛选，回到近 ${days} 天"><span>${escapeHtml(analysisDayLabel(selectedDay))}</span><span data-icon="x" aria-hidden="true"></span></button>`
       : `<span class="mn-card-head-sub">近 ${days} 天</span>`;

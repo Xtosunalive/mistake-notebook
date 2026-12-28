@@ -514,12 +514,14 @@ test("作答按标签快照统计：题目删除后薄弱知识点与错因仍�
     { ...attemptOf("q1", "2026-12-24T09:00:00.000Z", true, ["英语/语法/时态"]), attempt_id: "a2" },
   ];
   const stats = tagStats(state, "2026-12-20", "2026-12-24");
-  assert.deepEqual(stats.map((item) => [item.tag, item.attempts, item.wrong, item.questions]), [["英语/语法/时态", 2, 1, 1]]);
+  assert.deepEqual(stats.find(item => item.tag === "英语/语法/时态"), { tag: "英语/语法/时态", attempts: 2, wrong: 1, questions: 1, rate: 50 });
+  assert.deepEqual(stats.map(item => item.tag), ["英语", "英语/语法", "英语/语法/时态"], "父节点含下级：每次作答同时计入各级父节点，题目去重，并列时按名称排序");
   assert.deepEqual(errorDistribution(state), [{ tag: "英语/语法/时态", count: 1 }]);
   state.questions = [
     { qid: "q1", question_no: 1, title: "t", type: "fill_blank", stem: "s1", stem_key: "k1", options: [], answer: "a", explain: "", tags: ["英语/语法/新标签"] },
   ];
-  assert.equal(tagStats(state, "2026-12-20", "2026-12-24")[0].tag, "英语/语法/新标签");
+  const renamed = tagStats(state, "2026-12-20", "2026-12-24");
+  assert.deepEqual(renamed.map(item => item.tag), ["英语", "英语/语法", "英语/语法/新标签"], "题目在时各级父行都跟随最新标签");
   assert.equal(errorDistribution(state)[0].tag, "英语/语法/新标签");
 });
 
@@ -829,12 +831,12 @@ test("未分类和错因不参与知识点排行，父级按题去重且合并�
   const groups = topicIndex(state);
   assert.equal(groups.get("语法").wrong, 1);
   assert.equal(groups.get("未分类").questions.length, 3);
-  assert.equal(tagStats(state, today, today).length, 2);
+  assert.deepEqual(tagStats(state, today, today).map(tag => tag.tag), ["语法", "语法/过去", "语法/现在"], "两个子标签各出一行，父级「语法」按题去重后合并为一行；未分类、模板占位与错因不入榜");
   const named = changeKnowledge(state, { kind: "create", path: "词汇/介词" });
   const moved = changeKnowledge(named, { kind: "move", from: "语法", to: "英语/时态" });
   const merged = changeKnowledge(moved, { kind: "merge", from: "英语/时态/现在", to: "英语/时态/过去" });
   assert.deepEqual(merged.questions[0].tags, ["英语/时态/过去", "错因/时态"]);
-  assert.deepEqual(tagStats(merged, today, today).map(tag => [tag.tag, tag.wrong]), [["英语/时态/过去", 1]]);
+  assert.deepEqual(tagStats(merged, today, today).map(tag => [tag.tag, tag.wrong]), [["英语", 1], ["英语/时态", 1], ["英语/时态/过去", 1]], "合并后各级父行同口径重算，均只含同一道题");
   assert.equal(merged.attempts, state.attempts);
   assert.equal(topicIndex(merged).get("词汇/介词").total, 0);
   assert.throws(() => changeKnowledge(named, { kind: "move", from: "语法", to: "语法/子级" }), /下级/);
@@ -1017,6 +1019,8 @@ test("K02 锚题按来处选定：答题用本次反馈，汇总用本轮最后�
   else assert.fail("分析应有锚题");
   const outside = selectAnchor(state, TAG, "analysis", { range: { start: "2026-12-18", end: "2026-12-18" } });
   assert.equal(outside.kind, "no_attempt", "日期范围外没有错误作答时无锚题");
+  const localFirstDay = selectAnchor(state, TAG, "analysis", { range: { start: "2026-12-24", end: "2026-12-24" } });
+  assert.ok(localFirstDay.kind === "anchor" && localFirstDay.anchor.attempt?.attempt_id === currentAttempt.attempt_id, "分析锚题首日按本地自然日 dayKey 判定，与统计口径一致");
   assert.equal(selectAnchor(state, TAG, "review").kind, "no_attempt");
   assert.equal(selectAnchor(state, TAG, "receipt").kind, "no_attempt");
   // 管理入口：节点范围内最近一次错误作答；父级路径也能命中子标签。
@@ -1037,7 +1041,9 @@ test("K03 对照题：精确同标签、不同 qid、有过作答；跨卷同题
   assert.ok(comparison);
   assert.equal(comparison.question.qid, "q12", "锚题答错，优先选答对过且有解析的 12，而不是另一卷的 11");
   assert.equal(comparison.attempt.attempt_id, state.attempts[2].attempt_id);
-  assert.equal(selectComparison(state, "英语/时态", anchor), null, "父级分支不把子知识点硬凑成对照");
+  assert.equal(selectComparison(state, "英语/时态", anchor)?.question.qid, "q12", "父节点下锚题与候选共享同一子标签时仍可对照");
+  const directAnchor = { question: { ...state.questions[0], tags: ["英语/时态"] }, attempt: state.attempts[1] };
+  assert.equal(selectComparison(state, "英语/时态", directAnchor), null, "锚题直接挂父节点、候选挂在子节点时不拼对照");
   assert.equal(selectComparison(state, TAG, null), null, "无锚题不选对照");
   // 没有判定不同的题时优先有解析；再把解析去掉就按最近作答倒序。
   const onlyWrong = { ...state, questions: state.questions.filter(q => q.qid !== "q12"), attempts: state.attempts.filter(a => a.qid !== "q12") };
@@ -1048,6 +1054,45 @@ test("K03 对照题：精确同标签、不同 qid、有过作答；跨卷同题
   // 排除集合（本轮未完成的题）生效。
   assert.equal(selectComparison(state, TAG, anchor, new Set(["q12"]))?.question.qid, "q14");
   assert.equal(selectComparison(state, "不存在", anchor), null);
+});
+
+test("K05a 临时加练：单题会话与原会话互不串改，加练草稿不进原快照，原提交态与队列原样保留", () => {
+  const state = learningState();
+  const original = createReviewSession([{ qid: "q11", paperId: "p1" }, { qid: "q14", paperId: "p1" }]);
+  original.index = 0;
+  original.submitted = true;
+  original.result = false;
+  original.submittedAnswer = "B";
+  original.previousAnswer = "A";
+  original.attemptId = state.attempts[1].attempt_id;
+  original.outcomes = { q11: "wrong" };
+  original.drafts = { q14: "A" };
+  const before = JSON.stringify(toReviewSessionSnapshot(original));
+  const pending = new Set(original.items
+    .filter((item, index) => index !== original.index && (!original.outcomes[item.qid] || original.outcomes[item.qid] === "skipped"))
+    .map((item) => item.qid));
+  assert.deepEqual([...pending], ["q14"], "已答对照题不进入加练排除集");
+  const picked = selectPractice(state, TAG, pending, "q11");
+  assert.ok(picked.kind === "candidate" && picked.candidate.item.qid === "q13", "临时加练选到未作答题 13");
+  if (picked.kind !== "candidate") return;
+  const extra = createReviewSession([picked.candidate.item]);
+  assert.deepEqual(extra.items.map((item) => item.qid), ["q13"], "加练只含候选一题");
+  assert.equal(extra.submitted, false);
+  extra.drafts.q13 = "A";
+  extra.submitted = true;
+  extra.result = true;
+  extra.outcomes = { q13: "correct" };
+  assert.equal(JSON.stringify(toReviewSessionSnapshot(original)), before, "原会话快照不因加练草稿或提交而改变");
+  const restored = restoreReviewSession(state, toReviewSessionSnapshot(original));
+  assert.ok(restored);
+  assert.equal(restored.submitted, true, "回到原题仍是已提交反馈");
+  assert.equal(restored.result, false);
+  assert.equal(restored.drafts.q14, "A", "原会话未提交草稿保留");
+  assert.deepEqual(restored.outcomes, { q11: "wrong" }, "原队列结果不被加练推进");
+  const summary = sessionSummary(original);
+  assert.equal(summary.processed, 1);
+  assert.equal(summary.remaining, 1);
+  assert.equal(summary.wrong, 1);
 });
 
 test("K05 换一道试试：先未作答题，再待复习队列；排除锚题/对照/已掌握/归档/本轮整轮；无候选不放宽", () => {
@@ -1092,6 +1137,8 @@ test("K05 换一道试试：先未作答题，再待复习队列；排除锚题/
   assert.equal(selectPractice(only11, TAG, excluded).kind, "none", "只剩 11 时无候选，不能把 11 包装成换题");
   const outsideRound = selectPractice(state, TAG, excluded);
   assert.ok(outsideRound.kind === "candidate" && outsideRound.candidate.question.qid === "q12", "不在本轮的未作答题仍可作为换题");
+  assert.equal(selectPractice(state, "英语", new Set(), undefined, true).kind, "candidate", "analysis / topic 含下级时上级节点可换题");
+  assert.equal(selectPractice(state, "英语", new Set()).kind, "none", "review / receipt 精确匹配时上级节点不拼子项");
   // 已展示未提交的当前题也排除。
   assert.equal(processedQids({ ...round, index: 0, outcomes: {} }).has("q11"), true);
 });
@@ -1112,14 +1159,66 @@ test("K04 本轮错过的知识点：只取判错题、多标签分别出现、�
   assert.deepEqual(receiptTopics(unclassified, session), [], "未分类不显示此区");
 });
 
-test("K06 分析口径：精确标签按日期区间，父级不混算，无作答为 0 次不是 0%", () => {
+test("K06 分析口径：节点范围按日期区间，父级含下级且与薄弱排行同口径，无作答为 0 次不是 0%", () => {
   const state = learningState();
   state.questions[3] = { ...state.questions[3], tags: [TAG, "英语/时态/过去式"] };
   const stats = analysisStats(state, TAG, { start: "2026-12-18", end: "2026-12-24" });
   assert.deepEqual(stats, { attempts: 4, wrong: 2, rate: 50 });
   const parent = analysisStats(state, "英语/时态", { start: "2026-12-18", end: "2026-12-24" });
-  assert.equal(parent.attempts, 0, "父级路径不是精确标签时不混算子项作答");
+  assert.deepEqual(parent, { attempts: 4, wrong: 2, rate: 50 }, "父节点含下级：子标签作答全部计入，与精确标签行一致");
+  const row = tagStats(state, "2026-12-18", "2026-12-24").find(item => item.tag === "英语/时态");
+  assert.deepEqual([row?.attempts, row?.wrong, row?.questions], [4, 2, 3], "薄弱排行父级行与学习卡统计一致，题目按 qid 去重（11 跨两卷只算一道）");
   assert.deepEqual(analysisStats(state, "不存在", { start: "2026-12-18", end: "2026-12-24" }), { attempts: 0, wrong: 0, rate: 0 });
+});
+
+test("S2 父节点统一含下级：分析行、练习队列、锚题、相关题、待练与换题候选同一口径，对照不跨子项", () => {
+  const state = emptyState();
+  state.papers = [{ id: "p1", title: "卷一", path: "p1.md", nb_path: "p1-nb.md", created_at: today }];
+  state.knowledge = { paths: ["语法/时态"], causes: {} };
+  const question = (qid: string, no: number, tags: string[], explain = ""): Question => ({
+    qid, question_no: no, title: qid, type: "single_choice", stem: `stem ${no}`, stem_key: `k${no}`,
+    options: ["A", "B"], answer: "A", explain, tags,
+  });
+  state.questions = [
+    question("q11", 11, ["语法/时态/现在完成时"], "解析 11"),
+    question("q12", 12, ["语法/时态/一般过去时"], "解析 12"),
+    question("q13", 13, ["语法/时态"], ""),
+    question("q14", 14, ["语法/被动"], "解析 14"),
+  ];
+  state.paper_links = state.questions.map((item, index) => ({ paper_id: "p1", qid: item.qid, order: index + 1, local_block_id: `b${index}` }));
+  const schedule = (due: string) => ({ phase: "wrong_review" as const, due_date: due, interval_days: 2, remaining_appearances: 1, total_planned_appearances: 2, streak: 0, lapses: 1, last_attempt_at: null, last_result: null });
+  const card = (qid: string) => ({ qid, status: "due" as const, in_notebook: true, is_leech: false, last_student_answer: "", schedule: schedule(today), cleared_at: null, mastered_at: null, archived_at: null });
+  state.cards = state.questions.map(item => card(item.qid));
+  state.attempts = [
+    attemptOf("q11", "2026-12-22T10:00:00.000Z", false, ["语法/时态/现在完成时"]),
+    attemptOf("q12", "2026-12-23T10:00:00.000Z", false, ["语法/时态/一般过去时"]),
+    attemptOf("q13", "2026-12-24T10:00:00.000Z", false, ["语法/时态"]),
+    attemptOf("q14", "2026-12-24T09:00:00.000Z", false, ["语法/被动"]),
+  ];
+  const range = { start: "2026-12-18", end: "2026-12-24" };
+
+  const rows = tagStats(state, range.start, range.end);
+  const parent = rows.find(item => item.tag === "语法/时态");
+  assert.deepEqual([parent?.attempts, parent?.wrong, parent?.questions, parent?.rate], [3, 3, 3, 100]);
+  assert.deepEqual(rows.filter(item => item.tag === "语法").map(item => [item.attempts, item.questions]), [[4, 4]], "再上级目录「语法」含「语法/被动」在内共 4 题，不混入其他顶层分支");
+  assert.deepEqual(analysisStats(state, "语法/时态", range), { attempts: 3, wrong: 3, rate: 100 }, "学习卡统计与薄弱行同口径");
+
+  assert.deepEqual(tagQueueItems(state, "语法/时态").map(item => item.qid), ["q11", "q12", "q13"]);
+  assert.deepEqual(tagQueueItems(state, "语法/时态/现在完成时").map(item => item.qid), ["q11"], "叶子节点仍只含自己");
+
+  const anchor = selectAnchor(state, "语法/时态", "analysis", { range });
+  assert.ok(anchor.kind === "anchor" && anchor.anchor.question.qid === "q13" && anchor.anchor.attempt?.qid === "q13");
+  const picked = anchor.kind === "anchor" ? anchor.anchor : null;
+  assert.equal(selectComparison(state, "语法/时态", picked), null, "父节点锚题不与子节点题硬凑对照");
+  const sibling = { ...state, questions: [...state.questions, question("q15", 15, ["语法/时态/现在完成时"], "解析 15")], attempts: [...state.attempts, attemptOf("q15", "2026-12-21T10:00:00.000Z", true, ["语法/时态/现在完成时"])] };
+  const childAnchor = selectAnchor(sibling, "语法/时态/现在完成时", "analysis", { range });
+  assert.ok(childAnchor.kind === "anchor" && childAnchor.anchor.question.qid === "q11");
+  assert.equal(selectComparison(sibling, "语法/时态/现在完成时", childAnchor.kind === "anchor" ? childAnchor.anchor : null)?.question.qid, "q15", "同子节点题可作对照");
+
+  const practice = selectPractice(state, "语法/时态", new Set(["q13"]), "q13", true);
+  assert.ok(practice.kind === "candidate" && practice.dueCount === 2, "父节点换题候选含两道子题");
+  assert.ok(practice.kind === "candidate" && ["q11", "q12"].includes(practice.candidate.question.qid));
+  assert.equal(selectPractice(state, "语法/时态", new Set(["q13"]), "q13").kind, "none", "精确匹配时父节点没有直接挂载的其他题可换");
 });
 
 test("K07 笔记摘要：要点优先、跳过标题与来源、模板空态、非模板取首段、120 字截断", () => {
@@ -1210,9 +1309,11 @@ test("K08 稳定 ID：旧库迁移、frontmatter 解析、对账冲突与移动�
   assert.equal(renamed.knowledge.notes?.[0].preferred_path, "知识点/英语/语法/现在.md");
 
   const existingNotes = new Set(["知识点/英语/语法/现在.md", "知识点/英语/时态/现在.md"]);
-  const conflicts = planKnowledgeChangeNotes(parentState, { kind: "move", from: "英语/时态", to: "英语/语法" }, existingNotes);
+  const conflicts = planKnowledgeChangeNotes(parentState, { kind: "move", from: "英语/时态", to: "英语/语法" }, existingNotes, {
+    scanned: [{ file_path: "知识点/英语/时态/现在.md", note_id: "n_child", topic_id: "top_2", topic_path: "英语/时态/现在" }],
+  });
   assert.ok(conflicts.some(conflict => conflict.kind === "target_exists" && conflict.path === "知识点/英语/语法/现在.md"));
-  assert.ok(conflicts.some(conflict => conflict.kind === "source_exists" && conflict.path === "知识点/英语/时态/现在.md"));
+  assert.ok(!conflicts.some(conflict => conflict.path === "知识点/英语/时态/现在.md"), "身份匹配的标准位置源笔记可以随移动迁移");
 });
 
 console.log(`\nDomain acceptance passed: ${passed} tests`);

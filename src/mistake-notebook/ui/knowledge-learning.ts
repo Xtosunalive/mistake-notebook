@@ -1,13 +1,14 @@
 import { App, Notice, TFile, setIcon } from "obsidian";
 import { displayAnswer } from "../adapters/markdown";
 import type { TopicNoteSnapshot } from "../adapters/store";
-import { belongsTo, topics, topicNoteTemplate } from "../domain/knowledge";
+import { topicNoteTemplate } from "../domain/knowledge";
 import {
   analysisStats,
   notePreview,
   selectAnchor,
   selectComparison,
   selectPractice,
+  questionInTopic,
   topicNotePathOf,
   type AnchorQuestion,
   type LearningSource,
@@ -36,7 +37,7 @@ export interface LearningEntry {
   exclude?: Set<string>;
   /** 回到原宿主：关闭弹窗后由调用方决定是否重绘。 */
   onReturn?: () => void;
-  /** 换一道试试：进入现有单题复习（含替换活动会话确认）。 */
+  /** 换一道试试：答题反馈进入临时加练，其余来处进入现有单题复习（含替换活动会话确认）。 */
   onPractice?: (item: ReviewSessionItem) => void;
   /** 相关题目展开后进入现有题目详情。 */
   onDetail?: (qid: string) => void;
@@ -80,10 +81,9 @@ export function buildLearningModel(entry: LearningEntry): LearningModel {
   if (anchor) exclude.add(anchor.question.qid);
   const comparison = selectComparison(state, tag, anchor, exclude);
   if (comparison) exclude.add(comparison.question.qid);
-  const inScope = (question: Question) => source === "topic"
-    ? topics(question.tags).some(name => belongsTo(name, tag))
-    : question.tags.includes(tag);
-  const practice = selectPractice(state, tag, exclude, anchor?.question.qid, source === "topic");
+  const hierarchical = source === "analysis" || source === "topic";
+  const inScope = (question: Question) => hierarchical ? questionInTopic(question, tag) : question.tags.includes(tag);
+  const practice = selectPractice(state, tag, exclude, anchor?.question.qid, hierarchical);
   const dueQids = new Set(
     buildReviewQueue(state)
       .filter(item => state.questions.some(question => question.qid === item.qid && inScope(question)))
@@ -271,8 +271,8 @@ export class KnowledgeLearningView {
   mount(host: HTMLElement, mode: "modal" | "embedded" = "embedded"): void {
     this.host = host;
     this.keydownHandler = (event: KeyboardEvent) => this.trapKeys(event);
-    host.addEventListener("keydown", this.keydownHandler);
     if (mode === "embedded") {
+      host.addEventListener("keydown", this.keydownHandler, true);
       host.addClass("mn-modal", "mn-app-modal", "mn-app-modal--lg", "mn-learn", "mn-learn-embedded");
       host.dataset.theme = getCurrentThemePreset();
     }
@@ -281,7 +281,7 @@ export class KnowledgeLearningView {
   }
 
   private close(): void {
-    if (this.keydownHandler && this.host) this.host.removeEventListener("keydown", this.keydownHandler);
+    if (this.keydownHandler && this.host) this.host.removeEventListener("keydown", this.keydownHandler, true);
     this.keydownHandler = null;
     if (this.options.onClose) this.options.onClose();
     else this.host?.dispatchEvent(new CustomEvent("knowledge-learning-close"));
@@ -296,15 +296,22 @@ export class KnowledgeLearningView {
     } catch {
       this.noteState = "error";
     }
-    if (this.host?.isConnected) this.render();
+    if (this.host?.isConnected) {
+      const focused = this.host.ownerDocument.activeElement;
+      const refocusTitle = focused === this.host.querySelector("#mn-learn-title");
+      this.render();
+      if (refocusTitle) this.host.querySelector<HTMLElement>("#mn-learn-title")?.focus({ preventScroll: true });
+    }
   }
 
   private render(): void {
     const model = this.model;
-    const canPractice = this.entry.source !== "review" && Boolean(model.anchor) && model.practice.kind === "candidate" && Boolean(this.entry.onPractice);
+    const canPractice = Boolean(model.anchor) && model.practice.kind === "candidate" && Boolean(this.entry.onPractice);
     const returnLabel = this.entry.source === "review" && this.entry.question ? `返回第 ${this.entry.question.question_no} 题` : this.entry.source === "receipt" ? "返回小票" : "返回";
     const tip = this.entry.source === "review"
-      ? "本轮进度不变"
+      ? canPractice
+        ? "临时加练，提交后排期；练完回到本题，本轮进度不变"
+        : "本轮进度不变"
       : canPractice
         ? model.practice.kind === "candidate" && model.practice.candidate.kind === "unseen" ? "未作答题，提交后记入正常作答" : "另一道待复习题，提交后记入正常作答"
         : "暂时没有另一道合适的题";
@@ -470,7 +477,7 @@ export class KnowledgeLearningView {
     const key = event.key;
     if (key === "Escape") {
       event.preventDefault();
-      event.stopPropagation();
+      event.stopImmediatePropagation();
       this.close();
       return;
     }

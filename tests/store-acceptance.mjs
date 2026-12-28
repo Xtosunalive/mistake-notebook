@@ -7,6 +7,7 @@ const bundle = await build({
   stdin: {
     contents: `
       export { MistakeNotebookStore } from "./src/mistake-notebook/adapters/store";
+      export { planKnowledgeChangeNotes } from "./src/mistake-notebook/domain/knowledge-learning";
       export { TopicAnalysis } from "./src/mistake-notebook/adapters/topic-analysis";
       export { completionUrl, saveConnection } from "./src/mistake-notebook/adapters/topic-model";
       export { TFile, setResponder } from "obsidian";
@@ -42,7 +43,7 @@ const bundle = await build({
 });
 
 const source = Buffer.from(bundle.outputFiles[0].contents).toString("base64");
-const { MistakeNotebookStore, TFile, TopicAnalysis, completionUrl, saveConnection, setResponder } = await import("data:text/javascript;base64," + source);
+const { MistakeNotebookStore, TFile, TopicAnalysis, completionUrl, saveConnection, setResponder, planKnowledgeChangeNotes } = await import("data:text/javascript;base64," + source);
 
 const question = {
   order: 1, type: "fill_blank", stem: "I ___ here.", answer: "am", student_answer: "is",
@@ -451,6 +452,72 @@ test("父级语义改名会迁移标准笔记并保留稳定 ID", async () => {
   const afterTopics = store.snapshot.knowledge.topics ?? [];
   assert.equal(afterTopics.find(topic => topic.id === parentId)?.path, "英语/语法-新");
   assert.equal(afterTopics.find(topic => topic.id === childId)?.path, "英语/语法-新/现在完成时");
+});
+
+test("管理页预检放行标准位置父子笔记改名，外部笔记与重复 ID 阻断", async () => {
+  const { store, adapter } = await withOneMistake();
+  await store.createTopicNote("英语/语法", "# 语法\n\n父级\n");
+  await store.createTopicNote("英语/语法/现在完成时", "# 现在完成时\n\n子级\n");
+  const parentId = store.snapshot.knowledge.topics?.find(topic => topic.path === "英语/语法")?.id;
+  const childId = store.snapshot.knowledge.topics?.find(topic => topic.path === "英语/语法/现在完成时")?.id;
+  const before = structuredClone(store.snapshot);
+
+  const scanned = await store.knowledgeNoteScan();
+  const conflicts = planKnowledgeChangeNotes(
+    store.snapshot,
+    { kind: "move", from: "英语/语法", to: "英语/语法-新" },
+    new Set(await store.knowledgeNotePaths()),
+    { scanned },
+  );
+  assert.deepEqual(conflicts, [], "标准位置且身份匹配的父子笔记应放行");
+  assert.equal(parentId, before.knowledge.topics?.find(topic => topic.path === "英语/语法")?.id);
+  assert.equal(childId, before.knowledge.topics?.find(topic => topic.path === "英语/语法/现在完成时")?.id);
+  assert.equal(await adapter.exists("知识点/英语/语法.md"), true);
+
+  await store.updateKnowledge({ kind: "move", from: "英语/语法", to: "英语/语法-新" });
+  assert.equal(await adapter.exists("知识点/英语/语法-新/现在完成时.md"), true);
+});
+
+test("合并双方都有笔记时写前阻断并列出双方路径，零写盘", async () => {
+  const { store, adapter } = await withOneMistake();
+  await store.createTopicNote("英语/语法/现在完成时", "# 甲\n\n正文甲\n");
+  await store.createTopicNote("英语/语法/一般过去时", "# 乙\n\n正文乙\n");
+  const before = structuredClone(store.snapshot);
+  const beforeRaw = await adapter.read("知识点/英语/语法/现在完成时.md");
+  const beforeRaw2 = await adapter.read("知识点/英语/语法/一般过去时.md");
+
+  await assert.rejects(
+    () => store.updateKnowledge({ kind: "merge", from: "英语/语法/现在完成时", to: "英语/语法/一般过去时" }),
+    error => {
+      const message = error instanceof Error ? error.message : String(error);
+      assert.match(message, /知识点\/英语\/语法\/一般过去时\.md/);
+      assert.match(message, /知识点\/英语\/语法\/现在完成时\.md/);
+      return true;
+    },
+  );
+  assert.deepEqual(store.snapshot, before);
+  assert.equal(await adapter.read("知识点/英语/语法/现在完成时.md"), beforeRaw);
+  assert.equal(await adapter.read("知识点/英语/语法/一般过去时.md"), beforeRaw2);
+});
+
+test("重复笔记 ID 提示补充登记 topic_id 与安全处理说明", async () => {
+  const { store, adapter } = await withOneMistake();
+  const first = await store.createTopicNote("英语/语法/甲", "# 甲\n\n正文甲\n");
+  await store.createTopicNote("英语/语法/乙", "# 乙\n\n正文乙\n");
+  const noteId = store.snapshot.knowledge.notes?.find(note => note.last_seen_path === first.path)?.id ?? "";
+  assert.ok(noteId);
+  const secondPath = "知识点/英语/语法/乙.md";
+  const secondRaw = await adapter.read(secondPath);
+  const duplicated = secondRaw.replace(/note_id: "[^"]+"/, `note_id: "${noteId}"`);
+  await adapter.write(secondPath, duplicated);
+
+  const snapshot = await store.readTopicNote("英语/语法/甲");
+  assert.equal(snapshot.state, "conflict");
+  const message = snapshot.conflicts.join("\n");
+  assert.match(message, new RegExp(`笔记 ID ${noteId} 被多个文件使用`));
+  assert.match(message, /登记的知识点 ID：top_/);
+  assert.match(message, /核对内容后保留其中一篇/);
+  assert.match(message, /不会自动打开、新建或认领/);
 });
 
 test("读取知识点笔记不触发业务状态过期，登记缺失返回可重试状态", async () => {

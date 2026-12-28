@@ -49,6 +49,7 @@ import type { QueueFilter, ReviewSessionItem } from "./domain/review-queue";
 import {
   REVIEW_SESSION_STORAGE_KEY,
   createReviewSession,
+  pendingReviewQuestions,
   restoreReviewSession,
   sessionSummary,
   toReviewSessionSnapshot,
@@ -133,6 +134,7 @@ export class MistakeNotebookView extends ItemView {
   private scanningDue = false;
   private reviewSession: ReviewSessionState | null = null;
   private pausedSession: ReviewSessionState | null = null;
+  private extraPracticeReturn: ReviewSessionState | null = null;
   private reviewSummary: ReviewSummaryState | null = null;
   private summaryTopicsExpanded = false;
   private preferences: Preferences;
@@ -219,6 +221,7 @@ export class MistakeNotebookView extends ItemView {
     this.topicAnalysis.clear();
     this.destroyAnalysisChart();
     if (this.reviewSession) this.persistActiveSession();
+    this.extraPracticeReturn = null;
     if (this.importTimer !== null) window.clearTimeout(this.importTimer);
     if (this.dataReloadTimer !== null) window.clearTimeout(this.dataReloadTimer);
     if (this.dayRolloverTimer !== null) window.clearTimeout(this.dayRolloverTimer);
@@ -241,8 +244,9 @@ export class MistakeNotebookView extends ItemView {
   private persistActiveSession(): boolean {
     if (this.draftTimer !== null) window.clearTimeout(this.draftTimer);
     this.draftTimer = null;
-    if (!this.reviewSession) return true;
-    return this.preferences.write(this.sessionKey, toReviewSessionSnapshot(this.reviewSession));
+    const session = this.extraPracticeReturn ?? this.reviewSession;
+    if (!session) return true;
+    return this.preferences.write(this.sessionKey, toReviewSessionSnapshot(session));
   }
 
   private clearSessionStorage(): void {
@@ -259,6 +263,7 @@ export class MistakeNotebookView extends ItemView {
       this.topicAnalysis.clear();
       this.library = new QuestionLibrary();
       this.reviewSession = null;
+      this.extraPracticeReturn = null;
       this.reviewSummary = null;
     }
     if (this.reviewSession || this.reviewSummary) return;
@@ -783,6 +788,10 @@ export class MistakeNotebookView extends ItemView {
   /** 从单题、知识点或分组建入口开练；已有会话/暂停会话时先确认再切换，避免静默丢进度。 */
   private startReviewSubset(items: ReviewSessionItem[]): void {
     if (!this.rootEl) return;
+    if (this.extraPracticeReturn) {
+      new Notice("请先完成或返回当前临时加练");
+      return;
+    }
     if (this.loading) {
       new Notice("错题本正在读取数据，请稍候");
       return;
@@ -801,6 +810,7 @@ export class MistakeNotebookView extends ItemView {
           void this.run(async () => {
             await this.store.completeRound();
             this.reviewSession = null;
+            this.extraPracticeReturn = null;
             this.pausedSession = null;
             this.reviewSummary = null;
             this.clearSessionStorage();
@@ -815,6 +825,28 @@ export class MistakeNotebookView extends ItemView {
       return;
     }
     this.beginReviewSession(items);
+  }
+
+  private startExtraPractice(item: ReviewSessionItem): void {
+    if (!this.reviewSession?.submitted || this.extraPracticeReturn || this.loading || this.busy) return;
+    if (!reviewItemForQuestion(this.state, item.qid, item.paperId)) {
+      new Notice("这道题已不可开练，请重新打开学习卡");
+      return;
+    }
+    this.extraPracticeReturn = this.reviewSession;
+    this.reviewSession = createReviewSession([item]);
+    this.render();
+    this.scrollReviewToTop();
+  }
+
+  private endExtraPractice(notice?: string): void {
+    const original = this.extraPracticeReturn;
+    if (!original) return;
+    this.extraPracticeReturn = null;
+    this.reviewSession = original;
+    if (notice) new Notice(notice);
+    this.render();
+    this.scrollReviewToTop();
   }
 
   private beginReviewSession(items: ReviewSessionItem[]): void {
@@ -837,6 +869,7 @@ export class MistakeNotebookView extends ItemView {
         void this.run(async () => {
           await this.store.completeRound();
           this.reviewSession = null;
+          this.extraPracticeReturn = null;
           this.pausedSession = null;
           this.reviewSummary = null;
           this.clearSessionStorage();
@@ -872,7 +905,8 @@ export class MistakeNotebookView extends ItemView {
       new Notice("本地存储不可用，当前进度无法暂停，请继续完成或直接结束本轮。", 5000);
       return;
     }
-    this.pausedSession = this.reviewSession;
+    this.pausedSession = this.extraPracticeReturn ?? this.reviewSession;
+    this.extraPracticeReturn = null;
     this.reviewSession = null;
     this.reviewSummary = null;
     this.activeTab = tab;
@@ -1000,13 +1034,15 @@ export class MistakeNotebookView extends ItemView {
 
     if (key === "Escape") {
       evt.preventDefault();
-      this.confirmFinishReview();
+      if (this.extraPracticeReturn) this.endExtraPractice();
+      else this.confirmFinishReview();
       return false;
     }
     if (session.submitted) {
       if (key === "Enter" || key === " " || key === "ArrowRight") {
         evt.preventDefault();
-        this.advanceReviewSession();
+        if (this.extraPracticeReturn) this.endExtraPractice();
+        else this.advanceReviewSession();
         return false;
       }
       return true;
@@ -1045,6 +1081,10 @@ export class MistakeNotebookView extends ItemView {
     const card = item ? this.card(item.qid) : undefined;
     const source = item && this.state.paper_links.find(link => link.qid === item.qid && link.paper_id === item.paperId);
     if (!item || !question || !source) {
+      if (this.extraPracticeReturn) {
+        this.endExtraPractice("这道题已不可开练，已返回原题");
+        return;
+      }
       this.reviewSession = null;
       this.pausedSession = null;
       this.reviewSummary = null;
@@ -1084,20 +1124,23 @@ export class MistakeNotebookView extends ItemView {
     const verdictText = result ? "答对了" : "答错了，已加入错题本";
     const scheduleIcon = card?.status === "mastered" ? "" : '<span data-icon="calendar" aria-hidden="true"></span>';
     const schedule = card ? `<div class="mn-feedback-schedule">${scheduleIcon}<span>${escapeHtml(this.reviewScheduleLabel(card))}</span></div>` : "";
+    const extra = this.extraPracticeReturn;
+    const original = extra && this.question(extra.items[extra.index].qid);
+    const returnLabel = original ? `返回第 ${original.question_no} 题` : "返回原题";
     const feedback = submitted
       ? `<div class="mn-session-feedback ${result ? "is-correct" : "is-wrong"}"><div class="mn-feedback-verdict"><strong>${verdictText}</strong></div><div class="mn-feedback-compare"><div class="mn-feedback-block"><span class="mn-feedback-label">你的作答</span><strong>${escapeHtml(yourAnswer)}</strong>${previousNote}</div><div class="mn-feedback-block"><span class="mn-feedback-label">正确答案</span><strong>${escapeHtml(this.answerDisplay(question, question.answer))}</strong></div></div>${question.explain ? `<div class="mn-feedback-explanation"><span class="mn-feedback-label">解析</span><p>${escapeHtml(question.explain)}</p></div>` : ""}${schedule}</div>`
       : "";
-    const nextLabel = this.reviewSession.index + 1 >= this.reviewSession.items.length ? "完成复习" : "下一题";
+    const nextLabel = extra ? returnLabel : this.reviewSession.index + 1 >= this.reviewSession.items.length ? "完成复习" : "下一题";
     const choiceHint = question.type === "single_choice"
       ? `<span class="mn-session-hint-group"><kbd class="mn-kbd">A</kbd><span>–</span><kbd class="mn-kbd">D</kbd><span>选择</span></span>`
       : "";
-    const enterHint = `<span class="mn-session-hint-group"><kbd class="mn-kbd">⏎</kbd><span>${submitted ? (nextLabel === "完成复习" ? "完成" : "下一题") : "提交"}</span></span>`;
-    const escHint = `<span class="mn-session-hint-group"><kbd class="mn-kbd">Esc</kbd><span>结束</span></span>`;
-    const masteredControl = !card || card.status === "mastered"
+    const enterHint = `<span class="mn-session-hint-group"><kbd class="mn-kbd">⏎</kbd><span>${submitted ? (extra ? "返回" : nextLabel === "完成复习" ? "完成" : "下一题") : "提交"}</span></span>`;
+    const escHint = `<span class="mn-session-hint-group"><kbd class="mn-kbd">Esc</kbd><span>${extra ? "返回" : "结束"}</span></span>`;
+    const masteredControl = extra || !card || card.status === "mastered"
       ? ""
       : actionButton({ label: "已掌握", variant: "subtle", attrs: "data-session-master" });
     const actionButtons = submitted
-      ? actionButton({ label: nextLabel, variant: "primary", attrs: "data-session-next" })
+      ? actionButton({ label: nextLabel, variant: "primary", attrs: extra ? "data-session-return" : "data-session-next" })
       : `${actionButton({ label: "标记答对", variant: "subtle", className: "mn-correct-button", attrs: 'data-session-judge="true"' })}${actionButton({ label: "标记答错", variant: "subtle", className: "mn-wrong-button", attrs: 'data-session-judge="false"' })}${actionButton({ label: "跳过本题", variant: "subtle", attrs: "data-session-skip" })}${masteredControl}${actionButton({ label: "提交答案", variant: "primary", attrs: "data-session-submit" })}`;
     const sessionActions = `<div class="mn-session-actions has-hint"><div class="mn-session-hint">${submitted ? "" : choiceHint}${enterHint}${escHint}</div><div class="mn-session-action-group">${actionButtons}</div></div>`;
 
@@ -1107,9 +1150,9 @@ export class MistakeNotebookView extends ItemView {
       <div class="mn-review-session">
         <div class="mn-session-top">
           ${actionButton({ label: "暂停", variant: "subtle", attrs: "data-session-pause" })}
-          <div class="mn-session-progress" role="progressbar" aria-label="复习进度" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${current}"><i style="width:${progressPct}%"></i></div>
-          <span class="mn-session-count">第 ${current} / ${total} 题</span>
-          ${actionButton({ label: "结束复习", variant: "subtle", attrs: "data-session-finish" })}
+          ${extra ? "" : `<div class="mn-session-progress" role="progressbar" aria-label="复习进度" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${current}"><i style="width:${progressPct}%"></i></div>`}
+          <span class="mn-session-count">${extra ? "临时加练" : `第 ${current} / ${total} 题`}</span>
+          ${extra ? "" : actionButton({ label: "结束复习", variant: "subtle", attrs: "data-session-finish" })}
         </div>
         <article class="mn-question-card mn-review-session-card${submitted ? " is-submitted" : ""}">
           <div class="mn-question-head"><div class="mn-question-heading"><span class="mn-qid">题库第 ${question.question_no} 题</span><span class="mn-question-type">${typeLabel(question.type)}</span>${paper ? `<span class="mn-session-source">${escapeHtml(paper.title)}　卷内第 ${source.order} 题</span>` : ""}</div>${iconButton({ icon: "history", label: "作答记录", attrs: "data-session-history" })}</div>
@@ -1158,6 +1201,7 @@ export class MistakeNotebookView extends ItemView {
     this.bindOne("[data-session-skip]", "click", () => this.skipReviewSessionItem());
     this.bindOne("[data-session-master]", "click", () => this.confirmManualMastery());
     this.bindOne("[data-session-next]", "click", () => this.advanceReviewSession());
+    this.bindOne("[data-session-return]", "click", () => this.endExtraPractice());
     this.renderScanError();
   }
 
@@ -1208,6 +1252,10 @@ export class MistakeNotebookView extends ItemView {
     const session = this.reviewSession;
     const item = this.currentReviewSessionItem();
     if (!session || !item || session.submitted) return;
+    if (this.extraPracticeReturn) {
+      this.endExtraPractice("已跳过临时加练，未写入作答");
+      return;
+    }
     session.outcomes[item.qid] = "skipped";
     delete session.drafts[item.qid];
     this.persistActiveSession();
@@ -1265,6 +1313,7 @@ export class MistakeNotebookView extends ItemView {
     const summary = sessionSummary(session);
     const wrongItems = wrongRetryItems(this.state, session);
     this.reviewSession = null;
+    this.extraPracticeReturn = null;
     this.pausedSession = null;
     this.clearSessionStorage();
     if (summary.processed > 0) {
@@ -1623,9 +1672,7 @@ export class MistakeNotebookView extends ItemView {
       const attempt = attemptId ? this.state.attempts.find((entry) => entry.attempt_id === attemptId) ?? null : null;
       const session = this.reviewSession;
       // 对照题排除本轮尚未完成的题和已跳过的题；本轮已答过的题仍可作为对照。
-      const pending = new Set(session.items
-        .filter((entry, index) => index !== session.index && (!session.outcomes[entry.qid] || session.outcomes[entry.qid] === "skipped"))
-        .map((entry) => entry.qid));
+      const pending = pendingReviewQuestions(this.extraPracticeReturn ?? session);
       this.openLearning({
         source: "review",
         tag: button.dataset.learnTopic || "",
@@ -1637,18 +1684,26 @@ export class MistakeNotebookView extends ItemView {
   }
 
   /** 题目详情统一入口：既可从详情返回原卷，也可直接练这一题。 */
-  private openQuestionDetail(qid: string, paperId?: string): void {
+  private openQuestionDetail(qid: string, paperId?: string, closeLearning?: () => void): void {
     if (!qid) return;
     new QuestionDetailModal(this.app, this.state, {
       questionId: qid,
       onEdit: id => this.editTopics(id),
       onOpenPaper: (paperId, questionId) => {
-        if (this.reviewSession) this.pauseReviewSession("notebook", true);
+        if (this.reviewSession) {
+          this.pauseReviewSession("notebook", true);
+          if (this.reviewSession) return;
+          new Notice("复习已暂停，进度已保留。可到「今日复习」继续。", 5000);
+        }
+        closeLearning?.();
         this.jumpToNotebook(paperId, questionId);
       },
       onStartPractice: (questionId) => {
         const item = reviewItemForQuestion(this.state, questionId, paperId);
-        if (item) this.startReviewSubset([item]);
+        if (item) {
+          closeLearning?.();
+          this.startReviewSubset([item]);
+        }
       },
     }).open();
   }
@@ -1659,22 +1714,25 @@ export class MistakeNotebookView extends ItemView {
     const revision = this.store.stateRevision;
     const session = this.reviewSession;
     const snapshot = this.state;
-    new KnowledgeLearningModal(this.app, {
+    const extraPractice = entry.source === "review" && Boolean(this.extraPracticeReturn);
+    const learning = new KnowledgeLearningModal(this.app, {
       ...entry,
       state: snapshot,
       readTopicNote: path => this.store.readTopicNote(path),
       createNote: (path, content) => this.store.createTopicNote(path, content),
       adoptNote: (path, filePath) => this.store.adoptTopicNote(path, filePath),
       isStale: () => folder !== this.store.dataFolder || revision !== this.store.stateRevision,
-      onPractice: (item) => {
+      onPractice: extraPractice ? undefined : (item) => {
         if (session && session !== this.reviewSession) return;
-        this.startReviewSubset([item]);
+        if (entry.source === "review") this.startExtraPractice(item);
+        else this.startReviewSubset([item]);
       },
-      onDetail: (qid) => this.openQuestionDetail(qid),
-    }).open();
+      onDetail: (qid) => this.openQuestionDetail(qid, undefined, () => learning.close()),
+    });
+    learning.open();
   }
 
-  private mountLearning(tag: string, host: HTMLElement, returnToManager: () => void): KnowledgeLearningView {
+  private mountLearning(tag: string, host: HTMLElement, returnToManager: () => void, closeManager: () => void): KnowledgeLearningView {
     const folder = this.store.dataFolder;
     const revision = this.store.stateRevision;
     const snapshot = this.state;
@@ -1686,8 +1744,11 @@ export class MistakeNotebookView extends ItemView {
       createNote: (path, content) => this.store.createTopicNote(path, content),
       adoptNote: (path, filePath) => this.store.adoptTopicNote(path, filePath),
       isStale: () => folder !== this.store.dataFolder || revision !== this.store.stateRevision,
-      onPractice: (item) => this.startReviewSubset([item]),
-      onDetail: (qid) => this.openQuestionDetail(qid),
+      onPractice: (item) => {
+        closeManager();
+        this.startReviewSubset([item]);
+      },
+      onDetail: (qid) => this.openQuestionDetail(qid, undefined, closeManager),
       onReturn: returnToManager,
     }, { onClose: returnToManager, closeLabel: "返回知识点管理", returnLabel: "返回知识点管理" });
     view.mount(host);
@@ -2068,13 +2129,15 @@ export class MistakeNotebookView extends ItemView {
   }
 
   private manageTopics(): void {
-    new TopicManager(this.app, this.state, this.knowledgeSaver(), () => this.state, () => this.store.stateRevision,
+    const manager = new TopicManager(this.app, this.state, this.knowledgeSaver(), () => this.state, () => this.store.stateRevision,
       items => this.startReviewSubset(items),
-      (tag, host, returnToManager) => this.mountLearning(tag, host, returnToManager),
+      (tag, host, returnToManager) => this.mountLearning(tag, host, returnToManager, () => manager.close()),
       (path, content) => this.store.createTopicNote(path, content),
       path => this.store.readTopicNote(path),
       (path, filePath) => this.store.adoptTopicNote(path, filePath),
-      () => this.store.knowledgeNotePaths()).open();
+      () => this.store.knowledgeNotePaths(),
+      () => this.store.knowledgeNoteScan());
+    manager.open();
   }
 
   private renderLibrary(): void {

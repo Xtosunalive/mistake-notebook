@@ -194,3 +194,9 @@ export function wrongRetryItems(state: NotebookState, session: ReviewSessionStat
     .filter((item) => questionIds.has(item.qid) && paperIds.has(item.paperId) && linkKeys.has(`${item.qid}|${item.paperId}`))
     .map((item) => ({ qid: item.qid, paperId: item.paperId }));
 }
+
+export function pendingReviewQuestions(session: ReviewSessionState): Set<string> {
+  return new Set(session.items
+    .filter((entry, index) => index !== session.index && (!session.outcomes[entry.qid] || session.outcomes[entry.qid] === "skipped"))
+    .map(entry => entry.qid));
+}

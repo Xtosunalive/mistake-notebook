@@ -51,6 +51,7 @@ import {
   type KnowledgeNoteReconciliation,
   type ScannedKnowledgeNote,
 } from "../domain/knowledge-notes";
+import { planKnowledgeChangeNotes, type NoteConflict } from "../domain/knowledge-learning";
 import { editQuestion, prepareQuestion, type QuestionInput } from "../domain/question-edit";
 import { planImport } from "../domain/import-plan";
 import {
@@ -85,6 +86,11 @@ export interface TopicNoteSnapshot {
   message: string;
   conflicts: string[];
   unclaimed: ScannedKnowledgeNote[];
+}
+
+function describeNoteConflicts(conflicts: NoteConflict[]): string {
+  const detail = conflicts.map(conflict => `${conflict.path}：${conflict.detail}`).join("；");
+  return `知识点笔记保护已阻止本次变更：${detail}`;
 }
 
 interface KnowledgeNoteScan {
@@ -720,6 +726,16 @@ export class MistakeNotebookStore {
   async updateKnowledge(change: KnowledgeChange, active?: () => boolean): Promise<void> {
     return this.serialize(async () => {
       if (active && !active()) throw new Error("分析已停止，请重新开始");
+      if (change.kind === "move" || change.kind === "merge") {
+        const scan = await this.scanKnowledgeNotes();
+        const conflicts = planKnowledgeChangeNotes(
+          this.state,
+          change,
+          new Set(scan.scanned.map(note => note.file_path)),
+          { scanned: scan.scanned },
+        );
+        if (conflicts.length) throw new Error(describeNoteConflicts(conflicts));
+      }
       const next = changeKnowledge(this.state, change);
       if (next.knowledge === this.state.knowledge && next.questions === this.state.questions) return;
       await this.syncKnowledgeChangeNotes(next, change);
@@ -728,6 +744,13 @@ export class MistakeNotebookStore {
     });
   }
 
+  /** 只读扫描知识点笔记与身份；供移动 / 合并前预检与写前复查共用。 */
+  async knowledgeNoteScan(): Promise<Array<{ file_path: string; note_id: string | null; topic_id: string | null; topic_path: string | null }>> {
+    return this.serialize(async () => {
+      const scan = await this.scanKnowledgeNotes();
+      return scan.scanned;
+    });
+  }
   /**
    * 语义路径变更时，登记表只是缓存；标准位置的实体笔记要一起改名。
    * 目录外移动过的笔记仍保持外部位置，只更新 frontmatter 的语义路径。

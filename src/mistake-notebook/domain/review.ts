@@ -1,4 +1,4 @@
-import { topics } from "./knowledge";
+import { topicBranches, topics } from "./knowledge";
 import { dayKey } from "./analysis";
 import type { Attempt, NotebookState, Question } from "../types";
 
@@ -58,7 +58,8 @@ export function tagStats(state: NotebookState, start: string, end: string, metri
   for (const attempt of state.attempts) {
     const date = dayKey(attempt.timestamp);
     if (date < start || date > end) continue;
-    for (const tag of topics(attemptTags(attempt, questionMap.get(attempt.qid)))) {
+    const tags = new Set(topics(attemptTags(attempt, questionMap.get(attempt.qid))).flatMap(topicBranches));
+    for (const tag of tags) {
       const current = stats.get(tag) || { attempts: 0, wrong: 0, questions: new Set<string>() };
       current.attempts += 1;
       if (!attempt.is_correct) current.wrong += 1;
