@@ -36,6 +36,7 @@ import {
   todayString,
 } from "../utils";
 import {
+  belongsTo,
   changeKnowledge,
   ensureKnowledgeTopic,
   readKnowledge,
@@ -721,9 +722,69 @@ export class MistakeNotebookStore {
       if (active && !active()) throw new Error("分析已停止，请重新开始");
       const next = changeKnowledge(this.state, change);
       if (next.knowledge === this.state.knowledge && next.questions === this.state.questions) return;
+      await this.syncKnowledgeChangeNotes(next, change);
       await this.persist(next);
       if (change.kind === "move" || change.kind === "merge") await this.reconcileTopicNotes();
     });
+  }
+
+  /**
+   * 语义路径变更时，登记表只是缓存；标准位置的实体笔记要一起改名。
+   * 目录外移动过的笔记仍保持外部位置，只更新 frontmatter 的语义路径。
+   */
+  private async syncKnowledgeChangeNotes(next: NotebookState, change: KnowledgeChange): Promise<void> {
+    if (change.kind !== "move" && change.kind !== "merge") return;
+    const adapter = this.app.vault.adapter;
+    const oldTopics = this.state.knowledge.topics ?? [];
+    const nextTopics = next.knowledge.topics ?? [];
+    const notes = next.knowledge.notes ?? [];
+    const operations: Array<{
+      source: string;
+      target: string;
+      topicPath: string;
+      topicId: string;
+      noteId: string;
+    }> = [];
+    for (const topic of oldTopics) {
+      if (topic.status !== "active" || !belongsTo(topic.path, change.from)) continue;
+      const note = notes.find(item => item.topic_id === topic.id);
+      if (!note) continue;
+      const nextTopic = nextTopics.find(item => item.id === topic.id);
+      if (!nextTopic) continue;
+      const lastSeen = note.last_seen_path;
+      const canonicalSource = topicNotePath(topic.path);
+      const canonicalTarget = topicNotePath(nextTopic.path);
+      const source = lastSeen ?? canonicalSource;
+      const target = source === canonicalSource ? canonicalTarget : source;
+      operations.push({ source, target, topicPath: nextTopic.path, topicId: topic.id, noteId: note.id });
+    }
+    if (!operations.length) return;
+
+    const targetByLower = new Map<string, string>();
+    for (const operation of operations) {
+      const lower = operation.target.toLowerCase();
+      const collision = targetByLower.get(lower);
+      if (collision) {
+        throw new Error(`知识点笔记目标冲突，请改名后重试：${collision}、${operation.target}`);
+      }
+      targetByLower.set(lower, operation.target);
+      if (operation.source !== operation.target && await adapter.exists(operation.target)) {
+        throw new Error(`${operation.target} 已存在，未覆盖`);
+      }
+    }
+    for (const operation of operations) {
+      if (operation.source !== operation.target) {
+        const parent = operation.target.split("/").slice(0, -1).join("/");
+        if (parent) await this.ensureFolder(parent);
+        if (await adapter.exists(operation.source)) await adapter.rename(operation.source, operation.target);
+      }
+      const raw = await adapter.read(operation.target);
+      await writeAtomic(adapter, operation.target, withKnowledgeNoteMeta(raw, {
+        note_id: operation.noteId,
+        topic_id: operation.topicId,
+        topic_path: operation.topicPath,
+      }));
+    }
   }
 
   private async scanKnowledgeNotes(): Promise<KnowledgeNoteScan> {

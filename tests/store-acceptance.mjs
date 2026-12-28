@@ -430,6 +430,29 @@ test("知识点笔记用稳定 ID 新建、跟随外部移动并支持显式认�
   assert.equal(after.path, legacyPath);
 });
 
+test("父级语义改名会迁移标准笔记并保留稳定 ID", async () => {
+  const { store, adapter } = await withOneMistake();
+  await store.createTopicNote("英语/语法", "# 语法\n\n父级\n");
+  await store.createTopicNote("英语/语法/现在完成时", "# 现在完成时\n\n子级\n");
+  const beforeTopics = store.snapshot.knowledge.topics ?? [];
+  const parentId = beforeTopics.find(topic => topic.path === "英语/语法")?.id;
+  const childId = beforeTopics.find(topic => topic.path === "英语/语法/现在完成时")?.id;
+
+  await store.updateKnowledge({ kind: "move", from: "英语/语法", to: "英语/语法-新" });
+  assert.equal(await adapter.exists("知识点/英语/语法.md"), false, "旧父级笔记仍存在");
+  assert.equal(await adapter.exists("知识点/英语/语法-新.md"), true);
+  assert.equal(await adapter.exists("知识点/英语/语法/现在完成时.md"), false);
+  assert.equal(await adapter.exists("知识点/英语/语法-新/现在完成时.md"), true);
+  const childRaw = await adapter.read("知识点/英语/语法-新/现在完成时.md");
+  assert.match(childRaw, /topic_path: "英语\/语法-新\/现在完成时"/);
+  const child = await store.readTopicNote("英语/语法-新/现在完成时");
+  assert.equal(child.state, "ready");
+  assert.equal(child.path, "知识点/英语/语法-新/现在完成时.md");
+  const afterTopics = store.snapshot.knowledge.topics ?? [];
+  assert.equal(afterTopics.find(topic => topic.id === parentId)?.path, "英语/语法-新");
+  assert.equal(afterTopics.find(topic => topic.id === childId)?.path, "英语/语法-新/现在完成时");
+});
+
 test("读取知识点笔记不触发业务状态过期，登记缺失返回可重试状态", async () => {
   const { store, adapter } = await withOneMistake();
   await store.createTopicNote("语法", "# 语法\n\n正文\n");

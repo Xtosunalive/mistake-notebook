@@ -1,4 +1,4 @@
-import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
@@ -11,6 +11,7 @@ const pluginDir = join(root, "obsidian-sample-vault/.obsidian/plugins", pluginId
 const paperDir = join(root, "obsidian-sample-vault/04-项目/英语/试卷");
 const dataDir = join(root, "obsidian-sample-vault/.mistake-notebook/english-srs");
 const legacyDataDir = join(root, "obsidian-sample-vault/.j-dashboard/english-srs");
+const topicNoteDir = join(root, "obsidian-sample-vault/知识点");
 const fixturePaperDir = join(root, "tests/fixtures/markdown");
 const shots = join(root, "tests/ui-baseline");
 const sessionKey = "mistake-notebook:review-session:v1:.mistake-notebook/english-srs";
@@ -38,9 +39,11 @@ const backupRoot = mkdtempSync(join(tmpdir(), "mistake-notebook-smoke-"));
 const backupPaperDir = join(backupRoot, "papers");
 const backupDataDir = join(backupRoot, "data");
 const backupLegacyDataDir = join(backupRoot, "legacy-data");
+const backupTopicNoteDir = join(backupRoot, "topic-notes");
 cpSync(paperDir, backupPaperDir, { recursive: true });
 cpSync(dataDir, backupDataDir, { recursive: true });
 cpSync(legacyDataDir, backupLegacyDataDir, { recursive: true });
+if (existsSync(topicNoteDir)) cpSync(topicNoteDir, backupTopicNoteDir, { recursive: true });
 let restored = false;
 
 function restoreVault() {
@@ -52,6 +55,12 @@ function restoreVault() {
   cpSync(backupPaperDir, paperDir, { recursive: true });
   cpSync(backupDataDir, dataDir, { recursive: true });
   cpSync(backupLegacyDataDir, legacyDataDir, { recursive: true });
+  if (existsSync(backupTopicNoteDir)) {
+    rmSync(topicNoteDir, { recursive: true, force: true });
+    cpSync(backupTopicNoteDir, topicNoteDir, { recursive: true });
+  } else {
+    rmSync(topicNoteDir, { recursive: true, force: true });
+  }
   rmSync(backupRoot, { recursive: true, force: true });
   // 恢复样例库会短暂删除原卷，插件删除事件可能弹出清理确认框。
   // 文件已经还原，这个确认框是过期提示；不关掉会残留到冒烟结束后的宿主界面。
@@ -683,6 +692,65 @@ try {
   assertRuntime("1024px 窄宽深色");
   screenshot("notebook-1024-dark.png");
   console.log("PASS 深色主题与 1024px 窄宽");
+
+  // A–I 高风险回归：真实 Store 写盘、父级移动、稳定 ID 和路径保护必须在宿主里成立。
+  evaluate(`(async () => {
+    const root = ${ACTIVE_ROOT};
+    let view;
+    app.workspace.iterateAllLeaves((candidate) => {
+      if (candidate.view?.getViewType?.() === '${pluginId}') view = candidate.view;
+    });
+    if (!view?.store) throw new Error('A-I 高风险回归：找不到错题本 Store');
+    const store = view.store;
+    const revision = store.stateRevision;
+    await store.readTopicNote('英语/语法/现在完成时');
+    if (store.stateRevision !== revision) throw new Error('读取知识点笔记不得触发业务数据版本变化');
+
+    await store.createTopicNote('英语/语法', '# 语法\\n\\n来源：\\n\\n## 简介\\n\\n父级。\\n\\n## 要点\\n\\n## 说明与思考\\n');
+    await store.createTopicNote('英语/语法/现在完成时', '# 现在完成时\\n\\n来源：\\n\\n## 简介\\n\\n子级。\\n\\n## 要点\\n\\n## 说明与思考\\n');
+    const before = store.snapshot.knowledge.topics ?? [];
+    const parentId = before.find(topic => topic.path === '英语/语法')?.id;
+    const childId = before.find(topic => topic.path === '英语/语法/现在完成时')?.id;
+    if (!parentId || !childId || parentId === childId) throw new Error('父/子知识点缺少稳定 topic_id');
+
+    await store.updateKnowledge({ kind: 'move', from: '英语/语法', to: '英语/语法-新' });
+    const after = store.snapshot.knowledge.topics ?? [];
+    const movedParent = after.find(topic => topic.id === parentId);
+    const movedChild = after.find(topic => topic.id === childId);
+    if (movedParent?.path !== '英语/语法-新' || movedParent?.status !== 'active') throw new Error('父节点移动未保留 topic_id');
+    if (movedChild?.path !== '英语/语法-新/现在完成时' || movedChild?.status !== 'active') throw new Error('子节点被父级改名错误归档');
+    const linked = await store.readTopicNote('英语/语法-新/现在完成时');
+    if (linked.state !== 'ready' || linked.path !== '知识点/英语/语法-新/现在完成时.md') {
+      throw new Error('父级移动后子笔记关联丢失：' + JSON.stringify(linked));
+    }
+
+    root.querySelector('[data-manage-topics]').click();
+    await new Promise((resolve) => setTimeout(resolve, 220));
+    const manager = document.querySelector('.mn-topic-manager');
+    if (!manager) throw new Error('A-I 高风险回归：知识点管理未打开');
+    manager.querySelector('[data-topic="英语/语法-新/现在完成时"]').click();
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    manager.querySelector('[data-topic-rename]').click();
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    const editor = document.querySelector('.mn-topic-path');
+    const input = editor?.querySelector('input');
+    if (!editor || !input) throw new Error('路径改名弹窗未打开');
+    input.value = '英语/语法-新/被动语态';
+    editor.querySelector('[data-save]').click();
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    if (!document.querySelector('.mn-topic-path')) throw new Error('源子树已有笔记时必须被路径预检阻断');
+    if (store.snapshot.knowledge.topics?.some(topic => topic.path === '英语/语法-新/被动语态')) {
+      throw new Error('路径保护失败：已有笔记的子知识点仍被改名');
+    }
+    editor.querySelector('[data-cancel]').click();
+    manager.mnModal.close();
+    const closeStart = Date.now();
+    while (document.querySelector('.mn-topic-manager') && Date.now() - closeStart < 3000) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    return 'PASS';
+  })()`);
+  console.log("PASS A-I 高风险回归：换题版本、父级稳定 ID 与路径保护");
 
   // 基线截图是人工验收的依据，必须由本次运行真实产出，不能是历史遗留文件。
   const expected = [
