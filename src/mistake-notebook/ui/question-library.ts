@@ -1,8 +1,9 @@
 import { App, FuzzySuggestModal, Notice } from "obsidian";
 import type { TopicAnalysis } from "../adapters/topic-analysis";
 import { belongsTo, catalog, topics, UNCLASSIFIED } from "../domain/knowledge";
+import { choiceKey, choiceOptions, gradeAnswer } from "../domain/grading";
 import type { ReviewSessionItem } from "../domain/review-queue";
-import type { NotebookState, Paper, Question } from "../types";
+import type { Attempt, NotebookState, Paper, Question } from "../types";
 import { escapeHtml, questionDisplayTitle } from "../utils";
 import { actionButton, appliedFilterTags, emptyState, filterPopover, iconButton, searchBox } from "./components";
 import { ManualTopicModal, TopicPicker, type SaveKnowledge } from "./topic-editor";
@@ -12,6 +13,8 @@ import { pagerHtml, paginate, pagerStep, type PageMetrics, type PageState } from
 const filters = { all: "全部", missing: "未分类", fresh: "未作答", wrong: "曾答错", notebook: "错题本中" };
 type Filter = keyof typeof filters;
 const ROW_METRICS: PageMetrics = { row: 73, rowNarrow: 112, reserve: 56 };
+const NOTEBOOK_ROW_METRICS: PageMetrics = { row: 280, rowNarrow: 420, reserve: 56 };
+type LibraryAnswer = { answer: string; submitted: boolean; result: boolean | null };
 
 interface LibraryActions {
   analysis: TopicAnalysis;
@@ -22,6 +25,7 @@ interface LibraryActions {
   edit: (question?: Question) => void;
   detail: (qid: string, paperId?: string) => void;
   practice: (items: ReviewSessionItem[]) => void;
+  answer: (question: Question, paperId: string, answer: string) => Promise<Attempt>;
   choosePaper: (id: string) => void;
 }
 
@@ -36,6 +40,57 @@ class ScopePicker extends FuzzySuggestModal<string> {
   onChooseItem(key: string) { this.choose(key); }
 }
 
+function answerDisplay(question: Question, answer: string): string {
+  if (question.type !== "single_choice") return answer;
+  const key = choiceKey(question.options, answer);
+  return choiceOptions(question.options).find(option => option.key === key)?.text || answer;
+}
+
+function answerCardHtml(options: {
+  question: Question;
+  number: string;
+  context: string;
+  answer: LibraryAnswer;
+}): string {
+  const { question, number, context, answer } = options;
+  const submitted = answer.submitted;
+  const correctChoice = question.type === "single_choice" ? choiceKey(question.options, question.answer) : "";
+  const userChoice = submitted && question.type === "single_choice" ? choiceKey(question.options, answer.answer) : "";
+  const answerField = question.type === "single_choice"
+    ? `<div class="mn-options${submitted ? " is-disabled" : ""}">${choiceOptions(question.options).map(({ key, text }) => {
+        let stateClass = "";
+        let mark = "";
+        if (submitted) {
+          if (key === correctChoice) { stateClass = "is-correct"; mark = "正确答案"; }
+          else if (key === userChoice) { stateClass = "is-wrong"; mark = "你选的"; }
+          else stateClass = "is-dimmed";
+        } else if (answer.answer === key) {
+          stateClass = "is-selected";
+        }
+        return `<label class="mn-option${stateClass ? ` ${stateClass}` : ""}"><input type="radio" name="mn-library-answer-${escapeHtml(question.qid)}" value="${escapeHtml(key)}" data-lib-answer="${escapeHtml(question.qid)}" ${answer.answer === key ? "checked" : ""} ${submitted ? "disabled" : ""}><span class="mn-option-letter">${escapeHtml(key)}</span><span class="mn-option-copy">${escapeHtml(text)}</span>${mark ? `<span class="mn-option-mark">${mark}</span>` : ""}</label>`;
+      }).join("")}</div>`
+    : `<input class="mn-text-answer" type="text" data-lib-answer="${escapeHtml(question.qid)}" value="${escapeHtml(answer.answer)}" placeholder="${question.type === "spelling" ? "输入正确拼写" : "在这里输入答案"}" autocomplete="off" ${submitted ? "disabled" : ""}>`;
+  const feedback = submitted ? `<div class="mn-session-feedback">
+      <div class="mn-feedback-verdict"><strong>${answer.result ? "答对了" : "答错了"}</strong></div>
+      <div class="mn-feedback-compare">
+        <div class="mn-feedback-block"><span class="mn-feedback-label">你的作答</span><strong>${escapeHtml(answerDisplay(question, answer.answer))}</strong></div>
+        <div class="mn-feedback-block"><span class="mn-feedback-label">正确答案</span><strong>${escapeHtml(answerDisplay(question, question.answer))}</strong></div>
+      </div>
+      ${question.explain ? `<div class="mn-feedback-explanation"><span class="mn-feedback-label">解析</span><p>${escapeHtml(question.explain)}</p></div>` : ""}
+    </div>` : "";
+  return `<article class="mn-question-card mn-library-answer-card" data-lib-answer-row="${escapeHtml(question.qid)}">
+      <div class="mn-question-head"><div class="mn-question-heading"><span class="mn-qid">${escapeHtml(number)}</span><span class="mn-answer-context">${escapeHtml(context)}</span></div>${iconButton({ icon: "history", label: "作答记录", attrs: `data-history="${escapeHtml(question.qid)}"` })}</div>
+      <div class="mn-question-body"><p class="mn-stem-text">${escapeHtml(questionDisplayTitle(question.stem))}</p>${answerField}${feedback}</div>
+      <div class="mn-session-actions"><div class="mn-session-action-group">${actionButton({
+        label: submitted ? "练这道题" : "提交答案",
+        variant: "primary",
+        attrs: submitted
+          ? `data-practice-one="${escapeHtml(question.qid)}"`
+          : `data-lib-submit="${escapeHtml(question.qid)}"${answer.answer.trim() ? "" : " disabled"}`,
+      })}</div></div>
+    </article>`;
+}
+
 export class QuestionLibrary {
   view: "list" | "notebook" = "list";
   scopeId = "";
@@ -45,6 +100,7 @@ export class QuestionLibrary {
   private popQuery = "";
   private pageState: PageState = { page: 0, size: 0 };
   private focusQid = "";
+  private answers = new Map<string, LibraryAnswer>();
   private redraw: (() => void) | null = null;
 
   open(focusId = "", state?: NotebookState, paperId?: string): void {
@@ -107,7 +163,12 @@ export class QuestionLibrary {
       : key === "fresh" ? !answered.has(question.qid)
       : key === "wrong" ? wrong.has(question.qid)
       : notebookQids.has(question.qid);
-    const matchView = (question: Question) => notebookView ? notebookQids.has(question.qid) : true;
+    const submittedQids = new Set([...this.answers.entries()]
+      .filter(([, answer]) => answer.submitted)
+      .map(([qid]) => qid));
+    const matchView = (question: Question) => notebookView
+      ? notebookQids.has(question.qid) || submittedQids.has(question.qid)
+      : true;
     const rowsFor = (options: { skipFilter?: boolean; skipPoint?: boolean; skipSearch?: boolean; skipView?: boolean } = {}) => scopeQuestions.filter(question => {
       if (!options.skipView && !matchView(question)) return false;
       if (!options.skipFilter && !filterMatched(question, this.filter)) return false;
@@ -201,27 +262,117 @@ export class QuestionLibrary {
     });
 
     const draw = () => {
+      const notebookView = this.view === "notebook";
       const rows = rowsFor();
       renderApplied();
       if (!rows.length) {
-        results.innerHTML = emptyState(rowsFor({ skipSearch: true }).length ? "没有匹配的题目" : "暂无题目", "");
+        if (notebookView) {
+          const hasFilter = this.filter !== "all" || Boolean(this.path) || Boolean(this.query.trim());
+          results.innerHTML = `<div class="mn-notebook-head mn-library-notebook-head"><span class="mn-page-meta">${escapeHtml(scopeLabel)} ${rows.length} 题</span>${hasFilter ? actionButton({ label: "清除筛选", size: "sm", attrs: "data-clear-notebook" }) : ""}</div>${emptyState(hasFilter ? "没找到符合的错题" : "这里没有错题了", "")}`;
+        } else {
+          results.innerHTML = emptyState(rowsFor({ skipSearch: true }).length ? "没有匹配的题目" : "暂无题目", "");
+        }
         return;
       }
-      let slice = paginate(rows, this.pageState, results, ROW_METRICS);
+      let slice = paginate(rows, this.pageState, results, notebookView ? NOTEBOOK_ROW_METRICS : ROW_METRICS);
       if (this.focusQid) {
         const index = rows.findIndex(question => question.qid === this.focusQid);
         this.focusQid = "";
         if (index >= 0) {
           this.pageState.page = Math.floor(index / this.pageState.size);
-          slice = paginate(rows, this.pageState, results, ROW_METRICS);
+          slice = paginate(rows, this.pageState, results, notebookView ? NOTEBOOK_ROW_METRICS : ROW_METRICS);
         }
       }
       const start = slice.page * slice.size;
-      const practice = rows.flatMap(({ qid }) => {
-        if (selected.size && !selected.has(qid)) return [];
-        const link = links.get(qid);
-        return link ? [{ qid, paperId: link.paperId }] : [];
-      });
+      const practice = notebookView
+        ? rows.flatMap(({ qid }) => {
+            const link = links.get(qid);
+            return link ? [{ qid, paperId: link.paperId }] : [];
+          })
+        : rows.flatMap(({ qid }) => {
+            if (selected.size && !selected.has(qid)) return [];
+            const link = links.get(qid);
+            return link ? [{ qid, paperId: link.paperId }] : [];
+          });
+      if (notebookView) {
+        const hasFilter = this.filter !== "all" || Boolean(this.path) || Boolean(this.query.trim());
+        results.innerHTML = `<div class="mn-notebook-head mn-library-notebook-head">
+            <span class="mn-page-meta">${escapeHtml(scopeLabel)} <span class="mn-num">${rows.length}</span> 题</span>
+            <div class="mn-button-row">
+              ${hasFilter ? actionButton({ label: "清除筛选", size: "sm", attrs: "data-clear-notebook" }) : ""}
+              ${actionButton({ label: `作答 ${practice.length} 题`, variant: "primary", size: "sm", attrs: "data-practice" + (practice.length ? "" : " disabled") })}
+            </div>
+          </div>${slice.items.map((question, offset) => {
+            const index = start + offset;
+            const answer = this.answers.get(question.qid) || { answer: "", submitted: false, result: null };
+            const names = topics(question.tags);
+            const number = numberFor(question);
+            const context = byPaper ? names.join("、") || UNCLASSIFIED : papers.get(links.get(question.qid)?.paperId || "")?.title || "未关联卷子";
+            return answerCardHtml({ question, number, context, answer });
+          }).join("")}${pagerHtml("data-lib-page", slice)}`;
+        results.oninput = event => {
+          const input = event.target as HTMLInputElement;
+          const qid = input.dataset.libAnswer || "";
+          if (!input.value && input.type === "radio") return;
+          const answer = this.answers.get(qid) || { answer: "", submitted: false, result: null };
+          if (answer.submitted) return;
+          answer.answer = input.value;
+          this.answers.set(qid, answer);
+          if (input.type === "radio") {
+            results.querySelectorAll<HTMLInputElement>(`input[name="${input.name}"]`).forEach(option => {
+              option.closest(".mn-option")?.classList.toggle("is-selected", option.checked);
+            });
+          }
+          const submit = results.querySelector<HTMLButtonElement>(`[data-lib-submit="${CSS.escape(qid)}"]`);
+          if (submit) submit.disabled = !input.value.trim();
+        };
+        results.onclick = event => {
+          const target = event.target as HTMLElement;
+          const step = pagerStep(event, "data-lib-page");
+          if (step) {
+            this.pageState.page += step;
+            draw();
+            return;
+          }
+          if (target.closest("[data-clear-notebook]")) {
+            this.filter = "all";
+            this.path = "";
+            this.query = "";
+            queryInput.value = "";
+            this.pageState.page = 0;
+            draw();
+            return;
+          }
+          if (target.closest("[data-practice]")) {
+            actions.practice(practice);
+            return;
+          }
+          const practiceOne = target.closest<HTMLElement>("[data-practice-one]");
+          if (practiceOne) {
+            const practiceItem = practice.find(item => item.qid === practiceOne.dataset.practiceOne);
+            if (practiceItem) actions.practice([practiceItem]);
+            return;
+          }
+          const submit = target.closest<HTMLButtonElement>("[data-lib-submit]");
+          if (submit) {
+            const qid = submit.dataset.libSubmit || "";
+            const question = rows.find(item => item.qid === qid);
+            const link = links.get(qid);
+            const answer = this.answers.get(qid) || { answer: "", submitted: false, result: null };
+            if (!question || !link || !answer.answer.trim()) return;
+            submit.disabled = true;
+            void actions.answer(question, link.paperId, answer.answer).then(attempt => {
+              this.answers.set(qid, { answer: answer.answer, submitted: true, result: attempt.is_correct });
+              actions.render();
+            }).catch((error: unknown) => {
+              submit.disabled = false;
+              new Notice(error instanceof Error ? error.message : String(error));
+            });
+          }
+        };
+        actions.hydrate(results);
+        return;
+      }
       const picked = rows.filter(question => selected.has(question.qid));
       const visibleUncat = rowsFor({ skipView: true, skipFilter: true }).filter(question => !topics(question.tags).length).length;
       const aiDisabled = Boolean(job?.running);
@@ -413,6 +564,7 @@ export class QuestionLibrary {
       if (this.view === next) return;
       this.view = next;
       this.pageState.page = 0;
+      this.focusQid = "";
       draw();
       top.querySelectorAll<HTMLElement>("[data-library-view]").forEach(option => {
         const on = option.dataset.libraryView === this.view;

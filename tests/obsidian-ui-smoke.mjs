@@ -655,6 +655,8 @@ try {
   evaluate(`(()=>{const r=${ACTIVE_ROOT};const rows=r.querySelectorAll('.mn-library-row');if(rows.length!==3)throw new Error('单卷题库应保留全部题目');const row=rows[2];const info=row?.querySelector('.mn-library-info');if(!row?.querySelector('.mn-question-link')||!info?.textContent.includes('第 3 题'))throw new Error('题库行缺少题干与卷内序号');return 'PASS'})()`);
   console.log("PASS 已消除题目可跳转原卷");
   screenshot("notebook-light.png");
+  evaluate(`(async()=>{const r=${ACTIVE_ROOT};r.querySelector('[data-library-view=notebook]').click();await new Promise(done=>setTimeout(done,150));if(r.querySelector('.mn-library-row')||!r.querySelector('.mn-library-answer-card'))throw new Error('错题作答没有切换为作答卡');const card=[...r.querySelectorAll('.mn-library-answer-card')].find(item=>!item.querySelector('.mn-session-feedback'));if(!card)throw new Error('错题作答缺少可提交作答卡');const input=card.querySelector('[data-lib-answer]');if(!input)throw new Error('作答卡缺少作答输入');input.checked=true;input.value='C';input.dispatchEvent(new Event('input',{bubbles:true}));const submit=card.querySelector('[data-lib-submit]');if(!submit||submit.disabled)throw new Error('选择答案后提交按钮仍不可用');submit.click();await new Promise(done=>setTimeout(done,450));const submitted=r.querySelector('.mn-library-answer-card');if(!submitted?.querySelector('.mn-session-feedback'))throw new Error('题库作答提交后没有反馈');r.querySelector('[data-library-view=list]').click();await new Promise(done=>setTimeout(done,150));if(!r.querySelector('.mn-library-row')||r.querySelector('.mn-library-answer-card'))throw new Error('题目列表没有恢复行视图');return 'PASS'})()`);
+  console.log("PASS 错题作答切作答卡、提交反馈并恢复列表");
 
   // 弹窗也是界面：字阶、溢出与禁用符号不能只在工作台里测。
   openTab("home");

@@ -294,7 +294,7 @@ test("题库合并为单列表，行内只保留题干与灰字来源", () => {
   assert.match(library, /class="mn-library-row"/);
   assert.match(library, /class="mn-question-link"/);
   assert.match(library, /class="mn-library-info"/);
-  assert.doesNotMatch(library, /data-library-mode|notebookCardHtml|mn-field-row|mn-question-card/);
+  assert.doesNotMatch(library, /data-library-mode|notebookCardHtml|mn-field-row/);
   assert.match(library, /data-manage-topics/);
   assert.match(library, /data-library-view="list"/);
   assert.match(library, /data-library-view="notebook"/);
@@ -865,7 +865,7 @@ test("UI/UX 第三步：分析页口径联动与全列表自适应分页", () =>
   assert.match(view, /bindCollapsibleCards\(this\.bodyEl, this\.collapsedCards, \(\) => \{[\s\S]*?this\.scheduleRelayout\(460\)/, "卡片折叠后重算当前页条数");
   assert.match(view, /const slice = paginate\(rows, this\.homePager, list, \{ row: 75, rowNarrow: 98, reserve: 56 \}\)/, "今日复习列表自适应分页");
   assert.match(view, /pagerHtml\("data-home-page", slice\)/, "今日复习列表显示分页条");
-  assert.match(chip, /paginate\(rows, this\.pageState, results, ROW_METRICS\)/, "题库列表自适应分页");
+  assert.match(chip, /paginate\(rows, this\.pageState, results, notebookView \? NOTEBOOK_ROW_METRICS : ROW_METRICS\)/, "题库列表自适应分页");
   assert.match(chip, /pagerHtml\("data-lib-page", slice\)/, "题库列表显示分页条");
   assert.doesNotMatch(chip, /显示更多|data-more|private limit/, "题库不再用固定 50 条显示更多");
   assert.match(topicManager, /paginate\(group\.questions, this\.pageState, list, \{ row: 51, rowNarrow: 74, reserve: 64 \}\)/, "知识点管理右列表自适应分页");

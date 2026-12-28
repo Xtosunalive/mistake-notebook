@@ -2123,6 +2123,11 @@ export class MistakeNotebookView extends ItemView {
       save: this.knowledgeSaver(),
       detail: (id, paperId) => this.openQuestionDetail(id, paperId),
       practice: items => this.startReviewSubset(items),
+      answer: (question, paperId, answer) => {
+        const result = gradeAnswer(question, answer);
+        if (result.skipped) throw new Error("先填写答案再提交");
+        return this.store.judge(question.qid, paperId, result.ok, answer, "auto");
+      },
       edit: question => new QuestionEditor(this.app, async input => {
         if (folder !== this.store.dataFolder || !this.rootEl) throw new Error("当前题库已切换，请重新打开");
         await this.store.saveQuestion(input, question);

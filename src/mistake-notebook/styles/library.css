@@ -158,6 +158,28 @@
   gap: 8px;
 }
 
+.mn-library-notebook-head {
+  padding-bottom: 12px;
+  border-bottom: var(--mn-line);
+}
+
+.mn-answer-context {
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.mn-library-answer-card .mn-options.is-disabled .mn-option,
+.mn-library-answer-card .mn-options.is-disabled .mn-option:hover {
+  background: var(--mn-surface-alt);
+  cursor: default;
+}
+
+.mn-library-answer-card .mn-options.is-disabled .mn-option.is-selected {
+  background: var(--mn-hover);
+}
+
 .mn-ai-feedback,
 .mn-ai-error {
   font-size: var(--mn-font-sm);
