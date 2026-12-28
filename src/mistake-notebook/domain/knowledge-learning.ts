@@ -414,6 +414,14 @@ export function verifyKnowledgeChangeNotes(
     .filter(topic => topic.status === "active" && belongsTo(topic.path, from));
   const targetTopics = (state.knowledge.topics ?? [])
     .filter(topic => topic.status === "active" && belongsTo(topic.path, to));
+  const sourceBranch = normalizeNotePath(topicNotePathOf(from));
+  for (const file of scanned) {
+    if (!isStandardNotePath(file.file_path) || (file.note_id && file.topic_id)) continue;
+    const path = normalizeNotePath(file.file_path);
+    if (path === sourceBranch || path.startsWith(`${sourceBranch.slice(0, -3)}/`)) {
+      conflicts.push({ kind: "unregistered", path: file.file_path, detail: "标准位置存在未认领笔记，请先认领或移走" });
+    }
+  }
   for (const topic of affectedTopics) {
     const note = (state.knowledge.notes ?? []).find(item => item.topic_id === topic.id);
     const expected = topicNotePathOf(topic.path);
@@ -444,13 +452,19 @@ export function verifyKnowledgeChangeNotes(
     const survivor = targetTopics.find(candidate => candidate.id !== topic.id)
       ?? targetTopics[0];
     const survivorNote = survivor ? (state.knowledge.notes ?? []).find(item => item.topic_id === survivor.id) : undefined;
-    if (survivorNote) {
+    if (!survivorNote) {
       conflicts.push({
-        kind: "target_exists",
-        path: survivorNote.last_seen_path ?? survivorNote.preferred_path,
-        detail: `目标知识点已有笔记：${note.last_seen_path ?? note.preferred_path}、${survivorNote.last_seen_path ?? survivorNote.preferred_path}`,
+        kind: "missing",
+        path: note.last_seen_path ?? note.preferred_path,
+        detail: "目标知识点没有笔记；合并会让来源笔记不可达，请先认领或新建目标笔记",
       });
+      continue;
     }
+    conflicts.push({
+      kind: "target_exists",
+      path: survivorNote.last_seen_path ?? survivorNote.preferred_path,
+      detail: `目标知识点已有笔记：${note.last_seen_path ?? note.preferred_path}、${survivorNote.last_seen_path ?? survivorNote.preferred_path}`,
+    });
   }
   return conflicts;
 }

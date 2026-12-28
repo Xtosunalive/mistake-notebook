@@ -795,18 +795,34 @@ export class MistakeNotebookStore {
         throw new Error(`${operation.target} 已存在，未覆盖`);
       }
     }
-    for (const operation of operations) {
-      if (operation.source !== operation.target) {
-        const parent = operation.target.split("/").slice(0, -1).join("/");
-        if (parent) await this.ensureFolder(parent);
-        if (await adapter.exists(operation.source)) await adapter.rename(operation.source, operation.target);
+    const renamed: Array<{ operation: (typeof operations)[number]; content: string }> = [];
+    try {
+      for (const operation of operations) {
+        if (operation.source !== operation.target) {
+          const parent = operation.target.split("/").slice(0, -1).join("/");
+          if (parent) await this.ensureFolder(parent);
+          if (await adapter.exists(operation.source)) {
+            const content = await adapter.read(operation.source);
+            await adapter.rename(operation.source, operation.target);
+            renamed.push({ operation, content });
+          }
+        }
+        const raw = await adapter.read(operation.target);
+        await writeAtomic(adapter, operation.target, withKnowledgeNoteMeta(raw, {
+          note_id: operation.noteId,
+          topic_id: operation.topicId,
+          topic_path: operation.topicPath,
+        }));
       }
-      const raw = await adapter.read(operation.target);
-      await writeAtomic(adapter, operation.target, withKnowledgeNoteMeta(raw, {
-        note_id: operation.noteId,
-        topic_id: operation.topicId,
-        topic_path: operation.topicPath,
-      }));
+    } catch (error) {
+      for (let index = renamed.length - 1; index >= 0; index -= 1) {
+        const rollback = renamed[index];
+        if (await adapter.exists(rollback.operation.target) && !await adapter.exists(rollback.operation.source)) {
+          await adapter.rename(rollback.operation.target, rollback.operation.source);
+          await adapter.write(rollback.operation.source, rollback.content);
+        }
+      }
+      throw error;
     }
   }
 

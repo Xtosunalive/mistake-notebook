@@ -1,4 +1,4 @@
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
@@ -107,6 +107,11 @@ function evaluate(code) {
   return output;
 }
 
+function evaluateJson(expression) {
+  const output = evaluate(`JSON.stringify(${expression})`).replace(/^=>\s*/, "").trim();
+  return JSON.parse(output);
+}
+
 function paint() {
   // 窗口不在前台时宿主会暂停 requestAnimationFrame，只用 rAF 等等帧会一直挂住，必须用定时器兜底。
   evaluate("(async()=>{await new Promise(r=>setTimeout(r,260));await Promise.race([new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))),new Promise(r=>setTimeout(r,400))]);return 'painted'})()");
@@ -122,22 +127,16 @@ function openTab(tab) {
   paint();
 }
 
-function screenshot(name) {
+function screenshot(name, expectedTheme = "light") {
   const path = join(shots, name);
   const previous = statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? -Infinity;
-  try {
-    execFileSync("obsidian", [`vault=${vault}`, "dev:screenshot", `path=${path}`], {
-      cwd: root,
-      encoding: "utf8",
-      timeout: 10000,
-      killSignal: "SIGKILL",
-      stdio: ["ignore", "pipe", "pipe"],
-    }).trim();
-  } catch (error) {
-    if (error.code !== "ETIMEDOUT") throw error;
-  }
+  const capture = JSON.parse(obsidian("dev:cdp", "method=Page.captureScreenshot", 'params={"format":"png"}'));
+  if (!capture.data) throw new Error(`基线截图失败：${name}`);
+  writeFileSync(path, Buffer.from(capture.data, "base64"));
   const stat = statSync(path);
   if (!stat.size || stat.mtimeMs <= previous) throw new Error(`基线截图未更新：${name}`);
+  const theme = evaluateJson("document.body.classList.contains('theme-dark') ? 'dark' : 'light'");
+  if (theme !== expectedTheme) throw new Error(`基线截图主题不符：${name} 期望 ${expectedTheme}，实际 ${theme}`);
 }
 
 function reloadView() {
@@ -717,12 +716,12 @@ try {
   openTab("review");
   assertRuntime("学习分析深色");
   openTab("notebook");
-  screenshot("notebook-dark.png");
+  screenshot("notebook-dark.png", "dark");
 
   obsidian("dev:cdp", "method=Emulation.setDeviceMetricsOverride", `params=${JSON.stringify({ width: 1024, height: 900, deviceScaleFactor: 1, mobile: false })}`);
   paint();
   assertRuntime("1024px 窄宽深色");
-  screenshot("notebook-1024-dark.png");
+  screenshot("notebook-1024-dark.png", "dark");
   console.log("PASS 深色主题与 1024px 窄宽");
 
   // A–I 高风险回归：真实 Store 写盘、父级移动、稳定 ID 和路径保护必须在宿主里成立。
