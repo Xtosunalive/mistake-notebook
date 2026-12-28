@@ -1,5 +1,5 @@
-import type { Knowledge, NotebookState, Question } from "../types";
-import { safeFileName } from "../utils";
+import type { Knowledge, KnowledgeNote, KnowledgeTopic, NotebookState, Question } from "../types";
+import { makeId, nowIso, safeFileName } from "../utils";
 
 export const UNCLASSIFIED = "未分类";
 
@@ -45,8 +45,29 @@ export function topicNoteTemplate(path: string): string {
   return `# ${name}\n\n来源：\n\n${TOPIC_NOTE_SECTIONS.map(section => `## ${section}`).join("\n\n")}\n`;
 }
 
+export function topicNotePathConflicts(state: NotebookState): Map<string, string[]> {
+  const paths = new Map<string, string[]>();
+  for (const name of catalog(state)) {
+    const notePath = topicNotePath(name);
+    paths.set(notePath, [...paths.get(notePath) ?? [], name]);
+  }
+  return new Map([...paths].filter(([, names]) => names.length > 1));
+}
+
+function assertTopicNotesUnique(state: NotebookState): void {
+  const conflicts = topicNotePathConflicts(state);
+  if (!conflicts.size) return;
+  const detail = [...conflicts]
+    .map(([notePath, names]) => `${names.join("、")} → ${notePath}`)
+    .join("；");
+  throw new Error(`知识点笔记路径冲突，请改名后重试：${detail}`);
+}
+
 export function catalog(state: NotebookState): string[] {
-  const names = new Set(state.knowledge.paths);
+  const names = new Set([
+    ...state.knowledge.paths,
+    ...(state.knowledge.topics ?? []).filter(topic => topic.status === "active").map(topic => topic.path),
+  ]);
   for (const question of state.questions) {
     for (const tag of topics(question.tags)) names.add(tag);
   }
@@ -113,7 +134,53 @@ export function readKnowledge(value: Knowledge): Knowledge {
     || !Object.values(value.causes).every(validList)) {
     throw new Error("knowledge.json 格式异常，请检查目录和错因记录");
   }
-  return value;
+  const now = nowIso();
+  const topicIds = new Set<string>();
+  const topics: KnowledgeTopic[] = [];
+  const ensureTopic = (path: string): KnowledgeTopic => {
+    const existing = topics.find(topic => topic.status === "active" && topic.path === path);
+    if (existing) return existing;
+    const topic: KnowledgeTopic = { id: makeId("top"), path, created_at: now, status: "active" };
+    topics.push(topic);
+    return topic;
+  };
+  for (const raw of Array.isArray(value.topics) ? value.topics : []) {
+    if (!raw || typeof raw.id !== "string" || typeof raw.path !== "string"
+      || (raw.status !== "active" && raw.status !== "archived")) {
+      throw new Error("knowledge.json 的 topics 格式异常");
+    }
+    if (topicIds.has(raw.id)) throw new Error(`knowledge.json 里有重复 topic_id：${raw.id}`);
+    topicIds.add(raw.id);
+    topics.push({ ...raw, created_at: raw.created_at ?? now });
+  }
+  for (const path of value.paths) ensureTopic(path);
+
+  const noteIds = new Set<string>();
+  const notes: KnowledgeNote[] = [];
+  for (const raw of Array.isArray(value.notes) ? value.notes : []) {
+    if (!raw || typeof raw.id !== "string" || typeof raw.topic_id !== "string"
+      || typeof raw.preferred_path !== "string") {
+      throw new Error("knowledge.json 的 notes 格式异常");
+    }
+    if (noteIds.has(raw.id)) throw new Error(`knowledge.json 里有重复 note_id：${raw.id}`);
+    noteIds.add(raw.id);
+    notes.push({
+      ...raw,
+      last_seen_path: raw.last_seen_path ?? null,
+      last_seen_at: raw.last_seen_at ?? null,
+      created_at: raw.created_at ?? now,
+    });
+  }
+  return { ...value, topics, notes };
+}
+
+/** 隐式题目标签首次挂实体笔记时补齐语义实体；显式目录在读库时已补齐。 */
+export function ensureKnowledgeTopic(knowledge: Knowledge, path: string): { knowledge: Knowledge; topic_id: string; changed: boolean } {
+  const topics = knowledge.topics ?? [];
+  const existing = topics.find(topic => topic.status === "active" && topic.path === path);
+  if (existing) return { knowledge, topic_id: existing.id, changed: false };
+  const topic: KnowledgeTopic = { id: makeId("top"), path, created_at: nowIso(), status: "active" };
+  return { knowledge: { ...knowledge, topics: [...topics, topic] }, topic_id: topic.id, changed: true };
 }
 
 function withTags(question: Question, names: string[]): Question {
@@ -123,6 +190,12 @@ function withTags(question: Question, names: string[]): Question {
 }
 
 export function changeKnowledge(state: NotebookState, change: KnowledgeChange): NotebookState {
+  const next = applyKnowledgeChange(state, change);
+  assertTopicNotesUnique(next);
+  return next;
+}
+
+function applyKnowledgeChange(state: NotebookState, change: KnowledgeChange): NotebookState {
   const { knowledge, questions } = state;
   if (change.kind === "suggest") {
     const pending = new Map(change.entries.map(entry => [entry.question.qid, entry]));
@@ -171,7 +244,8 @@ export function changeKnowledge(state: NotebookState, change: KnowledgeChange): 
   if (change.kind === "create") {
     const path = topicPath(change.path);
     if (catalog(state).some(name => belongsTo(name, path))) throw new Error("该知识点已存在");
-    return { ...state, knowledge: { ...knowledge, paths: [...knowledge.paths, path] } };
+    const ensured = ensureKnowledgeTopic(knowledge, path);
+    return { ...state, knowledge: { ...ensured.knowledge, paths: [...knowledge.paths, path] } };
   }
   if (change.kind === "add" || change.kind === "remove") {
     const path = change.kind === "add" ? topicPath(change.path) : change.path;
@@ -182,7 +256,8 @@ export function changeKnowledge(state: NotebookState, change: KnowledgeChange): 
       return withTags(question, change.kind === "add" ? [...names, path] : names.filter(name => !belongsTo(name, path)));
     });
     if (selected.size) throw new Error("部分题目已被移除，请重新选择");
-    return { ...state, questions: updated };
+    const ensured = change.kind === "add" ? ensureKnowledgeTopic(knowledge, path) : { knowledge, topic_id: "", changed: false };
+    return { ...state, questions: updated, knowledge: ensured.knowledge };
   }
   const { from, to, kind } = change;
   const target = topicPath(to);
@@ -193,9 +268,30 @@ export function changeKnowledge(state: NotebookState, change: KnowledgeChange): 
   if (kind === "merge" && !exists) throw new Error("请选择已有知识点");
   if (kind === "move" && exists) throw new Error("目标已存在，请改用合并");
   const replace = (name: string) => belongsTo(name, from) ? target + name.slice(from.length) : name;
+  const sourceTopics = (knowledge.topics ?? []).filter(topic => topic.status === "active" && belongsTo(topic.path, from));
+  const survivor = (knowledge.topics ?? []).find(topic => topic.status === "active" && topic.path === target)
+    ?? [...sourceTopics].sort((left, right) => left.path.length - right.path.length || left.path.localeCompare(right.path))[0];
+  const nextTopics = (knowledge.topics ?? []).map(topic => {
+    if (!sourceTopics.some(source => source.id === topic.id)) return topic;
+    if (kind === "move") {
+      return { ...topic, path: replace(topic.path), status: "active" as const, merged_into: undefined };
+    }
+    if (survivor && topic.id === survivor.id) return { ...topic, path: target, status: "active" as const, merged_into: undefined };
+    return { ...topic, status: "archived" as const, merged_into: survivor?.id };
+  });
+  const notes = (knowledge.notes ?? []).map(note => {
+    const topic = nextTopics.find(candidate => candidate.id === note.topic_id);
+    if (!topic || topic.status !== "active") return note;
+    return { ...note, preferred_path: topicNotePath(topic.path) };
+  });
   return {
     ...state,
-    knowledge: { ...knowledge, paths: [...new Set(knowledge.paths.map(replace))] },
+    knowledge: {
+      ...knowledge,
+      paths: [...new Set(knowledge.paths.map(replace))],
+      topics: nextTopics,
+      notes,
+    },
     questions: questions.map(q => {
       const names = topics(q.tags);
       return names.some(name => belongsTo(name, from)) ? withTags(q, names.map(replace)) : q;

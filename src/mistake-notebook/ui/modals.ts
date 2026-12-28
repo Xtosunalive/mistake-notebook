@@ -44,6 +44,7 @@ export class AppModal extends Modal {
       .split(/\s+/)
       .filter(Boolean)
       .forEach((className) => this.contentEl.addClass(className));
+    (this.contentEl as HTMLElement & { mnModal?: Modal }).mnModal = this;
     this.contentEl.innerHTML = `
       <header class="mn-app-modal-head">${frame.header}</header>
       <div class="mn-app-modal-body">${frame.body}</div>

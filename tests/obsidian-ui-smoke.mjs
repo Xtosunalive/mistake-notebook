@@ -1,4 +1,4 @@
-import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
@@ -11,6 +11,7 @@ const pluginDir = join(root, "obsidian-sample-vault/.obsidian/plugins", pluginId
 const paperDir = join(root, "obsidian-sample-vault/04-项目/英语/试卷");
 const dataDir = join(root, "obsidian-sample-vault/.mistake-notebook/english-srs");
 const legacyDataDir = join(root, "obsidian-sample-vault/.j-dashboard/english-srs");
+const topicNoteDir = join(root, "obsidian-sample-vault/知识点");
 const fixturePaperDir = join(root, "tests/fixtures/markdown");
 const shots = join(root, "tests/ui-baseline");
 const sessionKey = "mistake-notebook:review-session:v1:.mistake-notebook/english-srs";
@@ -38,9 +39,11 @@ const backupRoot = mkdtempSync(join(tmpdir(), "mistake-notebook-smoke-"));
 const backupPaperDir = join(backupRoot, "papers");
 const backupDataDir = join(backupRoot, "data");
 const backupLegacyDataDir = join(backupRoot, "legacy-data");
+const backupTopicNoteDir = join(backupRoot, "topic-notes");
 cpSync(paperDir, backupPaperDir, { recursive: true });
 cpSync(dataDir, backupDataDir, { recursive: true });
 cpSync(legacyDataDir, backupLegacyDataDir, { recursive: true });
+if (existsSync(topicNoteDir)) cpSync(topicNoteDir, backupTopicNoteDir, { recursive: true });
 let restored = false;
 
 function restoreVault() {
@@ -52,7 +55,20 @@ function restoreVault() {
   cpSync(backupPaperDir, paperDir, { recursive: true });
   cpSync(backupDataDir, dataDir, { recursive: true });
   cpSync(backupLegacyDataDir, legacyDataDir, { recursive: true });
+  if (existsSync(backupTopicNoteDir)) {
+    rmSync(topicNoteDir, { recursive: true, force: true });
+    cpSync(backupTopicNoteDir, topicNoteDir, { recursive: true });
+  } else {
+    rmSync(topicNoteDir, { recursive: true, force: true });
+  }
   rmSync(backupRoot, { recursive: true, force: true });
+  // 恢复样例库会短暂删除原卷，插件删除事件可能弹出清理确认框。
+  // 文件已经还原，这个确认框是过期提示；不关掉会残留到冒烟结束后的宿主界面。
+  try {
+    evaluate("(()=>{document.querySelectorAll('.mn-confirm-modal [data-cancel]').forEach(button=>button.click());return 'cancelled'})()");
+  } catch (error) {
+    console.warn("样例库已还原；取消恢复期清理确认框失败：", error.message);
+  }
 }
 
 function handleTermination(signal) {
@@ -107,7 +123,21 @@ function openTab(tab) {
 }
 
 function screenshot(name) {
-  obsidian("dev:screenshot", `path=${join(shots, name)}`);
+  const path = join(shots, name);
+  const previous = statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? -Infinity;
+  try {
+    execFileSync("obsidian", [`vault=${vault}`, "dev:screenshot", `path=${path}`], {
+      cwd: root,
+      encoding: "utf8",
+      timeout: 10000,
+      killSignal: "SIGKILL",
+      stdio: ["ignore", "pipe", "pipe"],
+    }).trim();
+  } catch (error) {
+    if (error.code !== "ETIMEDOUT") throw error;
+  }
+  const stat = statSync(path);
+  if (!stat.size || stat.mtimeMs <= previous) throw new Error(`基线截图未更新：${name}`);
 }
 
 function reloadView() {
@@ -155,6 +185,9 @@ try {
   syncDir(join(root, "tests/fixtures/english-srs"), legacyDataDir);
   syncDir(fixturePaperDir, paperDir);
   reloadView();
+  evaluate(`(()=>{document.querySelectorAll('.mn-learn').forEach(card=>card.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})));return 'PASS'})()`);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  evaluate(`(()=>{document.querySelectorAll('.mn-learn').forEach(card=>card.remove());if(document.querySelector('.mn-learn'))throw new Error('遗留学习卡未清理');return 'PASS'})()`);
   evaluate(`(()=>{document.querySelectorAll('.mn-confirm-modal [data-cancel]').forEach((button)=>button.click());return 'PASS'})()`);
   paint();
   evaluate(`(()=>{if(document.querySelectorAll('.mn-root').length!==1)throw new Error('视图实例不唯一：'+document.querySelectorAll('.mn-root').length);return 'PASS'})()`);
@@ -257,6 +290,29 @@ try {
   evaluate(`(()=>{const r=${ACTIVE_ROOT};r.querySelector('[data-summary-home]').click();if(r.querySelector('.mn-review-summary')||r.querySelector('.mn-review-session'))throw new Error('汇总返回今日复习失败');if(!r.querySelector('.mn-bank-row'))throw new Error('返回今日复习后列表为空');if(app.loadLocalStorage('${sessionKey}'))throw new Error('完成汇总后会话快照未清理');return 'PASS'})()`);
   console.log("PASS 跳过本题、暂停续播与完成汇总");
 
+  // 知识点学习 K01–K06：答题反馈入口、看对照、Esc 回原题、小票行动区、换一道试试。
+  evaluate(`(()=>{const r=${ACTIVE_ROOT};r.querySelector('[data-home-primary]').click();const session=r.querySelector('.mn-review-session');if(!session)throw new Error('K01 开始复习未进入会话');if(session.querySelector('[data-learn-topic]'))throw new Error('K01 未提交时不应出现学习入口');session.querySelector('[data-session-judge="false"]').click();return 'PASS'})()`);
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  evaluate(`(()=>{const r=${ACTIVE_ROOT};const learn=r.querySelector('.mn-session-feedback [data-learn-topic]')||r.querySelector('[data-learn-topic]');if(!learn)throw new Error('K01 提交后反馈区缺少知识点学习入口');const label=learn.getAttribute('aria-label')||'';if(!label.startsWith('学习'))throw new Error('K01 学习入口读屏名称不完整：'+label);learn.focus();learn.click();const card=document.querySelector('.mn-learn');if(!card)throw new Error('K01 点击知识点没有打开学习卡');const title=card.querySelector('#mn-learn-title')?.textContent||'';if(!title)throw new Error('K01 学习卡缺少知识点名');if(!card.querySelector('.mn-learn-source')?.textContent.includes('来自：'))throw new Error('K01 学习卡缺少来源行');if(!card.querySelector('.mn-learn-anchor'))throw new Error('K02 学习卡缺少先看这次错误');if(!card.querySelector('.mn-learn-anchor')?.textContent.includes('我的答案'))throw new Error('K02 锚题缺少我的答案');if(!card.querySelector('.mn-learn-anchor')?.textContent.includes('当前答案'))throw new Error('K02 锚题缺少当前答案');const reveal=card.querySelector('[data-learn-reveal]');const compare=card.querySelector('[data-learn-compare]');if(reveal){if(card.querySelector('#mn-learn-compare-body'))throw new Error('K03 看对照前不得提前展示作答与解析');if(reveal.getAttribute('aria-expanded')!=='false')throw new Error('K03 看对照缺少 aria-expanded');reveal.click();}else if(compare&&!compare.textContent.includes('还没有另一道已作答的相关题'))throw new Error('K03 无对照时缺少诚实空态');if(!card.querySelector('.mn-learn-thought'))throw new Error('K03 缺少想一想提示');if(!card.querySelector('.mn-learn-notes'))throw new Error('K07 缺少知识点笔记区');const practice=card.querySelector('[data-learn-practice]');if(practice)throw new Error('K05 答题中主按钮只能是返回第 N 题，不应出现换一道试试');const ret=card.querySelector('[data-learn-return]');if(!ret||!ret.textContent.startsWith('返回第 '))throw new Error('K06 答题来处缺少返回第 N 题');if(r.querySelector('.mn-review-session')?.querySelector('[data-session-next]')){}else throw new Error('K06 底层会话不在原题提交态');return 'PASS'})()`);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  evaluate(`(()=>{const card=document.querySelector('.mn-learn');const reveal=card?.querySelector('[data-learn-reveal]');if(reveal){if(!card.querySelector('#mn-learn-compare-body'))throw new Error('K03 看对照后没有展示那次作答');if(reveal.getAttribute('aria-expanded')!=='true')throw new Error('K03 看对照后 aria-expanded 未更新')}return 'PASS'})()`);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  evaluate(`(()=>{if(document.activeElement?.id!=='mn-learn-title')throw new Error('K06 打开学习卡后焦点未落在标题，实际为 '+(document.activeElement?.className||document.activeElement?.tagName));return 'PASS'})()`);
+  paint();
+  screenshot("knowledge-learning-review-light.png");
+  evaluate(`(()=>{const r=${ACTIVE_ROOT};const card=document.querySelector('.mn-learn');if(!card)throw new Error('K06 学习卡不在');card.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));return 'PASS'})()`);
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  // 窗口在后台时宿主会暂停 rAF，Modal 容器的移除动画可能挂起；以 onClose 的焦点归还与底层会话为准，DOM 移除另做轮询。
+  evaluate(`(async()=>{const r=${ACTIVE_ROOT};const start=Date.now();while(document.querySelector('.mn-learn')&&Date.now()-start<3000){await new Promise(x=>setTimeout(x,100))}if(document.querySelector('.mn-learn'))throw new Error('K06 Esc 没有关闭学习卡');const session=r.querySelector('.mn-review-session');if(!session||!session.querySelector('.mn-session-feedback'))throw new Error('K06 关闭后没有回到原题提交反馈');if(!session.querySelector('[data-session-next]'))throw new Error('K06 关闭后原题操作区丢失');if(!session.textContent.includes('第 1 /'))throw new Error('K06 关闭后题号变化');const count=session.querySelector('.mn-session-count')?.textContent||'';if(!count.includes('第 1 /'))throw new Error('K06 队列进度被改变：'+count);const trigger=r.querySelector('[data-learn-topic]');if(trigger&&document.activeElement!==trigger&&!trigger.contains(document.activeElement))throw new Error('K06 关闭后焦点没有回到触发控件，实际为 '+(document.activeElement?.className||document.activeElement?.tagName));session.querySelector('[data-session-finish]').click();return 'PASS'})()`);
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  evaluate(`(()=>{const r=${ACTIVE_ROOT};const topics=r.querySelector('.mn-receipt-topics');if(!topics)throw new Error('K04 本轮有答错题时小票下缺少本轮错过的知识点');const items=topics.querySelectorAll('[data-summary-topic]');if(!items.length)throw new Error('K04 行动区没有可点的知识点');if(topics.querySelectorAll('li').length>3&&!topics.querySelector('[data-summary-topics-more]'))throw new Error('K04 超过三项时缺少展开入口');const receipt=r.querySelector('.mn-receipt');if(receipt&&receipt.contains(topics))throw new Error('K04 行动区不得塞进小票内部');const actions=[...r.querySelectorAll('.mn-receipt-actions button')].map(el=>el.textContent.trim());if(actions[0]!=='返回今日复习')throw new Error('K04 小票原有操作被改变');items[0].click();const card=document.querySelector('.mn-learn');if(!card)throw new Error('K04 点小票知识点没有打开学习卡');if(!card.querySelector('.mn-learn-source')?.textContent.includes('本轮复习小票'))throw new Error('K04 来源行不是本轮复习小票');const ret=card.querySelector('[data-learn-return]');if(!ret||ret.textContent!=='返回小票')throw new Error('K04 返回按钮应为返回小票');const tip=card.querySelector('.mn-learn-tip')?.textContent||'';if(!card.querySelector('[data-learn-practice]')&&!tip.includes('暂时没有另一道合适的题'))throw new Error('K05 无候选时要诚实说明');return 'PASS'})()`);
+  paint();
+  screenshot("knowledge-learning-receipt-light.png");
+  evaluate(`(()=>{const card=document.querySelector('.mn-learn');if(!card)throw new Error('学习卡不在');card.querySelector('[data-learn-return]').click();if(document.querySelector('.mn-learn'))throw new Error('返回小票没有关闭学习卡');const r=${ACTIVE_ROOT};if(!r.querySelector('.mn-receipt-topics'))throw new Error('返回后小票行动区丢失');r.querySelector('[data-summary-home]').click();return 'PASS'})()`);
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  evaluate(`(()=>{const r=${ACTIVE_ROOT};if(r.querySelector('.mn-review-summary')||r.querySelector('.mn-learn'))throw new Error('K06 返回今日复习失败');if(app.loadLocalStorage('${sessionKey}'))throw new Error('学习卡流程后会话快照未清理');return 'PASS'})()`);
+  console.log("PASS 知识点学习：答题反馈入口、看对照、Esc 回原题、小票行动区与返回");
+
   for (const tab of ["notebook", "review", "vault"]) {
     openTab(tab);
     assertRuntime(`${tab} 浅色`);
@@ -274,6 +330,7 @@ try {
 
   // 分析页的骨架对齐成效、诊断与行动，所有诊断模块跟随同一时间范围。
   evaluate(`(async()=>{const r=${ACTIVE_ROOT};const segs=[...r.querySelectorAll('.mn-overview-card .mn-card-head [data-analysis-range]')];if(segs.length!==3)throw new Error('区间控件不是 7/30/90 三段：'+segs.length);if(!segs.every(b=>b.classList.contains('mn-text-seg-btn')))throw new Error('区间控件应改为下划线页签');if(!segs.some(b=>b.classList.contains('is-active')))throw new Error('区间控件没有选中态');const metrics=[...r.querySelectorAll('.mn-overview-card .mn-card-head [data-trend]')];if(metrics.length!==3||!metrics.some(b=>b.classList.contains('is-active')))throw new Error('指标页签不是 3 个下划线页签');if(r.querySelector('.mn-trend-summary,.mn-chart-head'))throw new Error('趋势数值卡或图例标题仍在');if(r.querySelectorAll('.mn-kpi-card').length)throw new Error('作答统计不应再放 KPI 卡片');if(r.querySelector('[data-analysis-jump]'))throw new Error('分析页不应再有待优先处理 KPI');if(!r.querySelector('[data-analysis-tag-practice]'))throw new Error('薄弱知识点缺少直接练入口');if(!r.querySelector('[data-priority-practice]'))throw new Error('优先处理缺少直接练入口');if(r.querySelector('.mn-metric'))throw new Error('三个无意义的指标卡片仍在分析页');if(r.querySelector('.mn-pulse-card')||r.querySelector('.mn-day-detail-card'))throw new Error('低价值热力图或当天明细仍在分析页');if(!r.querySelector('.mn-analysis-tag-card'))throw new Error('缺少薄弱知识点诊断');if(!r.querySelector('.mn-analysis-action-card'))throw new Error('缺少下一步复习动作');if(r.innerText.includes('统计至'))throw new Error('分析页不应再显示统计截止日期文案');await new Promise(done=>setTimeout(done,900));const canvas=r.querySelector('.mn-analysis-canvas');if(!canvas)throw new Error('缺少作答统计折线图画布');if(canvas.width<100||canvas.height<100)throw new Error('折线图画布尺寸异常：'+canvas.width+'x'+canvas.height);const pixels=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;let painted=0;for(let i=3;i<pixels.length;i+=4){if(pixels[i]>0)painted+=1}if(painted<100)throw new Error('折线图没有绘制内容');r.querySelector('[data-analysis-range="30"]').click();await new Promise(done=>setTimeout(done,900));if(!r.querySelector('[data-analysis-range="30"]').classList.contains('is-active'))throw new Error('切换区间没有更新选中态');const nextCanvas=r.querySelector('.mn-analysis-canvas');if(!nextCanvas||nextCanvas===canvas)throw new Error('切换区间没有重建折线图');const nextPixels=nextCanvas.getContext('2d').getImageData(0,0,nextCanvas.width,nextCanvas.height).data;let nextPainted=0;for(let i=3;i<nextPixels.length;i+=4){if(nextPixels[i]>0)nextPainted+=1}if(nextPainted<100)throw new Error('切换区间后折线图没有重绘');r.querySelector('[data-analysis-range="7"]')?.click();await new Promise(done=>setTimeout(done,900));return 'PASS'})()`);
+  await new Promise((resolve) => setTimeout(resolve, 300));
   evaluate(`(async () => {
     const root = ${ACTIVE_ROOT};
     const view = app.workspace.getLeavesOfType('${pluginId}')[0].view;
@@ -495,13 +552,21 @@ try {
     root.querySelector('[data-manage-topics]').click();
     const manager = document.querySelector('.mn-topic-manager');
     if (!manager || !manager.querySelector('[data-topic="未分类"]')) throw new Error('缺少未分类入口');
-    manager.querySelector('[data-topic]:not([data-topic=""]):not([data-topic="未分类"])').click();
+    manager.querySelector('[data-topic="英语/语法/现在完成时"]').click();
     if (!manager.querySelector('.mn-topic-heading [data-topic-rename]') || !manager.querySelector('.mn-topic-heading [data-topic-merge]') || !manager.querySelector('.mn-topic-heading [data-topic-note]')) {
       throw new Error('管理页缺少改名字或位置/合并到/知识点笔记入口');
     }
     if (manager.querySelector('[data-topic-menu]')) throw new Error('管理页不应再留更多操作菜单');
     const pagerText = manager.querySelector('.mn-topic-pager .mn-pager')?.textContent || '';
     if (!/每页 [0-9]+ 条/.test(pagerText)) throw new Error('知识点管理缺少自适应分页条：' + pagerText);
+    manager.querySelector('[data-topic-learn]').click();
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    const learning = manager.querySelector('.mn-learn-embedded');
+    if (!learning || !learning.querySelector('.mn-learn-anchor') || !learning.querySelector('.mn-learn-notes')) throw new Error('知识点管理缺少嵌入式学习卡');
+    if (learning.querySelector('[data-learn-return]')?.textContent !== '返回知识点管理') throw new Error('嵌入式学习卡返回文案错误');
+    learning.querySelector('[data-learn-return]').click();
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    if (manager.querySelector('.mn-learn-embedded') || !manager.querySelector('.mn-topic-list')) throw new Error('嵌入式学习卡返回后未恢复知识点管理');
     manager.querySelector('[data-topic=""]').click();
     const select = manager.querySelector('[data-select-all]');
     select.click();
@@ -510,8 +575,11 @@ try {
     const editor = document.querySelector('.mn-topic-editor');
     if (!editor.querySelector('[data-add-topic]') || editor.querySelector('[data-causes]')) throw new Error('单题编辑混入逐次错因');
     editor.querySelector('[data-cancel]').click();
-    manager.closest('.modal').querySelector('.modal-header-button').click();
-    await new Promise(done => setTimeout(done, 160));
+    manager.mnModal.close();
+    const closeStart = Date.now();
+    while (document.querySelector('.mn-topic-manager') && Date.now() - closeStart < 3000) {
+      await new Promise(done => setTimeout(done, 100));
+    }
     if (document.querySelector('.mn-topic-manager') || !root.querySelector('.mn-library-top')) throw new Error('关闭管理后未回到题库');
     return 'PASS';
   })()`);
@@ -526,9 +594,7 @@ try {
   evaluate(`(()=>{const r=${ACTIVE_ROOT};const txt=r.innerText||'';if(/本轮概览|最近轮次|轮次完成记录/.test(txt))throw new Error('今日复习仍混入轮次与概览');const tabs=[...r.querySelectorAll('[data-bank-tab]')];if(tabs.length!==4)throw new Error('今日复习的 4 个状态页签丢失');if(!tabs.some(tab=>tab.classList.contains('is-active')))throw new Error('今日复习没有选中的状态页签');if(!r.querySelector('.mn-home-head [data-home-primary]')||!r.querySelector('[data-filter-anchor="mn-home-filter"]'))throw new Error('今日复习缺少操作行开始复习或筛选入口');if(!r.querySelector('.mn-bank-row'))throw new Error('今日复习列表为空');return 'PASS'})()`);
   console.log("PASS 今日复习合并错题队列");
 
-  evaluate(`(()=>{const r=${ACTIVE_ROOT};const detail=[...r.querySelectorAll('[data-question-detail]')].find((item)=>Number(item.getAttribute('data-question-link-count')||0)>1);if(!detail)throw new Error('错题库缺少跨卷题目详情入口');detail.click();const modal=document.querySelector('.mn-question-detail');if(!modal)throw new Error('题目详情弹窗未打开');if(!modal.querySelector('[data-detail-practice]'))throw new Error('题目详情缺少练这题按钮');const papers=modal.querySelectorAll('[data-detail-jump]');if(papers.length<2)throw new Error('跨卷题目没有展示全部关联卷子：'+papers.length);const target=papers[1].getAttribute('data-detail-jump');if(!target)throw new Error('关联卷子缺少跳转标识');papers[1].click();return target})()`);
-  await new Promise((resolve) => setTimeout(resolve, 250));
-  evaluate(`(()=>{const r=${ACTIVE_ROOT};const selected=r.querySelector('#mn-notebook-paper')?.textContent.trim();if(!selected||!r.querySelector('.mn-notebook-head'))throw new Error('题目详情没有回到卷子视图');return 'PASS'})()`);
+  evaluate(`(async()=>{const r=${ACTIVE_ROOT};const detail=[...r.querySelectorAll('[data-question-detail]')].find((item)=>Number(item.getAttribute('data-question-link-count')||0)>1);if(!detail)throw new Error('错题库缺少跨卷题目详情入口');detail.click();const modal=document.querySelector('.mn-question-detail');if(!modal)throw new Error('题目详情弹窗未打开');if(!modal.querySelector('[data-detail-practice]'))throw new Error('题目详情缺少练这题按钮');const papers=modal.querySelectorAll('[data-detail-jump]');if(papers.length<2)throw new Error('跨卷题目没有展示全部关联卷子：'+papers.length);const target=papers[1].getAttribute('data-detail-jump');if(!target)throw new Error('关联卷子缺少跳转标识');papers[1].click();const start=Date.now();let notebookLeaf;while(Date.now()-start<3000){app.workspace.iterateAllLeaves((leaf)=>{if(leaf.view?.getViewType?.()==='${pluginId}')notebookLeaf=leaf});if(notebookLeaf)app.workspace.setActiveLeaf(notebookLeaf,{focus:true});if(document.querySelector('.mn-root #mn-notebook-paper')?.textContent.trim()&&document.querySelector('.mn-root .mn-notebook-head'))break;await new Promise(done=>setTimeout(done,100))}const rootNow=document.querySelector('.mn-root');let viewNow;app.workspace.iterateAllLeaves((leaf)=>{if(leaf.view?.getViewType?.()==='${pluginId}')viewNow=leaf.view});const actual=rootNow?.querySelector('#mn-notebook-paper')?.textContent.trim();if(viewNow?.activeTab!=='notebook'||viewNow?.selectedPaperId!==target||!actual||!rootNow?.querySelector('.mn-notebook-head'))throw new Error('题目详情没有回到卷子视图：target='+target+',actual='+actual+',tab='+viewNow?.activeTab+',selected='+viewNow?.selectedPaperId+',head='+Boolean(rootNow?.querySelector('.mn-notebook-head')));return 'PASS'})()`);
   console.log("PASS 错题详情展示跨卷关系并可跳转");
 
   const notebookMd = readFileSync(join(root, "obsidian-sample-vault/04-项目/英语/试卷/英语周测-第12周-错题本.md"), "utf8");
@@ -627,6 +693,65 @@ try {
   screenshot("notebook-1024-dark.png");
   console.log("PASS 深色主题与 1024px 窄宽");
 
+  // A–I 高风险回归：真实 Store 写盘、父级移动、稳定 ID 和路径保护必须在宿主里成立。
+  evaluate(`(async () => {
+    const root = ${ACTIVE_ROOT};
+    let view;
+    app.workspace.iterateAllLeaves((candidate) => {
+      if (candidate.view?.getViewType?.() === '${pluginId}') view = candidate.view;
+    });
+    if (!view?.store) throw new Error('A-I 高风险回归：找不到错题本 Store');
+    const store = view.store;
+    const revision = store.stateRevision;
+    await store.readTopicNote('英语/语法/现在完成时');
+    if (store.stateRevision !== revision) throw new Error('读取知识点笔记不得触发业务数据版本变化');
+
+    await store.createTopicNote('英语/语法', '# 语法\\n\\n来源：\\n\\n## 简介\\n\\n父级。\\n\\n## 要点\\n\\n## 说明与思考\\n');
+    await store.createTopicNote('英语/语法/现在完成时', '# 现在完成时\\n\\n来源：\\n\\n## 简介\\n\\n子级。\\n\\n## 要点\\n\\n## 说明与思考\\n');
+    const before = store.snapshot.knowledge.topics ?? [];
+    const parentId = before.find(topic => topic.path === '英语/语法')?.id;
+    const childId = before.find(topic => topic.path === '英语/语法/现在完成时')?.id;
+    if (!parentId || !childId || parentId === childId) throw new Error('父/子知识点缺少稳定 topic_id');
+
+    await store.updateKnowledge({ kind: 'move', from: '英语/语法', to: '英语/语法-新' });
+    const after = store.snapshot.knowledge.topics ?? [];
+    const movedParent = after.find(topic => topic.id === parentId);
+    const movedChild = after.find(topic => topic.id === childId);
+    if (movedParent?.path !== '英语/语法-新' || movedParent?.status !== 'active') throw new Error('父节点移动未保留 topic_id');
+    if (movedChild?.path !== '英语/语法-新/现在完成时' || movedChild?.status !== 'active') throw new Error('子节点被父级改名错误归档');
+    const linked = await store.readTopicNote('英语/语法-新/现在完成时');
+    if (linked.state !== 'ready' || linked.path !== '知识点/英语/语法-新/现在完成时.md') {
+      throw new Error('父级移动后子笔记关联丢失：' + JSON.stringify(linked));
+    }
+
+    root.querySelector('[data-manage-topics]').click();
+    await new Promise((resolve) => setTimeout(resolve, 220));
+    const manager = document.querySelector('.mn-topic-manager');
+    if (!manager) throw new Error('A-I 高风险回归：知识点管理未打开');
+    manager.querySelector('[data-topic="英语/语法-新/现在完成时"]').click();
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    manager.querySelector('[data-topic-rename]').click();
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    const editor = document.querySelector('.mn-topic-path');
+    const input = editor?.querySelector('input');
+    if (!editor || !input) throw new Error('路径改名弹窗未打开');
+    input.value = '英语/语法-新/被动语态';
+    editor.querySelector('[data-save]').click();
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    if (!document.querySelector('.mn-topic-path')) throw new Error('源子树已有笔记时必须被路径预检阻断');
+    if (store.snapshot.knowledge.topics?.some(topic => topic.path === '英语/语法-新/被动语态')) {
+      throw new Error('路径保护失败：已有笔记的子知识点仍被改名');
+    }
+    editor.querySelector('[data-cancel]').click();
+    manager.mnModal.close();
+    const closeStart = Date.now();
+    while (document.querySelector('.mn-topic-manager') && Date.now() - closeStart < 3000) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    return 'PASS';
+  })()`);
+  console.log("PASS A-I 高风险回归：换题版本、父级稳定 ID 与路径保护");
+
   // 基线截图是人工验收的依据，必须由本次运行真实产出，不能是历史遗留文件。
   const expected = [
     "import-light.png",
@@ -634,6 +759,8 @@ try {
     "home-light.png",
     "home-resume-light.png",
     "summary-light.png",
+    "knowledge-learning-review-light.png",
+    "knowledge-learning-receipt-light.png",
     "notebook-light.png",
     "review-light.png",
     "vault-light.png",

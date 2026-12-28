@@ -27,7 +27,7 @@ const bundle = await build({
           export const setResponder = fn => { respond = fn; };
           export const requestUrl = request => respond(request);
           export class TFile {
-            constructor(path) { this.path = path; }
+            constructor(path) { this.path = path; this.extension = path.split(".").pop(); }
           }
           export const normalizePath = path => path;
           export const getFrontMatterInfo = undefined;
@@ -70,8 +70,35 @@ async function memoryVault() {
   const vault = {
     adapter,
     getMarkdownFiles: () => [...files.keys()].filter(path => path.endsWith(".md")).map(path => new TFile(path)),
-    getAbstractFileByPath: path => typeof files.get(path) === "string" ? new TFile(path) : null,
+    getAbstractFileByPath: path => {
+      if (typeof files.get(path) === "string") return new TFile(path);
+      const roots = new Map();
+      const node = (name, isFile) => {
+        if (isFile) return new TFile(name);
+        const folder = { path: name, children: [] };
+        roots.set(name, folder);
+        return folder;
+      };
+      for (const filePath of [...files.keys()].filter(key => typeof files.get(key) === "string")) {
+        const segments = filePath.split("/");
+        let parent = null;
+        let currentPath = "";
+        for (const [index, segment] of segments.entries()) {
+          currentPath = currentPath ? `${currentPath}/${segment}` : segment;
+          const isFile = index === segments.length - 1;
+          if (roots.has(currentPath) && !isFile) {
+            parent = roots.get(currentPath);
+            continue;
+          }
+          const child = node(currentPath, isFile);
+          if (parent) parent.children.push(child);
+          parent = isFile ? null : child;
+        }
+      }
+      return roots.get(path) ?? null;
+    },
     read: file => adapter.read(file.path),
+    cachedRead: file => adapter.read(file.path),
     create: async (path, text) => {
       assert.ok(!files.has(path), path);
       await adapter.write(path, text);
@@ -83,10 +110,15 @@ async function memoryVault() {
   const metadataCache = {
     getFileCache(file) {
       const text = files.get(file.path);
-      return { frontmatter: {
-        paper_id: text.match(/^paper_id: "(.*)"/m)?.[1],
-        source_hash: text.match(/^source_hash: "(.*)"/m)?.[1],
-      } };
+      const block = text.match(/^---\n([\s\S]*?)\n---(?:\n|$)/)?.[1] ?? "";
+      const frontmatter = Object.fromEntries(block.split("\n").map(line => {
+        const index = line.indexOf(":");
+        if (index < 1) return [];
+        const key = line.slice(0, index).trim();
+        const value = line.slice(index + 1).trim().replace(/^"|"$/g, "");
+        return value ? [key, value] : [];
+      }).filter(entry => entry.length === 2));
+      return { frontmatter };
     },
   };
   const settings = { dataFolder: "data", paperFolder: "papers", templateFolder: "" };
@@ -293,9 +325,9 @@ for (const failure of ["部分追加", "追加后报错", "卡片写入", "笔�
 }
 
 
-test("逐次错因、同题复用和并发标注仅修改题目与标注表，旧库按需建表", async () => {
+test("逐次错因、同题复用和并发标注仅修改题目与标注表，旧库启动补齐稳定 ID 表", async () => {
   const { store, adapter, open, judge, paper } = await withOneMistake();
-  assert.equal(await adapter.exists("data/knowledge.json"), false);
+  assert.equal(await adapter.exists("data/knowledge.json"), true);
   const original = await adapter.read(paper.path);
   const first = store.snapshot.attempts[0];
   const second = await judge(store);
@@ -354,6 +386,90 @@ test("导入按题库标答判分，本批重复错题只记一次", async () =>
   assert.equal(result.reused, 1);
   assert.equal(result.attempts, 1);
   assert.equal(store.snapshot.attempts.at(-1).is_correct, false);
+});
+
+test("知识点笔记用稳定 ID 新建、跟随外部移动并支持显式认领", async () => {
+  const { store, adapter } = await withOneMistake();
+  const content = "# 语法\n\n自定义正文必须保留。\n";
+  const file = await store.createTopicNote("语法", content);
+  const created = await adapter.read(file.path);
+  assert.match(created, /note_id: "(kn|n)_/);
+  assert.match(created, /topic_id: "top_/);
+  assert.match(created, /自定义正文必须保留。/);
+  assert.equal(store.snapshot.knowledge.notes?.length, 1);
+
+  const movedPath = "知识点/手工目录/语法笔记.md";
+  await adapter.mkdir("知识点/手工目录");
+  await adapter.rename(file.path, movedPath);
+  const external = await store.readTopicNote("语法");
+  assert.equal(external.state, "external");
+  assert.equal(external.path, movedPath);
+  assert.equal(store.snapshot.knowledge.notes?.[0].last_seen_path, movedPath);
+
+  const outsidePath = "英语学习手记.md";
+  await adapter.rename(movedPath, outsidePath);
+  const outside = await store.readTopicNote("语法");
+  assert.equal(outside.state, "external", "目录外仍按 frontmatter 稳定 ID 找回");
+  assert.equal(outside.path, outsidePath);
+  assert.equal(store.snapshot.knowledge.notes?.[0].last_seen_path, outsidePath);
+
+  await store.updateKnowledge({ kind: "create", path: "英语/介词" });
+  await adapter.mkdir("知识点/英语");
+  const legacyPath = "知识点/英语/介词.md";
+  const legacy = "---\ntopic_path: 英语/介词\n---\n\n# 旧笔记\n\n这篇是用户已有内容。\n";
+  await adapter.write(legacyPath, legacy);
+  const before = await store.readTopicNote("英语/介词");
+  assert.equal(before.state, "unclaimed");
+  assert.deepEqual(before.unclaimed.map(note => note.file_path), [legacyPath]);
+  const adopted = await store.adoptTopicNote("英语/介词", legacyPath);
+  const afterRaw = await adapter.read(adopted.path);
+  assert.match(afterRaw, /topic_id: "top_/);
+  assert.match(afterRaw, /这篇是用户已有内容。/);
+  const after = await store.readTopicNote("英语/介词");
+  assert.equal(after.state, "ready");
+  assert.equal(after.path, legacyPath);
+});
+
+test("父级语义改名会迁移标准笔记并保留稳定 ID", async () => {
+  const { store, adapter } = await withOneMistake();
+  await store.createTopicNote("英语/语法", "# 语法\n\n父级\n");
+  await store.createTopicNote("英语/语法/现在完成时", "# 现在完成时\n\n子级\n");
+  const beforeTopics = store.snapshot.knowledge.topics ?? [];
+  const parentId = beforeTopics.find(topic => topic.path === "英语/语法")?.id;
+  const childId = beforeTopics.find(topic => topic.path === "英语/语法/现在完成时")?.id;
+
+  await store.updateKnowledge({ kind: "move", from: "英语/语法", to: "英语/语法-新" });
+  assert.equal(await adapter.exists("知识点/英语/语法.md"), false, "旧父级笔记仍存在");
+  assert.equal(await adapter.exists("知识点/英语/语法-新.md"), true);
+  assert.equal(await adapter.exists("知识点/英语/语法/现在完成时.md"), false);
+  assert.equal(await adapter.exists("知识点/英语/语法-新/现在完成时.md"), true);
+  const childRaw = await adapter.read("知识点/英语/语法-新/现在完成时.md");
+  assert.match(childRaw, /topic_path: "英语\/语法-新\/现在完成时"/);
+  const child = await store.readTopicNote("英语/语法-新/现在完成时");
+  assert.equal(child.state, "ready");
+  assert.equal(child.path, "知识点/英语/语法-新/现在完成时.md");
+  const afterTopics = store.snapshot.knowledge.topics ?? [];
+  assert.equal(afterTopics.find(topic => topic.id === parentId)?.path, "英语/语法-新");
+  assert.equal(afterTopics.find(topic => topic.id === childId)?.path, "英语/语法-新/现在完成时");
+});
+
+test("读取知识点笔记不触发业务状态过期，登记缺失返回可重试状态", async () => {
+  const { store, adapter } = await withOneMistake();
+  await store.createTopicNote("语法", "# 语法\n\n正文\n");
+  const before = store.stateRevision;
+  await store.readTopicNote("语法");
+  assert.equal(store.stateRevision, before, "登记表自动修复不应让已打开的学习卡误判过期");
+
+  const missingPath = "知识点/语法.md";
+  await adapter.remove(missingPath);
+  const missing = await store.readTopicNote("语法");
+  assert.equal(missing.state, "missing_registered", JSON.stringify(missing));
+  assert.equal(missing.path, missingPath);
+  assert.match(missing.message, /找回文件后重试/);
+
+  const judged = await store.judge(store.snapshot.questions[0].qid, store.snapshot.paper_links[0].paper_id, false, "is", "auto");
+  assert.notEqual(store.stateRevision, before);
+  assert.ok(judged.attempt_id);
 });
 
 test("离线移动的随卷笔记按唯一标识重连，原卷有多个候选时保持登记", async () => {

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { catalog, changeKnowledge, importPrompt, topicIndex, topicNotePath, topicNoteTemplate, topicPath, topics } from "../src/mistake-notebook/domain/knowledge";
+import { catalog, changeKnowledge, importPrompt, readKnowledge, topicIndex, topicNotePath, topicNoteTemplate, topicPath, topics } from "../src/mistake-notebook/domain/knowledge";
 import { parseSuggestions, suggestionPrompt } from "../src/mistake-notebook/domain/topic-suggestions";
 import { prepareQuestion } from "../src/mistake-notebook/domain/question-edit";
 import { planImport } from "../src/mistake-notebook/domain/import-plan";
@@ -28,8 +28,20 @@ import {
 } from "../src/mistake-notebook/domain/scheduler";
 import { displayAnswer, generateNotebookMarkdown, generatePaperMarkdown, questionHeading } from "../src/mistake-notebook/adapters/markdown";
 import { DEFAULT_REVIEW_CONFIG } from "../src/mistake-notebook/settings";
-import type { Attempt, NotebookState, Question, RoundLog } from "../src/mistake-notebook/types";
+import type { Attempt, Knowledge, NotebookState, Question, RoundLog } from "../src/mistake-notebook/types";
 import { addDays, emptyState, hash16, joinPath, pruneOrphanAttempts, rebuildDailyLog, reconcileMissingPapers, safeFileName, stemKey, stripBom } from "../src/mistake-notebook/utils";
+import {
+  analysisStats,
+  notePreview,
+  planKnowledgeChangeNotes,
+  processedQids,
+  receiptTopics,
+  selectAnchor,
+  selectComparison,
+  selectPractice,
+  topicNotePathOf,
+} from "../src/mistake-notebook/domain/knowledge-learning";
+import { parseKnowledgeNoteMeta, reconcileKnowledgeNotes, withKnowledgeNoteMeta, type ScannedKnowledgeNote } from "../src/mistake-notebook/domain/knowledge-notes";
 
 let passed = 0;
 function test(name: string, run: () => void): void {
@@ -827,6 +839,9 @@ test("未分类和错因不参与知识点排行，父级按题去重且合并�
   assert.equal(topicIndex(merged).get("词汇/介词").total, 0);
   assert.throws(() => changeKnowledge(named, { kind: "move", from: "语法", to: "语法/子级" }), /下级/);
   assert.throws(() => changeKnowledge(named, { kind: "move", from: "语法", to: "词汇" }), /已存在/);
+  const collisionBase = { ...named, knowledge: { ...named.knowledge, paths: ["英语/A-B"] } };
+  assert.throws(() => changeKnowledge(collisionBase, { kind: "create", path: "英语/A:B" }), /知识点笔记路径冲突/);
+  assert.deepEqual(collisionBase.knowledge.paths, ["英语/A-B"]);
   assert.throws(() => topicPath("错因/时态"));
   assert.throws(() => topicPath("英语//时态"));
   assert.equal(topicPath("#英语 / 时态"), "英语/时态");
@@ -936,6 +951,268 @@ test("知识点笔记按层级落到知识点目录，骨架固定三段且来�
   assert.equal(topicNotePath(""), "知识点/未分类.md");
   const note = topicNoteTemplate("英语/语法/现在完成时");
   assert.match(note, /^# 现在完成时\n\n来源：\n\n## 简介\n\n## 要点\n\n## 说明与思考\n$/);
+});
+
+// ---- 知识点学习 K02–K08：按需求清单剧本 A–I 用虚构题库验收 ----
+const TAG = "英语/时态/现在完成时与一般过去时辨析";
+
+function learningState(): NotebookState {
+  const state = emptyState();
+  state.papers = ["p1", "p2"].map(id => ({ id, title: id, path: id + ".md", nb_path: id + "-nb.md", created_at: today }));
+  const question = (qid: string, no: number, explain: string): Question => ({
+    qid, question_no: no, title: qid, type: "single_choice", stem: `stem ${no}`, stem_key: `k${no}`,
+    options: ["A. lived", "B. have lived"], answer: "A", explain, tags: [TAG],
+  });
+  // 11 本轮答错（跨两卷复用同一 qid）；12 过去答对有解析；13 未作答；14 以前答错当前待复习。
+  state.questions = [question("q11", 11, ""), question("q12", 12, "解析 12"), question("q13", 13, ""), question("q14", 14, "")];
+  state.paper_links = [
+    { paper_id: "p1", qid: "q11", order: 1, local_block_id: "b1" },
+    { paper_id: "p2", qid: "q11", order: 4, local_block_id: "b1x" },
+    { paper_id: "p1", qid: "q12", order: 2, local_block_id: "b2" },
+    { paper_id: "p1", qid: "q13", order: 3, local_block_id: "b3" },
+    { paper_id: "p1", qid: "q14", order: 5, local_block_id: "b4" },
+  ];
+  const schedule = (due: string) => ({ phase: "wrong_review" as const, due_date: due, interval_days: 2, remaining_appearances: 1, total_planned_appearances: 2, streak: 0, lapses: 1, last_attempt_at: null, last_result: null });
+  const card = (qid: string, status: "due" | "scheduled" | "mastered" = "due") => ({
+    qid, status, in_notebook: status === "due", is_leech: false, last_student_answer: "", schedule: schedule(today), cleared_at: null, mastered_at: null, archived_at: null,
+  });
+  state.cards = [card("q11"), card("q12", "scheduled"), card("q14"), card("q13")];
+  state.attempts = [
+    attemptOf("q11", "2026-12-20T10:00:00.000Z", true, [TAG]),
+    attemptOf("q11", "2026-12-24T10:00:00.000Z", false, [TAG]),
+    attemptOf("q12", "2026-12-22T10:00:00.000Z", true, [TAG]),
+    attemptOf("q14", "2026-12-19T10:00:00.000Z", false, [TAG]),
+  ];
+  return state;
+}
+
+test("K02 锚题按来处选定：答题用本次反馈，汇总用本轮最后一道错题，分析用范围内最近错误", () => {
+  const state = learningState();
+  const session = createReviewSession([{ qid: "q11", paperId: "p1" }, { qid: "q12", paperId: "p1" }]);
+  session.outcomes = { q11: "wrong", q12: "correct" };
+  const currentAttempt = state.attempts[1];
+  const fromReview = selectAnchor(state, TAG, "review", { question: state.questions[0], attempt: currentAttempt });
+  assert.equal(fromReview.kind, "anchor");
+  if (fromReview.kind === "anchor") {
+    assert.equal(fromReview.anchor.question.qid, "q11");
+    assert.equal(fromReview.anchor.attempt, currentAttempt, "答题进入时必须带本次作答，不拼接其他次记录");
+  }
+  const fromReceipt = selectAnchor(state, TAG, "receipt", { session });
+  if (fromReceipt.kind === "anchor") {
+    assert.equal(fromReceipt.anchor.question.qid, "q11");
+    assert.equal(fromReceipt.anchor.attempt, null, "本轮判分没有可靠流水对应时只给题目与判定");
+  } else assert.fail("汇总应有锚题");
+  // 会话仍停在已提交的错题上时，attemptId 能可靠对应，才带出本次作答与错因。
+  const linked = { ...session, index: 0, submitted: true, attemptId: currentAttempt.attempt_id };
+  const fromLinked = selectAnchor({ ...state, knowledge: { paths: [], causes: { [currentAttempt.attempt_id]: ["只看了时间长度"] } } }, TAG, "receipt", { session: linked });
+  if (fromLinked.kind === "anchor") {
+    assert.equal(fromLinked.anchor.attempt?.attempt_id, currentAttempt.attempt_id, "可靠对应时带出本轮作答");
+  } else assert.fail("可靠对应时应有锚题");
+  const moved = { ...linked, index: 1, submitted: false };
+  const fromMoved = selectAnchor(state, TAG, "receipt", { session: moved });
+  if (fromMoved.kind === "anchor") assert.equal(fromMoved.anchor.attempt, null, "会话已推进时不再拼接旧 attemptId");
+  else assert.fail("会话推进后仍应有锚题");
+  const fromAnalysis = selectAnchor(state, TAG, "analysis", { range: { start: "2026-12-18", end: "2026-12-24" } });
+  if (fromAnalysis.kind === "anchor") assert.equal(fromAnalysis.anchor.attempt?.attempt_id, currentAttempt.attempt_id);
+  else assert.fail("分析应有锚题");
+  const outside = selectAnchor(state, TAG, "analysis", { range: { start: "2026-12-18", end: "2026-12-18" } });
+  assert.equal(outside.kind, "no_attempt", "日期范围外没有错误作答时无锚题");
+  assert.equal(selectAnchor(state, TAG, "review").kind, "no_attempt");
+  assert.equal(selectAnchor(state, TAG, "receipt").kind, "no_attempt");
+  // 管理入口：节点范围内最近一次错误作答；父级路径也能命中子标签。
+  const fromTopic = selectAnchor(state, "英语/时态", "topic");
+  if (fromTopic.kind === "anchor") assert.equal(fromTopic.anchor.question.qid, "q11");
+  else assert.fail("管理父节点应命中最近一次错误");
+  // 历史题已移除：保留可核实的记录并注明，不提供跳转。
+  const removedState = { ...state, questions: state.questions.filter(q => q.qid !== "q11"), paper_links: state.paper_links.filter(l => l.qid !== "q11") };
+  const fromRemoved = selectAnchor(removedState, TAG, "analysis", { range: { start: "2026-12-18", end: "2026-12-24" } });
+  assert.ok(fromRemoved.kind === "anchor" && fromRemoved.anchor.removed === true && fromRemoved.anchor.attempt?.qid === "q11", "原题移除后仍保留最近一次错误作答并标注 removed");
+  assert.equal(selectComparison(removedState, TAG, fromRemoved.kind === "anchor" ? fromRemoved.anchor : null)?.question.qid, "q12", "移除的锚题不影响对照选择");
+});
+
+test("K03 对照题：精确同标签、不同 qid、有过作答；跨卷同题只算一道；优先判定不同且有解析", () => {
+  const state = learningState();
+  const anchor = { question: state.questions[0], attempt: state.attempts[1] };
+  const comparison = selectComparison(state, TAG, anchor);
+  assert.ok(comparison);
+  assert.equal(comparison.question.qid, "q12", "锚题答错，优先选答对过且有解析的 12，而不是另一卷的 11");
+  assert.equal(comparison.attempt.attempt_id, state.attempts[2].attempt_id);
+  assert.equal(selectComparison(state, "英语/时态", anchor), null, "父级分支不把子知识点硬凑成对照");
+  assert.equal(selectComparison(state, TAG, null), null, "无锚题不选对照");
+  // 没有判定不同的题时优先有解析；再把解析去掉就按最近作答倒序。
+  const onlyWrong = { ...state, questions: state.questions.filter(q => q.qid !== "q12"), attempts: state.attempts.filter(a => a.qid !== "q12") };
+  const fallback = selectComparison(onlyWrong, TAG, anchor);
+  assert.equal(fallback?.question.qid, "q14");
+  const noExplain = { ...onlyWrong, questions: onlyWrong.questions.map(q => ({ ...q, explain: "" })) };
+  assert.equal(selectComparison(noExplain, TAG, anchor)?.question.qid, "q14");
+  // 排除集合（本轮未完成的题）生效。
+  assert.equal(selectComparison(state, TAG, anchor, new Set(["q12"]))?.question.qid, "q14");
+  assert.equal(selectComparison(state, "不存在", anchor), null);
+});
+
+test("K05 换一道试试：先未作答题，再待复习队列；排除锚题/对照/已掌握/归档/本轮整轮；无候选不放宽", () => {
+  const state = learningState();
+  const exclude = new Set(["q11", "q12"]);
+  const fresh = selectPractice(state, TAG, exclude);
+  assert.equal(fresh.kind, "candidate");
+  if (fresh.kind === "candidate") {
+    assert.equal(fresh.candidate.kind, "unseen");
+    assert.equal(fresh.candidate.item.qid, "q13");
+    assert.equal(fresh.candidate.question.qid, "q13");
+  }
+  // 剧本 C：移除 13 后退到待复习题 14；再移除 14 则无候选。
+  const without13 = { ...state, questions: state.questions.filter(q => q.qid !== "q13"), cards: state.cards.filter(c => c.qid !== "q13"), paper_links: state.paper_links.filter(l => l.qid !== "q13") };
+  const due = selectPractice(without13, TAG, exclude);
+  assert.equal(due.kind, "candidate");
+  if (due.kind === "candidate") assert.equal(due.candidate.kind, "due", "没有未作答题时提示「另一道待复习题」，不称为新题");
+  const only11 = {
+    ...without13,
+    questions: without13.questions.filter(q => q.qid !== "q14" && q.qid !== "q12"),
+    cards: without13.cards.filter(c => c.qid !== "q14" && c.qid !== "q12"),
+    paper_links: without13.paper_links.filter(l => l.qid !== "q14" && l.qid !== "q12"),
+    attempts: without13.attempts.filter(a => a.qid !== "q12"),
+  };
+  const none = selectPractice(only11, TAG, exclude);
+  assert.equal(none.kind, "none", "不能把锚题 11 包装成换题");
+  assert.equal(selectPractice(only11, TAG, new Set(), "q11").kind, "none", "换题必须显式排除锚题");
+  // 已掌握 / 已归档题排除；没有卷子关联的题不能开练。
+  const mastered13 = { ...state, cards: state.cards.map(c => c.qid === "q13" ? { ...c, status: "mastered" as const } : c) };
+  const afterMastered = selectPractice(mastered13, TAG, exclude);
+  assert.ok(afterMastered.kind === "candidate" && afterMastered.candidate.question.qid !== "q13", "已掌握的未作答题不可开练");
+  const noLink13 = { ...state, paper_links: state.paper_links.filter(l => l.qid !== "q13") };
+  const afterNoLink = selectPractice(noLink13, TAG, exclude);
+  assert.equal(afterNoLink.kind === "candidate" && afterNoLink.candidate.question.qid === "q14", true, "没有卷子关联的未作答题不可开练，退到待复习题");
+  // 整轮排除（汇总进入时含跳过）：13 被跳过后不能再选。
+  const round = { items: [{ qid: "q11", paperId: "p1" }, { qid: "q13", paperId: "p1" }], outcomes: { q11: "wrong", q13: "skipped" } as Record<string, "wrong" | "skipped">, index: 1 };
+  const excluded = processedQids(round);
+  assert.deepEqual([...excluded].sort(), ["q11", "q13"]);
+  const afterRound = selectPractice(state, TAG, new Set([...excluded, "q12"]));
+  assert.ok(afterRound.kind === "candidate" && afterRound.candidate.kind === "due" && afterRound.candidate.question.qid === "q14",
+    "从汇总进入时排除整轮出现过的题（含跳过）与当前对照题，退到待复习题 14，而不是 11 或 13");
+  assert.equal(selectPractice(only11, TAG, excluded).kind, "none", "只剩 11 时无候选，不能把 11 包装成换题");
+  const outsideRound = selectPractice(state, TAG, excluded);
+  assert.ok(outsideRound.kind === "candidate" && outsideRound.candidate.question.qid === "q12", "不在本轮的未作答题仍可作为换题");
+  // 已展示未提交的当前题也排除。
+  assert.equal(processedQids({ ...round, index: 0, outcomes: {} }).has("q11"), true);
+});
+
+test("K04 本轮错过的知识点：只取判错题、多标签分别出现、同题同组只算一次、按最后错题序号倒序", () => {
+  const state = learningState();
+  state.questions[0] = { ...state.questions[0], tags: [TAG, "英语/词汇/for"] };
+  state.questions[1] = { ...state.questions[1], tags: [TAG] };
+  const session = createReviewSession([{ qid: "q11", paperId: "p1" }, { qid: "q12", paperId: "p1" }, { qid: "q13", paperId: "p1" }]);
+  session.outcomes = { q11: "wrong", q12: "wrong", q13: "skipped" };
+  const topics = receiptTopics(state, session);
+  assert.deepEqual(topics.map(t => t.tag), [TAG, "英语/词汇/for"], "12 后错，T 组最后错题序号最大排前；同题按标签原顺序");
+  assert.equal(topics[0].wrongCount, 2);
+  assert.equal(topics[0].question.qid, "q12", "锚题为该组最后一道错题");
+  assert.equal(topics[1].wrongCount, 1);
+  assert.deepEqual(receiptTopics(state, { ...session, outcomes: { q11: "skipped", q12: "mastered" } }), [], "跳过与手动已掌握不算知识点错误");
+  const unclassified = { ...state, questions: state.questions.map(q => ({ ...q, tags: ["未分类"] })) };
+  assert.deepEqual(receiptTopics(unclassified, session), [], "未分类不显示此区");
+});
+
+test("K06 分析口径：精确标签按日期区间，父级不混算，无作答为 0 次不是 0%", () => {
+  const state = learningState();
+  state.questions[3] = { ...state.questions[3], tags: [TAG, "英语/时态/过去式"] };
+  const stats = analysisStats(state, TAG, { start: "2026-12-18", end: "2026-12-24" });
+  assert.deepEqual(stats, { attempts: 4, wrong: 2, rate: 50 });
+  const parent = analysisStats(state, "英语/时态", { start: "2026-12-18", end: "2026-12-24" });
+  assert.equal(parent.attempts, 0, "父级路径不是精确标签时不混算子项作答");
+  assert.deepEqual(analysisStats(state, "不存在", { start: "2026-12-18", end: "2026-12-24" }), { attempts: 0, wrong: 0, rate: 0 });
+});
+
+test("K07 笔记摘要：要点优先、跳过标题与来源、模板空态、非模板取首段、120 字截断", () => {
+  assert.equal(topicNotePathOf("英语/时态/现在完成时"), "知识点/英语/时态/现在完成时.md");
+  const template = topicNoteTemplate("英语/时态/现在完成时");
+  assert.equal(notePreview(template), "", "纯模板显示为空，不冒充讲解");
+  const note = "# 现在完成时\n\n来源：\n\n## 简介\n\n分清已结束和仍持续。\n\n## 要点\n\n先找时间终点。\n- 第二条\n\n## 说明与思考\n\n以前只看 for。\n";
+  assert.equal(notePreview(note), "先找时间终点。", "优先取要点第一条非空");
+  assert.equal(notePreview(note.replace("先找时间终点。", "")), "第二条", "要点第一条为空时取下一条");
+  assert.equal(notePreview("# 标题\n\n来源：\n\n## 简介\n\n分清。\n"), "分清。", "没有要点时退到简介");
+  assert.equal(notePreview("# 自定义\n\n**加粗** 与 [[链接]] 和 ![图](x.png)\n\n第二段"), "加粗 与 链接 和 图", "非模板笔记取首段正文并转纯文本");
+  assert.equal(notePreview(""), "");
+  const long = "# t\n\n## 要点\n\n" + "长".repeat(200);
+  assert.equal(notePreview(long).length, 121);
+  assert.ok(notePreview(long).endsWith("…"), "截断明确标识");
+  assert.equal(notePreview("# t\n\n## 要点\n\n" + "短".repeat(120)), "短".repeat(120));
+  assert.equal(notePreview("# t\r\n\r\n## 要点\r\n\r\nCRLF 正文"), "CRLF 正文", "兼容 CRLF");
+});
+
+test("K08 稳定 ID：旧库迁移、frontmatter 解析、对账冲突与移动合并身份保持", () => {
+  const legacy: Knowledge = { paths: ["英语/时态"], causes: {} };
+  const migrated = readKnowledge(legacy);
+  const topic = migrated.topics?.[0];
+  assert.ok(topic?.id.startsWith("top_"), "旧路径启动时补齐 topic_id");
+  assert.deepEqual(migrated.notes, [], "首次迁移不虚构笔记登记");
+
+  const markdown = "\uFEFF---\r\n自定义: 保留\r\nnote_id: n_old\r\ntopic_id: top_old\r\ntopic_path: 英语/旧位置\r\n---\r\n\r\n# 正文\r\n\r\n内容不能改。";
+  const meta = parseKnowledgeNoteMeta(markdown);
+  assert.deepEqual(meta, { note_id: "n_old", topic_id: "top_old", topic_path: "英语/旧位置" });
+  const updated = withKnowledgeNoteMeta(markdown, { note_id: "n_old", topic_id: "top_new", topic_path: "英语/新位置" });
+  assert.match(updated, /自定义: 保留/);
+  assert.match(updated, /topic_id: "top_new"/);
+  assert.match(updated, /内容不能改。/, "frontmatter 更新不改正文");
+
+  const linkedState: NotebookState = {
+    ...learningState(),
+    knowledge: {
+      paths: ["英语/时态"],
+      causes: {},
+      topics: [{ id: "top_1", path: "英语/时态", created_at: "2026-01-01T00:00:00.000Z", status: "active" }],
+      notes: [{ id: "n_1", topic_id: "top_1", preferred_path: "知识点/英语/时态.md", last_seen_path: "知识点/旧目录.md", last_seen_at: null, created_at: "2026-01-01T00:00:00.000Z" }],
+    },
+  };
+  const scanned: ScannedKnowledgeNote[] = [{ file_path: "知识点/新目录.md", note_id: "n_1", topic_id: "top_1", topic_path: "英语/时态" }];
+  const result = reconcileKnowledgeNotes(linkedState, scanned, "2026-12-27T00:00:00.000Z");
+  assert.deepEqual(result.linked, [{ note_id: "n_1", topic_id: "top_1", topic_path: "英语/时态", preferred_path: "知识点/英语/时态.md", last_seen_path: "知识点/新目录.md", external: true }]);
+  assert.equal(result.missing.length, 0);
+  assert.deepEqual(result.conflicts, []);
+  assert.deepEqual(result.drift, []);
+
+  const duplicateScan = [scanned[0], { ...scanned[0], file_path: "知识点/副本.md" }];
+  const duplicate = reconcileKnowledgeNotes(linkedState, duplicateScan, "2026-12-27T00:00:00.000Z");
+  assert.ok(duplicate.conflicts.some(issue => issue.kind === "duplicate_note_id"), "重复 note_id 冲突");
+
+  const mismatchScan = [{ ...scanned[0], topic_id: "top_other" }];
+  const mismatch = reconcileKnowledgeNotes(linkedState, mismatchScan, "2026-12-27T00:00:00.000Z");
+  assert.ok(mismatch.conflicts.some(issue => issue.kind === "ownership_mismatch"), "topic_id 所有权不一致冲突");
+
+  const moved = changeKnowledge(linkedState, { kind: "move", from: "英语/时态", to: "英语/语法/现在完成时" });
+  assert.equal(moved.knowledge.topics?.[0].id, "top_1", "移动保留 topic_id");
+  assert.equal(moved.knowledge.notes?.[0].preferred_path, "知识点/英语/语法/现在完成时.md", "移动更新首选路径缓存");
+  assert.equal(moved.knowledge.notes?.[0].id, "n_1", "移动不改 note_id");
+
+  const duplicateMessage = reconcileKnowledgeNotes(linkedState, duplicateScan, "2026-12-27T00:00:00.000Z")
+    .conflicts.find(issue => issue.kind === "duplicate_note_id");
+  assert.match(duplicateMessage?.message || "", /知识点\/新目录\.md、知识点\/副本\.md/, "重复 note_id 必须列出文件路径");
+
+  const parentPaths = ["英语/时态", "英语/时态/现在", "英语/时态/过去"];
+  const parentState: NotebookState = {
+    ...learningState(),
+    knowledge: {
+      paths: parentPaths,
+      causes: {},
+      topics: parentPaths.map((path, index) => ({ id: `top_${index + 1}`, path, created_at: today, status: "active" as const })),
+      notes: [{
+        id: "n_child", topic_id: "top_2", preferred_path: "知识点/英语/时态/现在.md",
+        last_seen_path: "知识点/英语/时态/现在.md", last_seen_at: null, created_at: today,
+      }],
+    },
+  };
+  const renamed = changeKnowledge(parentState, { kind: "move", from: "英语/时态", to: "英语/语法" });
+  assert.deepEqual(
+    renamed.knowledge.topics?.map(topic => [topic.id, topic.path, topic.status]),
+    [["top_1", "英语/语法", "active"], ["top_2", "英语/语法/现在", "active"], ["top_3", "英语/语法/过去", "active"]],
+    "移动父节点时每个子实体都按 topic_id 续接，不能归档",
+  );
+  assert.equal(renamed.knowledge.notes?.[0].topic_id, "top_2");
+  assert.equal(renamed.knowledge.notes?.[0].preferred_path, "知识点/英语/语法/现在.md");
+
+  const existingNotes = new Set(["知识点/英语/语法/现在.md", "知识点/英语/时态/现在.md"]);
+  const conflicts = planKnowledgeChangeNotes(parentState, { kind: "move", from: "英语/时态", to: "英语/语法" }, existingNotes);
+  assert.ok(conflicts.some(conflict => conflict.kind === "target_exists" && conflict.path === "知识点/英语/语法/现在.md"));
+  assert.ok(conflicts.some(conflict => conflict.kind === "source_exists" && conflict.path === "知识点/英语/时态/现在.md"));
 });
 
 console.log(`\nDomain acceptance passed: ${passed} tests`);

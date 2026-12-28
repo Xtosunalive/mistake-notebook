@@ -17,6 +17,8 @@ interface CardContext {
   selectedDay: string | null;
   collapsed: Set<string>;
   practice: (items: ReviewSessionItem[]) => void;
+  /** K01：点薄弱知识点名称打开共享学习卡，带入当前日期范围与精确标签。 */
+  learn: (tag: string) => void;
   clearDay: () => void;
 }
 
@@ -44,7 +46,7 @@ function weakRow(item: TagStat, count: number): string {
   const practice = `<button class="mn-weak-practice" type="button" data-analysis-tag-practice="${tag}"${count ? "" : " disabled"} aria-label="练习${tag}的 ${count} 道待复习题">练 ${count} 题<span data-icon="chevron-right" aria-hidden="true"></span></button>`;
   return `<div class="mn-weak-row">
     <div class="mn-weak-topic" title="${tag}">
-      <span class="mn-weak-leaf">${escapeHtml(topicName(item.tag))}</span>
+      <button type="button" class="mn-link-button mn-weak-learn" data-analysis-tag-learn="${tag}" aria-label="学习${tag}"><span class="mn-weak-leaf">${escapeHtml(topicName(item.tag))}</span></button>
       ${parent ? `<span class="mn-weak-parent">${escapeHtml(parent)}</span>` : ""}
     </div>
     <span class="mn-weak-rate"><span class="mn-visually-hidden">错误率</span>${item.rate}%</span>
@@ -226,7 +228,12 @@ export class AnalysisCards {
         return;
       }
       if (button.disabled) return;
-      const { tagMetric, analysisTagPractice } = button.dataset;
+      const { tagMetric, analysisTagPractice, analysisTagLearn } = button.dataset;
+      const learnTag = analysisTagLearn;
+      if (learnTag) {
+        actions.learn(learnTag);
+        return;
+      }
       if (tagMetric && tagMetric !== this.metric) {
         this.metric = tagMetric === "rate" ? "rate" : "wrong";
         this.tagState.page = 0;

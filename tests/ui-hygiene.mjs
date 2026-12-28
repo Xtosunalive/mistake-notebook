@@ -16,8 +16,10 @@ const analysisCards = readFileSync(join(sourceRoot, "ui/analysis-cards.ts"), "ut
 const components = readFileSync(join(sourceRoot, "ui/components.ts"), "utf8");
 const modals = readFileSync(join(sourceRoot, "ui/modals.ts"), "utf8");
 const markdown = readFileSync(join(sourceRoot, "adapters/markdown.ts"), "utf8");
+const pluginMain = readFileSync(join(sourceRoot, "main.ts"), "utf8");
 const settings = readFileSync(join(sourceRoot, "settings.ts"), "utf8");
 const settingsTab = readFileSync(join(sourceRoot, "settings-tab.ts"), "utf8");
+const smokeScript = readFileSync(join(root, "tests/obsidian-ui-smoke.mjs"), "utf8");
 // 界面文案来源包含设置页与示例正文：示例会被原样贴进导入框并出现在预览表格里。
 const topicManager = readFileSync(join(sourceRoot, "ui/topic-manager.ts"), "utf8");
 const topicEditor = readFileSync(join(sourceRoot, "ui/topic-editor.ts"), "utf8");
@@ -190,6 +192,22 @@ test("读取与后台扫描失败都有就近重试", () => {
   assert.match(view, /this\.scanError = error instanceof Error/);
 });
 
+test("视觉冒烟还原样例库后关闭恢复期确认框", () => {
+  assert.match(
+    smokeScript,
+    /function restoreVault\(\) \{[\s\S]*?\.mn-confirm-modal \[data-cancel\]/,
+    "视觉冒烟恢复会短暂删除原卷，必须关闭过期清理确认框",
+  );
+});
+
+test("插件卸载时关闭自己的确认框", () => {
+  assert.match(
+    pluginMain,
+    /onunload\(\): void \{[\s\S]*?\.mn-confirm-modal \[data-cancel\]/,
+    "确认框独立于视图生命周期，插件卸载必须取消未决危险操作",
+  );
+});
+
 test("导入草稿覆盖、清空和离开都有守卫", () => {
   assert.match(view, /importDirty/);
   assert.match(view, /replaceImportDraft/);
@@ -280,15 +298,35 @@ test("错题卡片按做题顺序单列排版，不用表格式字段行", () =>
   assert.match(card, /class="mn-question-card/);
   assert.match(card, /class="mn-question-head"/, "题目卡缺少题号信息行");
   assert.match(card, /class="mn-stem-text"/, "题目卡缺少题干");
-  assert.match(card, /class="mn-option/, "题目卡缺少选项条");
-  assert.match(card, /class="mn-answer-panel"/, "题目卡缺少标答面板");
-  assert.match(card, /data-answer-toggle=/, "标答没有做成可切换面板");
+  assert.match(card, /data-practice-question=/, "题目卡必须复用统一复习会话入口");
+  assert.doesNotMatch(card, /class="mn-option|class="mn-answer-field|class="mn-answer-panel/, "随卷错题本不应保留内联答题区");
+  assert.doesNotMatch(card, /data-answer-toggle=|data-auto-judge=|data-manual-judge=/, "随卷错题本不应保留第二套判分入口");
   assert.match(card, /class="mn-tag-row"/, "标签与上次作答应收进灰色胶囊行");
   assert.doesNotMatch(card, /mn-field-row|mn-field-label|mn-answer-details/, "题目卡退回表格式字段行或原生 details");
 
   // 题目卡是页面底色上的单层卡片，内部靠留白分组，不再用横线切行。
   assert.match(allCss, /\.mn-question-card \{[^}]*border-radius: var\(--mn-radius\)/, "错题卡片缺少圆角");
   assert.doesNotMatch(allCss, /\.mn-field-row \{/, "字段行样式应已移除");
+
+  // 已完成模块与题目卡使用同一内容轴，标题、行内容和右侧操作不再错位。
+  assert.match(css.get("notebook.css"), /\.mn-cleared \.mn-card-head \{[^}]*padding: 0 20px/, "已完成标题没有对齐题目卡内容轴");
+  assert.match(css.get("notebook.css"), /\.mn-cleared \.mn-card-head \{[^}]*border-bottom: 0/, "已完成不应在题目卡体系内另加头部切行");
+  assert.match(css.get("notebook.css"), /\.mn-cleared \.mn-card-body \{[^}]*padding: 0 20px 8px/, "已完成内容没有对齐题目卡内容轴");
+  assert.match(css.get("notebook.css"), /\.mn-cleared-row \{[^}]*padding: 12px 0/, "已完成行不应保留二级内边距");
+  assert.match(css.get("notebook.css"), /\.mn-cleared\.is-collapsed \{[^}]*border: var\(--mn-line-transparent\)/, "收起的已完成不应渲染大空壳边框");
+  assert.match(css.get("notebook.css"), /\.mn-cleared\.is-collapsed \{[^}]*background: transparent/, "收起的已完成不应保留卡片底色");
+  assert.match(css.get("notebook.css"), /\.mn-cleared\.is-collapsed \.mn-card-head \{[^}]*width: fit-content/, "收起触发器不应占满整行");
+});
+
+test("本次错因标签点击后完整同步选中态", () => {
+  const start = topicEditor.indexOf("const renderCauses = () => {");
+  const end = topicEditor.indexOf("custom.onkeydown", start);
+  assert.ok(start > 0 && end > start, "找不到错因标签渲染逻辑");
+  const causes = topicEditor.slice(start, end);
+
+  assert.match(causes, /aria-pressed="\$\{this\.causes\.includes\(name\)\}"/, "错因标签缺少可访问选中态");
+  assert.match(causes, /choices\.onclick[\s\S]*renderCauses\(\);/, "错因点击必须重绘完整选中态");
+  assert.doesNotMatch(causes, /choices\.onclick[\s\S]*button\.setAttribute\("aria-pressed"/, "错因点击不能只更新单个按钮属性");
 });
 
 test("颜色字面量与派生色只能出现在令牌源", () => {
@@ -768,7 +806,7 @@ test("会话控制与完成闭环：跳过、暂停续播、完成汇总与手�
   // S3 完成汇总与错题再练。
   assert.match(view, /private async commitFinishedSession\(/, "缺少统一完成落点");
   assert.match(view, /const wrongItems = wrongRetryItems\(this\.state, session\);/, "完成汇总需要计算错题重练子集");
-  assert.match(view, /if \(summary\.processed > 0\) \{\s*this\.reviewSummary = \{ summary, wrongItems \};/, "有处理结果才进入汇总");
+  assert.match(view, /if \(summary\.processed > 0\) \{\s*this\.reviewSummary = \{ summary, wrongItems, session \};/, "有处理结果才进入汇总，并保留本轮会话给 K04 / K05");
   assert.match(view, /await this\.store\.completeRound\(\);/, "有作答时沿用现有 completeRound 写轮次");
   assert.match(view, /private renderReviewSummary\(\): void/, "缺少完成汇总页面");
   assert.match(view, /class="mn-receipt"[\s\S]*?class="mn-receipt-stamp">已完成[\s\S]*?本轮复习小票[\s\S]*?mn-receipt-line[\s\S]*?本轮共练/, "完成汇总需要按原型实现成本轮复习小票");
@@ -860,4 +898,117 @@ test("UI/UX 第三步：分析页口径联动与全列表自适应分页", () =>
   assert.match(allCss, /\.mn-pager \{/, "缺少共享分页条样式");
   assert.match(allCss, /\.mn-root button\.mn-weak-practice \{/, "缺少薄弱行无框练习按钮样式");
   assert.match(allCss, /\.mn-root \.mn-analysis-tools button\.mn-seg-btn\[data-tip\]::after/, "缺少优先复习页签规则浮层样式");
+});
+
+test("知识点学习 K01–K08：共享学习卡、四入口、换题语义、笔记保护与样式令牌", () => {
+  const learning = readFileSync(join(sourceRoot, "ui/knowledge-learning.ts"), "utf8");
+  const domain = readFileSync(join(sourceRoot, "domain/knowledge-learning.ts"), "utf8");
+  const knowledgeNotes = readFileSync(join(sourceRoot, "domain/knowledge-notes.ts"), "utf8");
+  const store = readFileSync(join(sourceRoot, "adapters/store.ts"), "utf8");
+  const learningCss = css.get("knowledge-learning.css");
+  const feedbackStart = view.indexOf("private renderReviewSession(): void {");
+  const feedback = view.slice(feedbackStart, view.indexOf("private submitReviewAnswer("));
+
+  // K01 四入口都走同一个 openLearning → KnowledgeLearningModal，不各自复制布局。
+  assert.match(learning, /export class KnowledgeLearningModal extends AppModal/, "学习卡必须复用 AppModal");
+  assert.match(learning, /size: "lg", className: "mn-learn"/, "学习卡使用 lg 档");
+  assert.match(view, /private openLearning\(/, "缺少学习卡统一入口");
+  assert.match(view, /const revision = this\.store\.stateRevision;[\s\S]*?isStale: \(\) => folder !== this\.store\.dataFolder \|\| revision !== this\.store\.stateRevision/, "换题过期判断必须用业务版本，不用对象身份");
+  for (const source of ["review", "receipt", "analysis", "topic"]) {
+    assert.match(view, new RegExp(`source: "${source}"`), `缺少 ${source} 来处的学习入口`);
+  }
+  assert.match(feedback, /annotationRow\(question, this\.state\.knowledge, attemptId, submitted\)/, "答题反馈区只在提交后暴露学习入口");
+  assert.match(topicEditor, /data-learn-topic/, "提交后知识点名要成为可访问的学习入口");
+  assert.match(view, /"\[data-learn-topic\]", "click", \(button, event\) => \{\s*event\.stopPropagation\(\);\s*if \(!this\.reviewSession\?\.submitted\) return;/, "未提交时不得打开学习材料");
+  assert.match(view, /data-summary-topic/, "本轮小票缺少本轮错过的知识点入口");
+  assert.match(view, /receiptTopics\(this\.state, session\)/, "小票分组必须从本轮会话派生");
+  assert.match(view, /missed\.slice\(0, 3\)/, "小票默认最多三项");
+  assert.match(view, /data-summary-topics-more/, "其余项要可展开");
+  assert.match(view, /exclude: processedQids\(session\)/, "从汇总进入要排除整轮出现过的题");
+  assert.match(analysisCards, /data-analysis-tag-learn/, "薄弱知识点名称缺少学习入口");
+  assert.match(analysisCards, /actions\.practice\(tagQueueItems\(state, analysisTagPractice\)/, "原「练 N 题」直达练习必须保留");
+  assert.match(topicManager, /data-topic-learn/, "知识点管理缺少学习入口");
+  assert.match(topicManager, /学习这个知识点/, "管理入口文案");
+  assert.match(topicManager, /this\.learning = this\.learn\(path,\s*host,\s*returnToManager\)/, "管理入口未接到嵌入式学习卡");
+  assert.doesNotMatch(topicManager.split("data-topic-learn")[1], /this\.close\(\);\s*this\.learn\(/, "管理学习卡不得关闭管理器");
+  assert.match(topicManager, /if \(!this\.learning\) this\.select\(this\.path, true, true\);/, "resize 不得卸载已打开学习卡");
+
+  // K02 来源行：日期、题号、作答、判定；无解析诚实空态；错因只来自 knowledge.causes。
+  assert.match(learning, /knowledge\.causes\[anchor\.attempt\.attempt_id\]/, "本次错因只能来自对应错误作答的 causes");
+  assert.match(learning, /这道题暂无解析/, "无解析要诚实空态");
+  assert.match(learning, /当前答案/, "题库答案要标为当前答案");
+  assert.match(learning, /手动标记/, "手动判分未填答案时显示手动标记");
+  assert.match(learning, /原题已移除/, "历史题移除要注明");
+  assert.doesNotMatch(learning, /掌握\s*\d+%|掌握度/, "学习卡不得展示掌握度推断");
+
+  // K03 看对照才揭晓；没有对照显示原因；父级不拼对照。
+  assert.match(learning, /data-learn-reveal[\s\S]*?aria-expanded=/, "对照需要显式看对照与 aria-expanded");
+  assert.match(learning, /还没有另一道已作答的相关题/, "无对照要说明原因");
+  assert.match(learning, /两道题里，哪个条件变了/, "有对照时的思考提示");
+  assert.match(learning, /如果只改一个条件，答案还成立吗/, "无对照时的思考提示");
+  assert.match(domain, /const differs = attempt\.is_correct === anchorWrong;/, "对照优先与锚题判定不同");
+  assert.match(domain, /if \(!tag \|\| !anchor\) return null;/, "无锚题或父级不选对照");
+  assert.match(view, /session\.outcomes\[entry\.qid\] === "skipped"/, "对照要排除本轮已跳过的题");
+
+  // K05 换一道试试：仅非答题来处且有锚题有候选；文案区分未作答 / 待复习；无候选不放宽。
+  assert.match(learning, /this\.entry\.source !== "review" && Boolean\(model\.anchor\) && model\.practice\.kind === "candidate"/, "答题中主按钮始终为返回第 N 题");
+  assert.match(learning, /label: "换一道试试"/, "缺少换一道试试");
+  assert.match(learning, /未作答题，提交后记入正常作答/, "未作答题提示");
+  assert.match(learning, /另一道待复习题，提交后记入正常作答/, "待复习题提示");
+  assert.match(learning, /暂时没有另一道合适的题/, "无候选要诚实");
+  assert.match(domain, /const attempted = new Set\(state\.attempts\.map\(\(attempt\) => attempt\.qid\)\);/, "未作答优先");
+  assert.match(domain, /card\.status === "mastered" \|\| card\.status === "archived"/, "已掌握与已归档排除");
+  assert.match(view, /onPractice: \(item\) => \{[\s\S]*?this\.startReviewSubset\(\[item\]\)/, "换题必须进入现有单题复习，沿用替换确认");
+
+  // K06 Esc / A–D 在弹窗内消化，不穿透；关闭回到触发控件。
+  assert.match(learning, /this\.contentEl\.addEventListener\("keydown", \(event\) => this\.view\.trapKeys\(event\)\)/, "按键拦截要覆盖整个弹窗而非只正文");
+  assert.match(learning, /host\.addEventListener\("keydown", this\.keydownHandler\)/, "内嵌学习卡也要拦截按键");
+  assert.match(learning, /if \(key === "Escape"\) \{[\s\S]*?event\.stopPropagation\(\);[\s\S]*?this\.close\(\);/, "Esc 只关学习卡");
+  assert.match(learning, /private async openNote\(path: string\)[\s\S]*?trapKeys\(event: KeyboardEvent\): void \{[\s\S]*?event\.preventDefault\(\);\s*event\.stopPropagation\(\);/, "作答字母不得穿透");
+  assert.match(learning, /window\.setTimeout\(\(\) => \{\s*if \(trigger\?\.isConnected\) trigger\.focus\(\{ preventScroll: true \}\);/, "关闭后焦点回到触发控件（延后一帧，晚于宿主还焦）");
+  assert.match(learning, /isStale/, "题库变化后行动前要复核");
+
+  // K07 笔记：只读预览、120 字、独立标签打开原文、新建需确认且经 store 串行。
+  assert.match(learning, /notePreview\(snapshot\.content \|\| ""\)/, "笔记摘要要走纯函数提取");
+  assert.match(domain, /export function notePreview\(markdown: string, limit = 120\)/, "摘要上限 120 字");
+  assert.match(learning, /getLeaf\("tab"\)\.openFile/, "打开原文要在独立工作区标签");
+  assert.match(learning, /new ConfirmActionModal\(\s*this\.app,\s*"新建知识点笔记？"/, "新建笔记必须确认");
+  assert.match(learning, /snapshot\.message \|\| "还没有知识点笔记。"/, "任何来处缺笔记都可经确认新建");
+  assert.match(learning, /这篇笔记还没写内容/, "纯模板空态");
+  assert.match(learning, /笔记读取失败，请重试/, "读失败不当成不存在");
+  assert.match(store, /async createTopicNote\(path: string, content: string\): Promise<TFile> \{[\s\S]*?return this\.serialize\(async \(\) => \{/, "新建笔记必须走串行队列");
+  assert.match(store, /已存在，未覆盖/, "新建不得覆盖");
+  assert.match(store, /async readTopicNote\(path: string\): Promise<TopicNoteSnapshot>/, "读取笔记必须返回稳定 ID 对账快照");
+  assert.match(store, /async adoptTopicNote\(path: string, filePath: string\): Promise<TFile>/, "认领必须显式确认并走串行队列");
+  assert.match(store, /get stateRevision\(\): number/, "Store 暴露业务数据版本供打开态复核");
+  assert.match(store, /知识点登记表的自动修复不算/, "登记表修复不得误判业务数据更新");
+  assert.match(learning, /data-learn-note-adopt/, "待认领笔记要显式展示");
+  assert.match(learning, /笔记关联有冲突，插件不会自动选择。/, "冲突不能静默选择");
+  assert.match(learning, /笔记路径已移动，仍按笔记 ID 关联。/, "外部路径要解释仍保持关联");
+  assert.match(learning, /noteState === "missing_registered"[\s\S]*?重新检查/, "登记缺失不得诱导新建，必须给重试");
+  assert.doesNotMatch(learning.split('noteState === "unclaimed"')[1].split('noteState === "missing"')[0], /data-learn-note-create/, "待认领时不得同时提供新建入口");
+  assert.match(learning, /private confirmOpen = false;/, "确认框要做打开态互斥");
+  assert.doesNotMatch(learning, /vault\.create\(|vault\.modify\(/, "UI 不得直接写文件");
+  assert.doesNotMatch(topicManager, /vault\.create\(|vault\.modify\(/, "知识点管理不得直接写文件");
+  assert.match(view, /private manageTopics\(\): void \{[\s\S]*?this\.store\.createTopicNote\(path, content\)/, "知识点管理新建笔记必须注入 store");
+  assert.match(view, /if \(this\.reviewSession\) this\.pauseReviewSession\("notebook", true\);\s*this\.jumpToNotebook/, "复习会话打开原卷必须显式暂停并保留进度");
+
+  // K08 稳定 ID：frontmatter 是证据，路径只是缓存；移动/合并不改实体身份，冲突只暴露。
+  assert.doesNotMatch(store, /planKnowledgeChangeNotes/, "旧路径阻塞逻辑必须整链移除");
+  assert.match(topicManager, /planKnowledgeChangeNotes\(/, "移动合并前必须接入笔记路径预检");
+  assert.match(topicManager, /知识点笔记保护已阻止本次变更/, "高风险笔记冲突要阻止保存");
+  assert.match(store, /await this\.persist\(next\);\s*if \(change\.kind === "move" \|\| change\.kind === "merge"\) await this\.reconcileTopicNotes\(\);/, "移动合并后要重新对账");
+  assert.match(knowledgeNotes, /frontmatter 是关联证据，数据库登记表是可修复缓存。/, "稳定 ID 语义要写在核心对账器");
+  assert.match(knowledgeNotes, /kind: "duplicate_note_id" \| "duplicate_topic_link" \| "ownership_mismatch" \| "unknown_topic"/, "四类冲突都要建模");
+  assert.match(learning, /noteState === "conflict"[\s\S]*?笔记关联有冲突，插件不会自动选择。/, "学习卡要呈现冲突");
+
+  // 样式：主栏 + 侧栏层级、窄屏单列、令牌与按钮选择器。
+  assert.match(learningCss, /\.mn-learn-layout \{[^}]*grid-template-columns: minmax\(0, 1\.9fr\) minmax\(0, 1fr\)/, "桌面为主栏加窄侧栏");
+  assert.match(learningCss, /\.mn-learn-side \{[^}]*border-left: var\(--mn-line\)/, "侧栏用分隔线区分");
+  assert.match(learningCss, /@media \(max-width: 700px\)[\s\S]*?\.mn-learn-layout \{[^}]*grid-template-columns: minmax\(0, 1fr\)/, "窄屏单列");
+  assert.match(learningCss, /\.mn-learn-thought \{[^}]*background: var\(--mn-accent-soft\)/, "思考提示走强调软底令牌");
+  assert.match(css.get("index.css"), /@import "\.\/knowledge-learning\.css";/, "学习卡样式要经 index.css 挂载");
+  assert.doesNotMatch(learningCss, /\.mn-(?:cover|photo)/, "不得复活旧封面 / 照片样式");
+  assert.match(view, /class="mn-receipt-topics"[\s\S]*?本轮错过的知识点/, "小票下方行动区");
+  assert.match(css.get("notebook.css") + learningCss, /\.mn-receipt-topics \{/);
 });

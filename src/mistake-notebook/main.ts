@@ -10,6 +10,11 @@ export default class MistakeNotebookPlugin extends Plugin {
   settings: MistakeNotebookSettings = { ...DEFAULT_SETTINGS };
   store!: MistakeNotebookStore;
 
+  onunload(): void {
+    document.querySelectorAll<HTMLElement>(".mn-confirm-modal [data-cancel]")
+      .forEach(button => button.click());
+  }
+
   async onload(): Promise<void> {
     await this.loadSettings();
     this.store = new MistakeNotebookStore(this.app, () => this.settings, message => new Notice(message, 9000));
