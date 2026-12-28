@@ -3,6 +3,36 @@
 本文件记录 `mistake-notebook`（错题本）插件的迭代与变更记录。
 新增功能时请在顶部追加一条。
 
+## [2.2.0](https://github.com/Xtosunalive/mistake-notebook/compare/v2.1.0...v2.2.0) (2026-12-28)
+
+
+### Features
+
+* **analysis:** 作答统计改用 Chart.js 折线图 ([#21](https://github.com/Xtosunalive/mistake-notebook/issues/21)) ([7980f44](https://github.com/Xtosunalive/mistake-notebook/commit/7980f44dd911d840aa769a6b681a428617b5b99132fc75e0d651c0216e230143))
+* Mose-Isolate 主题与骨架样式 ([#39](https://github.com/Xtosunalive/mistake-notebook/issues/39)) ([#40](https://github.com/Xtosunalive/mistake-notebook/issues/40)) ([d4a022e](https://github.com/Xtosunalive/mistake-notebook/commit/d4a022ea9c31ee42ef87620533a4922b2554f456fb1313d2665ba03f72159a36))
+* UI/UX 迭代第三步——分析页口径联动与自适应分页 ([#43](https://github.com/Xtosunalive/mistake-notebook/issues/43)) ([#44](https://github.com/Xtosunalive/mistake-notebook/issues/44)) ([3571434](https://github.com/Xtosunalive/mistake-notebook/commit/35714348b3ec4b83c1b84241464c2c7e5f2e722ca04cbb1d8e3f39513f1859cb))
+* UI/UX 迭代第二步——页签、筛选与入口 ([#41](https://github.com/Xtosunalive/mistake-notebook/issues/41)) ([#42](https://github.com/Xtosunalive/mistake-notebook/issues/42)) ([46452cb](https://github.com/Xtosunalive/mistake-notebook/commit/46452cb92444cc29e86c6ca05e76c4ecfefcb824cac5286d849d4bc998b29c28))
+* 升级薄弱知识点排行和优先处理题单 ([#27](https://github.com/Xtosunalive/mistake-notebook/issues/27)) ([#28](https://github.com/Xtosunalive/mistake-notebook/issues/28)) ([6f19f2d](https://github.com/Xtosunalive/mistake-notebook/commit/6f19f2d013b64785c97d1e9ee444e8051292e959d08c577b86fb3537bdb6ad6d))
+* 学习分析折线图对齐原型 ([#50](https://github.com/Xtosunalive/mistake-notebook/issues/50)) ([#51](https://github.com/Xtosunalive/mistake-notebook/issues/51)) ([7c2ca0a](https://github.com/Xtosunalive/mistake-notebook/commit/7c2ca0a550f2f24e30c68e91187e7235d5a95a626b087169de181452d7d8cc7f))
+* 汇总改为原型小票并移除复习会话封面 ([#46](https://github.com/Xtosunalive/mistake-notebook/issues/46)) ([#47](https://github.com/Xtosunalive/mistake-notebook/issues/47)) ([afea99a](https://github.com/Xtosunalive/mistake-notebook/commit/afea99a9b8adae036e8a220bb67fd1316257550d5f7abcfd999246f0fb6db199))
+* 知识点学习首版与稳定笔记关联 ([#56](https://github.com/Xtosunalive/mistake-notebook/issues/56)) ([34ff0e2](https://github.com/Xtosunalive/mistake-notebook/commit/34ff0e26d81cc0a0732b18e636ed40affa352fda294c76ced85bb5eacc9b946c))
+* 知识点管理增加知识点笔记入口 ([#54](https://github.com/Xtosunalive/mistake-notebook/issues/54)) ([#55](https://github.com/Xtosunalive/mistake-notebook/issues/55)) ([f26113a](https://github.com/Xtosunalive/mistake-notebook/commit/f26113a6e819fcbe33cf7ada730b7630dbf31f76a2cf341ed8c975e0c20ab340))
+* 题库、知识点自动整理与人工复核、逐次错因和自主练习 ([#29](https://github.com/Xtosunalive/mistake-notebook/issues/29), [#31](https://github.com/Xtosunalive/mistake-notebook/issues/31), [#32](https://github.com/Xtosunalive/mistake-notebook/issues/32)) ([#30](https://github.com/Xtosunalive/mistake-notebook/issues/30)) ([d1f22f8](https://github.com/Xtosunalive/mistake-notebook/commit/d1f22f80221c67c534ef5b972bb74f35a5d8bae9065e54bc5e7764dca14f6b89))
+
+
+### Bug Fixes
+
+* harden note migrations and screenshot guards ([#59](https://github.com/Xtosunalive/mistake-notebook/issues/59)) ([6023bf3](https://github.com/Xtosunalive/mistake-notebook/commit/6023bf386577986ef09d62a777c45e300bc49e79f30f37838a93dd3ee1480ee7)), closes [#57](https://github.com/Xtosunalive/mistake-notebook/issues/57)
+* protect knowledge notes and review flows ([#58](https://github.com/Xtosunalive/mistake-notebook/issues/58)) ([1b1a0b3](https://github.com/Xtosunalive/mistake-notebook/commit/1b1a0b305d7edcc5b62c7f60784922176e8e38521b5147f8b1c2e272d2032a5c))
+* 今日复习页去掉重复页名标题 ([#52](https://github.com/Xtosunalive/mistake-notebook/issues/52)) ([#53](https://github.com/Xtosunalive/mistake-notebook/issues/53)) ([42074ee](https://github.com/Xtosunalive/mistake-notebook/commit/42074ee9cfb6c2343a4c6c60f990b258130766410efc2d87f85a422ba58cacdc))
+* 保护原卷与作答记录，统一判分并优化搜索和学习分析 ([#26](https://github.com/Xtosunalive/mistake-notebook/issues/26)) ([342b61c](https://github.com/Xtosunalive/mistake-notebook/commit/342b61c8c592c59d7d61535779081de7b367a899d7358725928609efff233aed))
+* 学习分析折线图按日期整列点选 ([#48](https://github.com/Xtosunalive/mistake-notebook/issues/48)) ([#49](https://github.com/Xtosunalive/mistake-notebook/issues/49)) ([fd0ff31](https://github.com/Xtosunalive/mistake-notebook/commit/fd0ff31b6e5a0bd57a319fab5ce91f95c091689f7792c46c0e48cdc790a78c8c))
+* 对齐薄弱知识点的题数与错误率，展示优先复习的最近作答 ([#33](https://github.com/Xtosunalive/mistake-notebook/issues/33)) ([#36](https://github.com/Xtosunalive/mistake-notebook/issues/36)) ([8a395c6](https://github.com/Xtosunalive/mistake-notebook/commit/8a395c672d196e066b0fdf9b23efd829a11b1410224ca2e113f83fd270b961c3))
+* 将模型设置入口移到插件设置页末尾 ([#38](https://github.com/Xtosunalive/mistake-notebook/issues/38)) ([eac52e2](https://github.com/Xtosunalive/mistake-notebook/commit/eac52e27c32a718728edda6bb17cd4d6a3d068c6411eca32cbabbd33edbe781e))
+* 精简界面文案、调整 AI 整理弹窗和学习分析首屏 ([#33](https://github.com/Xtosunalive/mistake-notebook/issues/33)) ([#34](https://github.com/Xtosunalive/mistake-notebook/issues/34)) ([80521ce](https://github.com/Xtosunalive/mistake-notebook/commit/80521ce1d30f6f6d4f45cc51003706cd35452ad3a7513548b7e3f2504e427832))
+* 精简题库和学习分析操作，支持 AI 失败后直接重试 ([#33](https://github.com/Xtosunalive/mistake-notebook/issues/33)) ([#35](https://github.com/Xtosunalive/mistake-notebook/issues/35)) ([4ddbe38](https://github.com/Xtosunalive/mistake-notebook/commit/4ddbe385a13cb91237a557e4ac0ebd1978339aded97f8fb9e8e963a3dfad02fd))
+* 重算每日统计并支持清理无对应题目的历史作答 ([#37](https://github.com/Xtosunalive/mistake-notebook/issues/37)) ([a96a0dc](https://github.com/Xtosunalive/mistake-notebook/commit/a96a0dc5961e1923baa8fe9747c1464c7737327b964652d4408a4ee894b59ce3))
+
 ## [2.1.0](https://github.com/Xtosunalive/mistake-notebook/compare/v2.0.0...v2.1.0) (2026-12-25)
 
 
