@@ -1,4 +1,4 @@
-/* 知识点学习卡：主栏承担「这次错误、对照、想一想」，窄侧栏放笔记与相关题目。 */
+/* 知识点学习卡：单列只留决策信息；解析、笔记和对照默认收起。 */
 .mn-modal.mn-learn {
   max-height: min(84vh, 780px);
 }
@@ -38,25 +38,6 @@
   overflow-wrap: anywhere;
 }
 
-.mn-learn-path,
-.mn-learn-source {
-  color: var(--mn-muted);
-  font-size: var(--mn-font-xs);
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-
-.mn-learn-source {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 4px;
-}
-
-.mn-learn-source svg {
-  flex: 0 0 auto;
-}
-
 .mn-modal button.mn-learn-close {
   flex: 0 0 auto;
 }
@@ -68,7 +49,7 @@
 
 .mn-learn-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .mn-learn-main {
@@ -78,26 +59,11 @@
   padding: 20px 24px 24px;
 }
 
-.mn-learn-side {
-  display: grid;
-  align-content: start;
-  gap: 20px;
-  min-width: 0;
-  padding: 20px 20px 24px;
-  border-left: var(--mn-line);
-  background: var(--mn-surface-alt);
-}
-
 .mn-learn-section,
-.mn-learn-side-section {
+.mn-learn-notes {
   display: grid;
   gap: 10px;
   min-width: 0;
-}
-
-.mn-learn-side-section + .mn-learn-side-section {
-  padding-top: 20px;
-  border-top: var(--mn-line);
 }
 
 .mn-learn-heading {
@@ -156,11 +122,6 @@
   overflow-wrap: anywhere;
 }
 
-.mn-learn-answer.is-wrong strong {
-  color: var(--mn-danger);
-  text-decoration: line-through;
-}
-
 .mn-learn-label {
   color: var(--mn-muted);
   font-size: var(--mn-font-xs);
@@ -179,6 +140,11 @@
   line-height: 1.75;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .mn-learn-explain {
@@ -187,11 +153,6 @@
   padding: 10px 12px;
   border-radius: var(--mn-radius-sm);
   background: var(--mn-surface-alt);
-}
-
-.mn-learn-side .mn-learn-explain,
-.mn-learn-side .mn-learn-empty {
-  background: transparent;
 }
 
 .mn-learn-empty {
@@ -209,28 +170,95 @@
   gap: 8px;
 }
 
+.mn-modal .mn-learn-fold,
+.mn-modal button.mn-learn-fold {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  padding: 10px 2px;
+  border: 0;
+  background: transparent;
+  box-shadow: var(--mn-inset-shadow);
+  color: var(--mn-text);
+  font: inherit;
+  font-size: var(--mn-font-sm);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mn-learn-fold-side {
+  margin-left: auto;
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+  font-weight: 400;
+}
+
+.mn-learn-compare-row {
+  border-top: var(--mn-line-dotted);
+}
+
+.mn-modal button.mn-learn-compare-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 4px;
+  border: 0;
+  color: var(--mn-text);
+  background: transparent;
+  box-shadow: var(--mn-shadow);
+  font: inherit;
+  font-size: var(--mn-font-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.mn-modal button.mn-learn-compare-detail {
+  justify-self: start;
+  height: auto;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+  text-align: left;
+}
+
+.mn-modal button.mn-learn-compare-top:hover {
+  background: var(--mn-hover);
+}
+
+.mn-learn-compare-stem {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mn-learn-compare-result {
+  flex: 0 0 auto;
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+}
+
+.mn-learn-compare-panel {
+  display: grid;
+  gap: 10px;
+  padding: 0 4px 12px;
+}
+
 .mn-learn-unfold {
   display: grid;
   gap: 10px;
   padding-top: 10px;
   border-top: var(--mn-line-dotted);
-}
-
-.mn-learn-thought {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 12px 14px;
-  border-radius: var(--mn-radius-sm);
-  color: var(--mn-accent-soft-fg);
-  background: var(--mn-accent-soft);
-  font-size: var(--mn-font-sm);
-  line-height: 1.6;
-}
-
-.mn-learn-thought svg {
-  flex: 0 0 auto;
-  margin-top: 4px;
 }
 
 .mn-learn-note-path {
@@ -240,50 +268,8 @@
   overflow-wrap: anywhere;
 }
 
-.mn-modal .mn-learn-side button.mn-link-button {
+.mn-modal .mn-learn button.mn-link-button {
   justify-self: start;
-}
-
-.mn-learn-related-list {
-  display: grid;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.mn-learn-related-list li {
-  display: grid;
-  gap: 2px;
-  padding-top: 6px;
-  border-top: var(--mn-line-dotted);
-}
-
-.mn-modal button.mn-learn-related-item {
-  display: grid;
-  justify-items: start;
-  gap: 2px;
-  width: 100%;
-  height: auto;
-  padding: 4px 6px;
-  text-align: left;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-.mn-modal button.mn-learn-related-item span {
-  font-size: var(--mn-font-xs);
-}
-
-.mn-modal button.mn-learn-related-item small {
-  color: var(--mn-muted);
-  font-size: var(--mn-font-xs);
-  line-height: 1.5;
-}
-
-.mn-learn-related-status {
-  color: var(--mn-muted);
-  font-size: var(--mn-font-xs);
 }
 
 .mn-learn .mn-app-modal-foot {
@@ -309,14 +295,8 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .mn-learn-main,
-  .mn-learn-side {
+  .mn-learn-main {
     padding: 16px;
-  }
-
-  .mn-learn-side {
-    border-left: 0;
-    border-top: var(--mn-line);
   }
 
   .mn-learn .mn-app-modal-head {

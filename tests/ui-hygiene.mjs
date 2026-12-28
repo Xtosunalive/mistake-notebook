@@ -160,8 +160,8 @@ test("状态零彩底且无左侧装饰竖条", () => {
       if (fill) assert.doesNotMatch(fill[1], /var\(--mn-(?:success|danger|warning)/, `${file} 的 ${selector.trim()} 用状态色做底：${fill[1].trim()}`);
     }
   }
-  assert.match(components, /mn-status/);
-  assert.match(components, /<i aria-hidden="true"><\/i>/);
+  assert.match(components, /mn-plain-status/);
+  assert.doesNotMatch(components, /<i aria-hidden="true"><\/i>/);
 });
 
 test("可读文字不使用最弱文字色", () => {
@@ -289,33 +289,17 @@ test("按钮统一走共享组件，标签完整展示并支持搜索与分页",
   assert.doesNotMatch(css.get("analysis.css"), /\.mn-weak-leaf \{[^}]*text-overflow: ellipsis/, "知识点叶子名称不能再省略截断");
 });
 
-test("错题卡片按做题顺序单列排版，不用表格式字段行", () => {
-  const start = view.indexOf("private notebookCardHtml");
-  const end = view.indexOf("private renderNotebook");
-  assert.ok(start > 0 && end > start, "找不到 notebookCardHtml 模板");
-  const card = view.slice(start, end);
-
-  assert.match(card, /class="mn-question-card/);
-  assert.match(card, /class="mn-question-head"/, "题目卡缺少题号信息行");
-  assert.match(card, /class="mn-stem-text"/, "题目卡缺少题干");
-  assert.match(card, /data-practice-question=/, "题目卡必须复用统一复习会话入口");
-  assert.doesNotMatch(card, /class="mn-option|class="mn-answer-field|class="mn-answer-panel/, "随卷错题本不应保留内联答题区");
-  assert.doesNotMatch(card, /data-answer-toggle=|data-auto-judge=|data-manual-judge=/, "随卷错题本不应保留第二套判分入口");
-  assert.match(card, /class="mn-tag-row"/, "标签与上次作答应收进灰色胶囊行");
-  assert.doesNotMatch(card, /mn-field-row|mn-field-label|mn-answer-details/, "题目卡退回表格式字段行或原生 details");
-
-  // 题目卡是页面底色上的单层卡片，内部靠留白分组，不再用横线切行。
-  assert.match(allCss, /\.mn-question-card \{[^}]*border-radius: var\(--mn-radius\)/, "错题卡片缺少圆角");
-  assert.doesNotMatch(allCss, /\.mn-field-row \{/, "字段行样式应已移除");
-
-  // 已完成模块与题目卡使用同一内容轴，标题、行内容和右侧操作不再错位。
-  assert.match(css.get("notebook.css"), /\.mn-cleared \.mn-card-head \{[^}]*padding: 0 20px/, "已完成标题没有对齐题目卡内容轴");
-  assert.match(css.get("notebook.css"), /\.mn-cleared \.mn-card-head \{[^}]*border-bottom: 0/, "已完成不应在题目卡体系内另加头部切行");
-  assert.match(css.get("notebook.css"), /\.mn-cleared \.mn-card-body \{[^}]*padding: 0 20px 8px/, "已完成内容没有对齐题目卡内容轴");
-  assert.match(css.get("notebook.css"), /\.mn-cleared-row \{[^}]*padding: 12px 0/, "已完成行不应保留二级内边距");
-  assert.match(css.get("notebook.css"), /\.mn-cleared\.is-collapsed \{[^}]*border: var\(--mn-line-transparent\)/, "收起的已完成不应渲染大空壳边框");
-  assert.match(css.get("notebook.css"), /\.mn-cleared\.is-collapsed \{[^}]*background: transparent/, "收起的已完成不应保留卡片底色");
-  assert.match(css.get("notebook.css"), /\.mn-cleared\.is-collapsed \.mn-card-head \{[^}]*width: fit-content/, "收起触发器不应占满整行");
+test("题库合并为单列表，行内只保留题干与灰字来源", () => {
+  assert.match(library, /view: "list" \| "notebook"/);
+  assert.match(library, /class="mn-library-row"/);
+  assert.match(library, /class="mn-question-link"/);
+  assert.match(library, /class="mn-library-info"/);
+  assert.doesNotMatch(library, /data-library-mode|notebookCardHtml|mn-field-row|mn-question-card/);
+  assert.match(library, /data-manage-topics/);
+  assert.match(library, /data-library-view="list"/);
+  assert.match(library, /data-library-view="notebook"/);
+  assert.doesNotMatch(library, /class="mn-question-type|statusPill\(|resultStatus\(/);
+  assert.match(css.get("library.css"), /\.mn-library-row \{/);
 });
 
 test("本次错因标签点击后完整同步选中态", () => {
@@ -549,10 +533,11 @@ test("数字与入口文案自解释：不许出现裸分数，同一动作只�
 
   // 作答记录、查看原卷、原卷、错题本笔记统一为图标按钮，靠 aria-label/title 提供一致名称。
   const historyButtons = view.match(/iconButton\(\{ icon: "history", label: "作答记录"/g) || [];
-  assert.ok(historyButtons.length >= 4, "作答记录图标入口少于 4 处，模板可能被改坏");
+  assert.ok(historyButtons.length >= 2, "作答记录图标入口少于 2 处，模板可能被改坏");
   assert.doesNotMatch(view, />作答记录<|>查看原卷<|>错题本笔记<|>原卷</, "文档与记录按钮仍残留文字，应只保留图标");
   assert.doesNotMatch(view, /<select\b/, "原生 select 必须替换为统一封装的 mn-dropdown");
-  assert.match(view, /class="mn-dropdown mn-paper-dropdown"|className: "mn-paper-dropdown"/, "卷子选择器应使用自定义下拉列表");
+  assert.match(view, /private dropdownHtml\(/, "缺少统一封装的自定义下拉列表");
+  assert.match(view, /className: "mn-vault-paper-dropdown"/, "卷子选择器应使用自定义下拉列表");
   assert.match(view, /filterPopover\(\{/, "筛选应使用统一筛选弹层组件");
   assert.doesNotMatch(view, /mn-tag-dropdown/, "标签筛选已收进筛选弹层，不再保留常驻下拉");
 });
@@ -576,13 +561,13 @@ test("今日复习合并错题队列，只保留主入口和文件契约", () =>
   assert.match(view, /taskRow\(\{\s*className: "mn-bank-row"/, "待复习列表应复用共享 taskRow 组件");
   assert.match(allCss, /\.mn-root \.mn-task-index,[\s\S]*?\.mn-modal \.mn-task-index \{[^}]*min-width: 20px[^}]*white-space: nowrap/, "待办任务行左侧应只显示题号数字");
   assert.match(allCss, /\.mn-task-src \{[^}]*order: 3[^}]*margin-left: 24px/, "待办任务行来源需要缩进到正文下方");
-  assert.match(allCss, /\.mn-task-due \{[^}]*border-radius: var\(--mn-radius-pill\)/, "待办任务胶囊需要药丸圆角");
+  assert.match(allCss, /\.mn-task-due \{[^}]*padding: 0/, "待办到期应降为纯文字，不保留胶囊内边距");
   assert.match(allCss, /\.mn-root button\.mn-button\.mn-nav-import \{[^}]*height: var\(--mn-control-height-sm\)/, "主导航导入主按钮需要与工具图标同高");
   assert.match(allCss, /\.mn-root button\.mn-button\.mn-nav-import\.is-active \{[^}]*background: var\(--mn-surface-alt\)/, "导入页激活时导入按钮应降为次级态");
   assert.match(view, /mn-nav-import"\)\) \{[\s\S]*?mn-primary[\s\S]*?mn-subtle/, "导入页激活时需要切换导入按钮的主次态");
 
   const importStart = view.indexOf("private renderImport");
-  const importEnd = view.indexOf("private notebookCardHtml");
+  const importEnd = view.indexOf("private renderLibrary");
   const importView = view.slice(importStart, importEnd);
   assert.doesNotMatch(importView, /mn-import-contract|文件路径与模板|data-import-path=/, "导入页不应再显示文件路径与模板区块");
   assert.match(importView, /mn-import-current/, "导入页缺少读取选中的文件入口");
@@ -611,10 +596,12 @@ test("题目详情复用共享弹窗并补齐选项与标签信息", () => {
   const modalCss = css.get("modals.css");
   assert.match(modalTs, /function renderOptions\(question: Question\)/, "题目详情缺少选项渲染");
   assert.match(modalTs, /mn-detail-options/, "单选题未展示选项内容");
-  assert.match(modalTs, /renderDetailTags\(question\.tags\)/, "题目详情标签未拆为独立胶囊");
+  assert.match(modalTs, /renderDetailTags\(question\.tags\)/, "题目详情标签未拆为独立文字入口");
   assert.match(modalTs, /<h2 class="mn-app-modal-title">详情<\/h2>/, "题目详情标头只保留「详情」");
   assert.doesNotMatch(modalTs, /mn-detail-kicker|mn-detail-heading/, "详情标头不应重复标题、题号和状态");
-  assert.match(modalCss, /\.mn-detail-tag-cause \([^)]*\)?[\s\S]*?|mn-detail-tag-cause/, "错因标签缺少独立底色");
+  assert.match(modalTs, /data-detail-topic=/, "详情知识点缺少学习卡入口");
+  assert.doesNotMatch(modalCss, /\.mn-detail-tag-cause/, "错因标签不得再带独立底色");
+  assert.match(modalCss, /\.mn-modal button\.mn-detail-tag \{[^}]*background: transparent/, "详情知识点应为纯文字可点入口");
   assert.doesNotMatch(modalTs, /<details class="mn-detail-answer"/, "答案与解析不再用嵌套 details 卡片");
   assert.match(modalCss, /\.mn-modal button\.mn-detail-paper \{[^}]*height: auto/, "关联卷子行必须自适应高度，禁止固定死高度");
 });
@@ -641,7 +628,7 @@ test("字体与间距遵循统一尺度", () => {
 });
 
 test("全局模块卡片统一为标准标头加可点击收起", () => {
-  for (const id of ["home-bank", "import-card", "import-papers", "analysis-overview", "analysis-tags", "analysis-priority", "notebook-cleared", "vault-card"]) {
+  for (const id of ["home-bank", "import-card", "import-papers", "analysis-overview", "analysis-tags", "analysis-priority", "vault-card"]) {
     assert.match(view + analysisCards, new RegExp(`collapsibleCard\\(\\{[\\s\\S]*?id: "${id}"`), `页面卡片 ${id} 未走统一可折叠卡片`);
   }
   assert.match(view, /bindCollapsibleCards\(this\.bodyEl/, "主视图缺少统一卡片折叠事件绑定");
@@ -809,7 +796,8 @@ test("会话控制与完成闭环：跳过、暂停续播、完成汇总与手�
   assert.match(view, /if \(summary\.processed > 0\) \{\s*this\.reviewSummary = \{ summary, wrongItems, session \};/, "有处理结果才进入汇总，并保留本轮会话给 K04 / K05");
   assert.match(view, /await this\.store\.completeRound\(\);/, "有作答时沿用现有 completeRound 写轮次");
   assert.match(view, /private renderReviewSummary\(\): void/, "缺少完成汇总页面");
-  assert.match(view, /class="mn-receipt"[\s\S]*?class="mn-receipt-stamp">已完成[\s\S]*?本轮复习小票[\s\S]*?mn-receipt-line[\s\S]*?本轮共练/, "完成汇总需要按原型实现成本轮复习小票");
+  assert.match(view, /class="mn-receipt"[\s\S]*?mn-receipt-title">本轮复习[\s\S]*?mn-receipt-line[\s\S]*?本轮共练/, "完成汇总需要按原型实现本轮复习小票");
+  assert.doesNotMatch(view, /mn-receipt-stamp|本轮复习小票/, "汇总不再保留日期、印章与旧标题");
   assert.match(view, /data-summary-retry/, "汇总缺少错题再练按钮");
   assert.match(view, /错题再练一遍（\$\{wrongItems\.length\} 题）/, "错题再练按钮需要标明题数");
   assert.match(view, /data-summary-home/, "汇总缺少返回今日复习按钮");
@@ -828,17 +816,23 @@ test("会话控制与完成闭环：跳过、暂停续播、完成汇总与手�
   assert.match(scheduler, /card\.status = "mastered";[\s\S]*?card\.schedule\.remaining_appearances = 0;/, "手动已掌握需要移出待复习并停排");
 
   // 样式与文案约束：新增卡片与汇总数字走令牌，不使用禁用字符。
-  assert.match(css.get("notebook.css"), /\.mn-receipt-stamp \{/, "缺少汇总小票印章样式");
   assert.match(css.get("notebook.css"), /\.mn-receipt-line \{[^}]*border-bottom: var\(--mn-line-dotted\)/, "缺少汇总小票分项虚线");
+  assert.doesNotMatch(css.get("notebook.css"), /\.mn-receipt-stamp \{/, "汇总印章样式应整链清理");
   assert.match(css.get("notebook.css"), /\.mn-session-progress \{/, "缺少会话顶部进度条样式");
   assert.doesNotMatch(allCss, /\.mn-summary-grid \{|\.mn-summary-cell \{/, "旧汇总统计网格样式应清理");
   assert.match(css.get("notebook.css"), /\.mn-resume-body \{/, "缺少续播卡片样式");
   assert.doesNotMatch(uiTextSource, /[·↔✓✗→]/, "新增文案不得使用禁用字符");
 });
 
-test("UI/UX 第二步：题库页签、筛选与入口收口", () => {
-  assert.match(library, /mn-text-seg[\s\S]*data-library-mode/, "题库四种看法应改为下划线页签");
-  assert.match(library, /data-manage-topics/, "题库应常驻管理知识点入口");
+test("UI/UX 第二步：题库一列、筛选与入口收口", () => {
+  assert.match(library, /mn-library-view-seg[\s\S]*?data-library-view/, "题库看法应为文字分段控件");
+  assert.doesNotMatch(library, /data-library-mode/, "四种看法页签不得回潮");
+  assert.match(library, /data-manage-topics/, "管理知识点入口应保留在筛选弹层");
+  assert.match(library, /data-filter-clear/);
+  assert.match(library, /data-filter-done/);
+  assert.match(library, /data-scope/);
+  assert.match(library, /data-search-toggle/);
+  assert.match(library, /data-applied/);
   assert.match(library, /data-batch-manual/, "勾选题目后批量条应提供手动标注知识点");
   assert.match(library, /\$\{selected\.size \? actionButton\(\{ label: "手动标注知识点"/, "手动标注只在勾选题目后出现");
   assert.doesNotMatch(library, /data-annotate|更多操作/, "旧逐题标注与更多菜单应移除");
@@ -871,7 +865,7 @@ test("UI/UX 第三步：分析页口径联动与全列表自适应分页", () =>
   assert.match(view, /bindCollapsibleCards\(this\.bodyEl, this\.collapsedCards, \(\) => \{[\s\S]*?this\.scheduleRelayout\(460\)/, "卡片折叠后重算当前页条数");
   assert.match(view, /const slice = paginate\(rows, this\.homePager, list, \{ row: 75, rowNarrow: 98, reserve: 56 \}\)/, "今日复习列表自适应分页");
   assert.match(view, /pagerHtml\("data-home-page", slice\)/, "今日复习列表显示分页条");
-  assert.match(chip, /paginate\(rows, this\.pageState, results, metrics\)/, "题库列表自适应分页");
+  assert.match(chip, /paginate\(rows, this\.pageState, results, ROW_METRICS\)/, "题库列表自适应分页");
   assert.match(chip, /pagerHtml\("data-lib-page", slice\)/, "题库列表显示分页条");
   assert.doesNotMatch(chip, /显示更多|data-more|private limit/, "题库不再用固定 50 条显示更多");
   assert.match(topicManager, /paginate\(group\.questions, this\.pageState, list, \{ row: 51, rowNarrow: 74, reserve: 64 \}\)/, "知识点管理右列表自适应分页");
@@ -914,7 +908,7 @@ test("知识点学习 K01–K08：共享学习卡、四入口、换题语义、�
   assert.match(learning, /size: "lg", className: "mn-learn"/, "学习卡使用 lg 档");
   assert.match(view, /private openLearning\(/, "缺少学习卡统一入口");
   assert.match(view, /const revision = this\.store\.stateRevision;[\s\S]*?isStale: \(\) => folder !== this\.store\.dataFolder \|\| revision !== this\.store\.stateRevision/, "换题过期判断必须用业务版本，不用对象身份");
-  for (const source of ["review", "receipt", "analysis", "topic"]) {
+  for (const source of ["review", "receipt", "analysis", "topic", "detail"]) {
     assert.match(view, new RegExp(`source: "${source}"`), `缺少 ${source} 来处的学习入口`);
   }
   assert.match(feedback, /annotationRow\(question, this\.state\.knowledge, attemptId, submitted\)/, "答题反馈区只在提交后暴露学习入口");
@@ -941,11 +935,11 @@ test("知识点学习 K01–K08：共享学习卡、四入口、换题语义、�
   assert.match(learning, /原题已移除/, "历史题移除要注明");
   assert.doesNotMatch(learning, /掌握\s*\d+%|掌握度/, "学习卡不得展示掌握度推断");
 
-  // K03 看对照才揭晓；没有对照显示原因；父级不拼对照。
-  assert.match(learning, /data-learn-reveal[\s\S]*?aria-expanded=/, "对照需要显式看对照与 aria-expanded");
-  assert.match(learning, /还没有另一道已作答的相关题/, "无对照要说明原因");
-  assert.match(learning, /两道题里，哪个条件变了/, "有对照时的思考提示");
-  assert.match(learning, /如果只改一个条件，答案还成立吗/, "无对照时的思考提示");
+  // K03 对照与相关题目合并为一个折叠列表；思考提示已删除。
+  assert.match(learning, /data-learn-related[\s\S]*?aria-expanded=/, "对照列表需要显式展开与 aria-expanded");
+  assert.match(learning, /data-learn-compare-toggle=/, "对照行应支持整行展开");
+  assert.match(learning, /当时的作答/, "展开后要标明历史作答");
+  assert.doesNotMatch(learning, /两道题里，哪个条件变了|如果只改一个条件，答案还成立吗|思考/, "学习卡不再保留思考提示");
   assert.match(domain, /const differs = attempt\.is_correct === anchorWrong;/, "对照优先与锚题判定不同");
   assert.match(domain, /if \(!tag \|\| !anchor\) return null;/, "无锚题或父级不选对照");
   assert.match(view, /pendingReviewQuestions\(this\.extraPracticeReturn \?\? session\)/, "加练期间仍须排除原轮未完成与跳过题");
@@ -1003,11 +997,12 @@ test("知识点学习 K01–K08：共享学习卡、四入口、换题语义、�
   assert.match(knowledgeNotes, /kind: "duplicate_note_id" \| "duplicate_topic_link" \| "ownership_mismatch" \| "unknown_topic"/, "四类冲突都要建模");
   assert.match(learning, /noteState === "conflict"[\s\S]*?笔记关联有冲突，插件不会自动选择。/, "学习卡要呈现冲突");
 
-  // 样式：主栏 + 侧栏层级、窄屏单列、令牌与按钮选择器。
-  assert.match(learningCss, /\.mn-learn-layout \{[^}]*grid-template-columns: minmax\(0, 1\.9fr\) minmax\(0, 1fr\)/, "桌面为主栏加窄侧栏");
-  assert.match(learningCss, /\.mn-learn-side \{[^}]*border-left: var\(--mn-line\)/, "侧栏用分隔线区分");
-  assert.match(learningCss, /@media \(max-width: 700px\)[\s\S]*?\.mn-learn-layout \{[^}]*grid-template-columns: minmax\(0, 1fr\)/, "窄屏单列");
-  assert.match(learningCss, /\.mn-learn-thought \{[^}]*background: var\(--mn-accent-soft\)/, "思考提示走强调软底令牌");
+  // 样式：单列降密度，解析与对照折叠，令牌与按钮选择器。
+  assert.match(learningCss, /\.mn-learn-layout \{[^}]*display: grid/, "学习卡正文应使用单列布局");
+  assert.doesNotMatch(learningCss, /\.mn-learn-side|grid-template-columns: minmax\(0, 1\.9fr\)/, "旧侧栏样式应整链清理");
+  assert.match(learningCss, /\.mn-learn-stem \{[^}]*line-height: 1\.7/, "学习卡正文保持降密度行高");
+  assert.match(learningCss, /\.mn-learn-note-preview \{[^}]*-webkit-line-clamp: 2/, "笔记预览最多两行");
+  assert.doesNotMatch(learningCss, /\.mn-learn-thought/, "思考提示样式应整链清理");
   assert.match(css.get("index.css"), /@import "\.\/knowledge-learning\.css";/, "学习卡样式要经 index.css 挂载");
   assert.doesNotMatch(learningCss, /\.mn-(?:cover|photo)/, "不得复活旧封面 / 照片样式");
   assert.match(view, /class="mn-receipt-topics"[\s\S]*?本轮错过的知识点/, "小票下方行动区");

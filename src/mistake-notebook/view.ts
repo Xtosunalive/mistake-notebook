@@ -29,6 +29,7 @@ import { MistakeNotebookStore } from "./adapters/store";
 import { displayAnswer, questionHeading } from "./adapters/markdown";
 import { planImport } from "./domain/import-plan";
 import { choiceKey, choiceOptions, gradeAnswer } from "./domain/grading";
+import { attemptsForQuestion } from "./domain/review";
 import { parseBatchInput } from "./domain/parser";
 import {
   dailySeries,
@@ -159,7 +160,7 @@ export class MistakeNotebookView extends ItemView {
       if (!this.rootEl) return;
       new Notice(message);
       if (this.activeTab === "notebook" && !this.busy && !this.reviewSession && !this.reviewSummary &&
-          (this.library.mode !== "paper" || this.currentPaper()?.id === id)) this.render();
+          (this.library.scopeId !== "" || this.currentPaper()?.id === id)) this.render();
       void this.refreshDataFingerprint();
     });
     this.preferences = new Preferences(this.app);
@@ -445,7 +446,7 @@ export class MistakeNotebookView extends ItemView {
   private relayoutView(): void {
     if (!this.rootEl || !this.bodyEl || this.loading || this.reviewSession || this.reviewSummary) return;
     if (this.activeTab === "home") this.renderHome();
-    else if (this.activeTab === "notebook" && this.library.mode !== "mistakes") this.library.relayout();
+    else if (this.activeTab === "notebook") this.library.relayout();
     else if (this.activeTab === "review") this.renderAnalysis(false);
   }
 
@@ -709,7 +710,7 @@ export class MistakeNotebookView extends ItemView {
 
   private ensurePaperSelection(): void {
     const papers = this.state.papers;
-    if (!papers.some((paper) => paper.id === this.selectedPaperId)) this.selectedPaperId = papers[0]?.id || "";
+    if (this.selectedPaperId !== "all" && !papers.some((paper) => paper.id === this.selectedPaperId)) this.selectedPaperId = "all";
     if (!papers.some((paper) => paper.id === this.vaultPaperId)) this.vaultPaperId = this.selectedPaperId;
   }
 
@@ -1334,7 +1335,7 @@ export class MistakeNotebookView extends ItemView {
       { label: "答错", value: summary.wrong },
       { label: "跳过", value: summary.skipped },
       { label: "已掌握", value: summary.mastered },
-    ].map((cell) => `<div class="mn-receipt-line"><span>${cell.label}</span><span class="mn-num">${cell.value} 题</span></div>`).join("");
+    ].filter((cell) => cell.value > 0).map((cell) => `<div class="mn-receipt-line"><span>${cell.label}</span><span class="mn-num">${cell.value} 题</span></div>`).join("");
     const note = summary.remaining > 0
       ? `<p class="mn-receipt-note">本轮还有 ${summary.remaining} 题未完成。</p>`
       : "";
@@ -1360,10 +1361,8 @@ export class MistakeNotebookView extends ItemView {
     this.bodyEl.innerHTML = `
       <div class="mn-review-summary">
         <div class="mn-receipt-wrap">
-          <section class="mn-receipt" aria-label="本轮复习小票">
-            <span class="mn-receipt-stamp">已完成</span>
-            <h2 class="mn-receipt-title">本轮复习小票</h2>
-            <div class="mn-receipt-date">${escapeHtml(todayString())}</div>
+          <section class="mn-receipt" aria-label="本轮成绩">
+            <h2 class="mn-receipt-title">本轮复习</h2>
             <div class="mn-receipt-lines">${lines}</div>
             <div class="mn-receipt-total"><span>本轮共练</span><span class="mn-num">${summary.processed} 题</span></div>
           </section>
@@ -1689,6 +1688,12 @@ export class MistakeNotebookView extends ItemView {
     new QuestionDetailModal(this.app, this.state, {
       questionId: qid,
       onEdit: id => this.editTopics(id),
+      onLearn: (tag) => {
+        const question = this.question(qid);
+        const attempts = attemptsForQuestion(this.state.attempts, qid);
+        const attempt = attempts[attempts.length - 1] ?? null;
+        if (question) this.openLearning({ source: "detail", tag, question, attempt });
+      },
       onOpenPaper: (paperId, questionId) => {
         if (this.reviewSession) {
           this.pauseReviewSession("notebook", true);
@@ -1750,7 +1755,7 @@ export class MistakeNotebookView extends ItemView {
       },
       onDetail: (qid) => this.openQuestionDetail(qid, undefined, closeManager),
       onReturn: returnToManager,
-    }, { onClose: returnToManager, closeLabel: "返回知识点管理", returnLabel: "返回知识点管理" });
+    }, { onClose: returnToManager, onDetail: (qid) => this.openQuestionDetail(qid, undefined, closeManager), closeLabel: "返回知识点管理", returnLabel: "返回知识点管理" });
     view.mount(host);
     return view;
   }
@@ -1848,17 +1853,8 @@ export class MistakeNotebookView extends ItemView {
   }
 
   private currentPaper(): Paper | undefined {
-    return this.state.papers.find((paper) => paper.id === this.selectedPaperId) || this.state.papers[0];
-  }
-
-  private selectedEntries(): Array<{ link: PaperLink; question: Question; card: Card }> {
-    const paper = this.currentPaper();
-    if (!paper) return [];
-    return this.linksForPaper(paper.id).flatMap((link) => {
-      const question = this.question(link.qid);
-      const card = this.card(link.qid);
-      return question && card ? [{ link, question, card }] : [];
-    });
+    if (!this.selectedPaperId || this.selectedPaperId === "all") return undefined;
+    return this.state.papers.find((paper) => paper.id === this.selectedPaperId);
   }
 
   private async openMarkdown(path: string, heading = ""): Promise<void> {
@@ -1875,14 +1871,11 @@ export class MistakeNotebookView extends ItemView {
 
   private jumpToNotebook(paperId: string, qid = ""): void {
     this.selectedPaperId = paperId;
+    this.library.scopeId = paperId;
+    this.library.view = "list";
     this.vaultPaperId = paperId || this.vaultPaperId;
-    this.library.open(qid && this.card(qid) ? "mistakes" : "paper", qid, this.state, paperId);
+    this.library.open(qid, this.state, paperId);
     this.pulseQid = qid;
-    // 已完成的题在折叠区里，跳转时先展开，才能滚动定位到它。
-    if (qid && this.state.cards.some((entry) => entry.qid === qid && !entry.in_notebook)) {
-      this.collapsedCards.delete("notebook-cleared");
-      this.saveCollapsedCards();
-    }
     this.activeTab = "notebook";
     this.render();
     if (qid) {
@@ -2088,7 +2081,9 @@ export class MistakeNotebookView extends ItemView {
       if (!latest.items.length || latest.error) return;
       void this.run(async () => {
         const result = await this.store.importPaper(this.importTitle, latest.items, this.importSourcePath, this.importSourcePath ? this.importSourceText : undefined);
-        this.library.open("paper");
+        this.library.scopeId = result.paper.id;
+        this.library.view = "list";
+        this.library.open();
         void this.topicAnalysis.start(result.paper.id);
         this.selectedPaperId = result.paper.id;
         this.vaultPaperId = result.paper.id;
@@ -2103,29 +2098,6 @@ export class MistakeNotebookView extends ItemView {
     });
     this.bind("[data-open-paper]", "click", (element) => this.jumpToNotebook(element.dataset.openPaper || ""));
     this.renderScanError();
-  }
-
-  private notebookCardHtml(entry: { link: PaperLink; question: Question; card: Card }, _paper: Paper): string {
-    const { link, question, card } = entry;
-    const previous = card.last_student_answer
-      ? `<span class="mn-tag">上次作答 ${escapeHtml(displayAnswer(card.last_student_answer))}</span>` : "";
-    return `
-      <article class="mn-question-card ${this.pulseQid === question.qid ? "mn-pulse" : ""}" data-notebook-qid="${question.qid}">
-        <div class="mn-question-head">
-          <div class="mn-question-heading"><span class="mn-qid">第 ${link.order} 题</span><span class="mn-question-type">${typeLabel(question.type)}</span></div>
-          <div class="mn-button-row">${iconButton({ icon: "file-text", label: "查看原卷", title: `打开原卷并定位到第 ${link.order} 题`, attrs: `data-source-heading="${escapeHtml(questionHeading(link.order, question))}"` })}${iconButton({ icon: "history", label: "作答记录", attrs: `data-history="${question.qid}"` })}</div>
-        </div>
-        <div class="mn-question-body">
-          <p class="mn-stem-text">${escapeHtml(question.stem)}</p>
-          <div class="mn-tag-row">${previous}</div>
-          ${annotationRow(question, this.state.knowledge)}
-        </div>
-        <div class="mn-notebook-practice">${actionButton({
-          label: "作答这道题", variant: "primary", className: "mn-notebook-practice-button",
-          attrs: `data-practice-question="${escapeHtml(question.qid)}"`,
-        })}</div>
-      </article>
-    `;
   }
 
   private manageTopics(): void {
@@ -2146,7 +2118,6 @@ export class MistakeNotebookView extends ItemView {
       analysis: this.topicAnalysis,
       render: () => this.render(),
       hydrate: root => this.hydrateIcons(root),
-      notebook: () => this.renderNotebook(),
       choosePaper: id => { this.selectedPaperId = id; },
       manage: () => this.manageTopics(),
       save: this.knowledgeSaver(),
@@ -2155,80 +2126,12 @@ export class MistakeNotebookView extends ItemView {
       edit: question => new QuestionEditor(this.app, async input => {
         if (folder !== this.store.dataFolder || !this.rootEl) throw new Error("当前题库已切换，请重新打开");
         await this.store.saveQuestion(input, question);
-        if (!question) this.library.open("all");
+        if (!question) this.library.open();
         this.render();
         void this.refreshDataFingerprint();
       }, question).open(),
     });
-    if (this.library.mode !== "mistakes") this.renderScanError();
-  }
-
-  private renderNotebook(): void {
-    if (!this.bodyEl) return;
-    const paper = this.currentPaper();
-    if (!paper) {
-      this.bodyEl.innerHTML = emptyState("还没有卷子", "", actionButton({ label: "去导入卷子", variant: "primary", attrs: "data-go-import" }));
-      this.bindOne("[data-go-import]", "click", () => this.requestTab("import"));
-      this.renderScanError();
-      return;
-    }
-    this.selectedPaperId = paper.id;
-    const entries = this.selectedEntries();
-    const active = entries.filter((entry) => entry.card.in_notebook);
-    const cleared = entries.filter((entry) => !entry.card.in_notebook);
-    const clearedCollapsed = this.collapsedCards.has("notebook-cleared");
-    this.bodyEl.innerHTML = `
-      <div class="mn-notebook-head">
-        <div class="mn-notebook-title-group">
-          <button class="mn-back-button" type="button" id="mn-go-bank" aria-label="返回今日复习" title="返回今日复习"><span data-icon="arrow-left" aria-hidden="true"></span></button>
-          ${this.dropdownHtml({
-            id: "mn-notebook-paper",
-            label: "选择卷子",
-            value: paper.id,
-            options: this.state.papers.map((item) => ({ value: item.id, label: item.title })),
-            className: "mn-paper-dropdown",
-            searchable: true,
-            triggerClass: "mn-paper-trigger",
-          })}
-          <span class="mn-page-meta">待复习 ${active.length} 题</span>
-        </div>
-        <div class="mn-notebook-actions">
-          ${iconButton({ icon: "file-text", label: "原卷", title: "打开原卷 Markdown", attrs: 'id="mn-open-source"' })}
-          ${iconButton({ icon: "notebook-pen", label: "错题本笔记", title: "打开随卷错题本 Markdown", attrs: 'id="mn-open-notebook-md"' })}
-        </div>
-      </div>
-      <div class="mn-notebook-list">${active.length ? active.map((entry) => this.notebookCardHtml(entry, paper)).join("") : emptyState("本卷暂无待复习题目", "")}</div>
-      ${cleared.length ? collapsibleCard({
-        id: "notebook-cleared",
-        title: `已完成<span class="mn-tag">${cleared.length}</span>`,
-        collapsed: clearedCollapsed,
-        className: "mn-cleared",
-        body: cleared.map(({ link, question, card }) => `<div class="mn-cleared-row ${this.pulseQid === question.qid ? "mn-pulse" : ""}" data-notebook-qid="${question.qid}"><div class="mn-cleared-info"><div class="mn-cleared-line"><span class="mn-cleared-name">${escapeHtml(questionDisplayTitle(question.stem))}</span>${statusPill(liveStatus(card, todayString()))}</div>${card.status === "scheduled" ? `<div class="mn-cleared-meta"><span class="mn-mono">下次复习 ${escapeHtml(card.schedule.due_date)}</span></div>` : ""}</div><div class="mn-button-row">${iconButton({ icon: "file-text", label: "查看原卷", title: `打开原卷并定位到第 ${link.order} 题`, attrs: `data-source-heading="${escapeHtml(questionHeading(link.order, question))}"` })}${iconButton({ icon: "history", label: "作答记录", attrs: `data-history="${question.qid}"` })}</div></div>`).join(""),
-      }) : ""}
-    `;
-    this.bindDropdown("mn-notebook-paper", (value) => {
-      this.selectedPaperId = value;
-      this.vaultPaperId = value;
-      this.render();
-    });
-    this.bindOne("#mn-open-source", "click", () => void this.openMarkdown(paper.path));
-    this.bindOne("#mn-open-notebook-md", "click", () => void this.openMarkdown(paper.nb_path));
-    this.bindOne("#mn-go-bank", "click", () => this.requestTab("home"));
-    this.bindAnnotations();
-    this.bind("[data-source-heading]", "click", (element) => void this.openMarkdown(paper.path, element.dataset.sourceHeading || ""));
-    this.bind("[data-history]", "click", (element) => {
-      const qid = element.dataset.history || "";
-      this.openHistory(qid);
-    });
-    this.bind("[data-practice-question]", "click", (element) => {
-      const item = reviewItemForQuestion(this.state, element.dataset.practiceQuestion || "", paper.id);
-      if (!item) {
-        new Notice("这道题当前不能练习，请检查关联卷子");
-        return;
-      }
-      this.startReviewSubset([item]);
-    });
-    this.renderScanError();
+    if (this.library.view !== "notebook") this.renderScanError();
   }
 
   private overviewCard(stats: RangeStats): string {
