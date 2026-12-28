@@ -1,5 +1,6 @@
 import { App, FuzzySuggestModal, Modal, TFile, setIcon } from "obsidian";
 import { choiceKey, choiceOptions } from "../domain/grading";
+import { topics } from "../domain/knowledge";
 import { attemptsForQuestion } from "../domain/review";
 import { liveStatus } from "../domain/scheduler";
 import type { NotebookState, Question } from "../types";
@@ -81,11 +82,11 @@ function questionTypeLabel(question: Question): string {
 function renderDetailTags(tags: string[]): string {
   if (!tags.length) return "";
   return `<div class="mn-detail-tags">${tags.map((tag) => {
-    const cause = tag.startsWith("错因");
+    if (!topics([tag]).length) return `<span class="mn-tag-prefix">${escapeHtml(tag)}</span>`;
     const parts = tag.split("/").map((part) => part.trim()).filter(Boolean);
     const leaf = parts.length ? parts[parts.length - 1] : tag;
     const prefix = parts.slice(0, -1).join(" / ");
-    return `<button type="button" class="mn-detail-tag${cause ? " mn-detail-tag-cause" : ""}" data-detail-topic="${escapeHtml(tag)}">${prefix ? `<span class="mn-tag-prefix">${escapeHtml(prefix)} / </span>` : ""}<span class="mn-tag-leaf">${escapeHtml(leaf)}</span></button>`;
+    return `<button type="button" class="mn-detail-tag" data-detail-topic="${escapeHtml(tag)}">${prefix ? `<span class="mn-tag-prefix">${escapeHtml(prefix)} / </span>` : ""}<span class="mn-tag-leaf">${escapeHtml(leaf)}</span></button>`;
   }).join("")}</div>`;
 }
 
@@ -121,6 +122,7 @@ export class QuestionDetailModal extends AppModal {
     const links = this.state.paper_links.filter((link) => link.qid === this.props.questionId).sort((left, right) => left.order - right.order);
     const attempts = attemptsForQuestion(this.state.attempts, this.props.questionId);
     const correctCount = attempts.filter((attempt) => attempt.is_correct).length;
+    const card = this.state.cards.find(item => item.qid === question.qid);
     const lastAttempt = attempts[attempts.length - 1];
     const answerText = answerOneline(question);
     const practiceAttrs = links.length ? "data-detail-practice" : "data-detail-practice disabled";
@@ -132,6 +134,7 @@ export class QuestionDetailModal extends AppModal {
       body: `
         <div class="mn-detail-meta">
           <span class="mn-tag mn-detail-type">${questionTypeLabel(question)}</span>
+          ${card ? statusPill(liveStatus(card, todayString())) : ""}
           ${renderDetailTags(question.tags)}
           ${this.props.onEdit ? actionButton({ label: "编辑知识点", attrs: "data-edit-topic", size: "sm" }) : ""}
         </div>

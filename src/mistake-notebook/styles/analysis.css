@@ -192,22 +192,7 @@
   color: var(--mn-text);
   font-size: var(--mn-font-sm);
   font-weight: 600;
-  white-space: nowrap;
-}
-
-/* 薄弱知识点名称即学习入口：沿用无框文字按钮，悬停才露出可点。 */
-.mn-root button.mn-weak-learn {
-  height: auto;
-  min-height: 0;
-  padding: 0;
-  color: var(--mn-text);
-  font-size: var(--mn-font-sm);
-  white-space: nowrap;
-}
-
-.mn-root button.mn-weak-learn:hover {
-  color: var(--mn-accent);
-  background: transparent;
+  overflow-wrap: anywhere;
 }
 
 .mn-weak-parent {

@@ -23,7 +23,7 @@ const smokeScript = readFileSync(join(root, "tests/obsidian-ui-smoke.mjs"), "utf
 // 界面文案来源包含设置页与示例正文：示例会被原样贴进导入框并出现在预览表格里。
 const topicManager = readFileSync(join(sourceRoot, "ui/topic-manager.ts"), "utf8");
 const topicEditor = readFileSync(join(sourceRoot, "ui/topic-editor.ts"), "utf8");
-const library = ["question-library", "library-topics", "topic-suggestions", "question-editor", "topic-connection"].map(name => readFileSync(join(sourceRoot, "ui", name + ".ts"), "utf8")).join("\n");
+const library = ["question-library", "library-answers", "library-topics", "topic-suggestions", "question-editor", "topic-connection"].map(name => readFileSync(join(sourceRoot, "ui", name + ".ts"), "utf8")).join("\n");
 const uiSource = [view, components, modals, analysisCards, topicManager, topicEditor, library].join("\n");
 const uiTextSource = [uiSource, settings, settingsTab].join("\n");
 
@@ -294,7 +294,7 @@ test("题库合并为单列表，行内只保留题干与灰字来源", () => {
   assert.match(library, /class="mn-library-row"/);
   assert.match(library, /class="mn-question-link"/);
   assert.match(library, /class="mn-library-info"/);
-  assert.doesNotMatch(library, /data-library-mode|notebookCardHtml|mn-field-row|mn-question-card/);
+  assert.doesNotMatch(library, /data-library-mode|notebookCardHtml|mn-field-row/);
   assert.match(library, /data-manage-topics/);
   assert.match(library, /data-library-view="list"/);
   assert.match(library, /data-library-view="notebook"/);
@@ -834,7 +834,10 @@ test("UI/UX 第二步：题库一列、筛选与入口收口", () => {
   assert.match(library, /data-search-toggle/);
   assert.match(library, /data-applied/);
   assert.match(library, /data-batch-manual/, "勾选题目后批量条应提供手动标注知识点");
-  assert.match(library, /\$\{selected\.size \? actionButton\(\{ label: "手动标注知识点"/, "手动标注只在勾选题目后出现");
+  assert.match(library, /const batch = selected\.size \? [\s\S]*?data-batch-manual[\s\S]*?data-batch-cancel/, "手动标注只在勾选题目后出现");
+  assert.match(library, /mn-library-answer-card/);
+  assert.match(library, /data-lib-submit/);
+  assert.match(library, /data-search-clear/);
   assert.doesNotMatch(library, /data-annotate|更多操作/, "旧逐题标注与更多菜单应移除");
   assert.match(library, /filterPopover\(\{[\s\S]*?id: "mn-lib-filter"/, "题库搜索应收进筛选弹层");
   assert.match(topicEditor, /class ManualTopicModal/, "缺少批量手动标注弹窗");
@@ -866,6 +869,7 @@ test("UI/UX 第三步：分析页口径联动与全列表自适应分页", () =>
   assert.match(view, /const slice = paginate\(rows, this\.homePager, list, \{ row: 75, rowNarrow: 98, reserve: 56 \}\)/, "今日复习列表自适应分页");
   assert.match(view, /pagerHtml\("data-home-page", slice\)/, "今日复习列表显示分页条");
   assert.match(chip, /paginate\(rows, this\.pageState, results, ROW_METRICS\)/, "题库列表自适应分页");
+  assert.match(chip, /this\.answers\.metrics[\s\S]*?paginate\(rows, this\.pageState, results, metrics\)/, "错题作答独立计算折叠后的分页");
   assert.match(chip, /pagerHtml\("data-lib-page", slice\)/, "题库列表显示分页条");
   assert.doesNotMatch(chip, /显示更多|data-more|private limit/, "题库不再用固定 50 条显示更多");
   assert.match(topicManager, /paginate\(group\.questions, this\.pageState, list, \{ row: 51, rowNarrow: 74, reserve: 64 \}\)/, "知识点管理右列表自适应分页");
@@ -908,7 +912,7 @@ test("知识点学习 K01–K08：共享学习卡、四入口、换题语义、�
   assert.match(learning, /size: "lg", className: "mn-learn"/, "学习卡使用 lg 档");
   assert.match(view, /private openLearning\(/, "缺少学习卡统一入口");
   assert.match(view, /const revision = this\.store\.stateRevision;[\s\S]*?isStale: \(\) => folder !== this\.store\.dataFolder \|\| revision !== this\.store\.stateRevision/, "换题过期判断必须用业务版本，不用对象身份");
-  for (const source of ["review", "receipt", "analysis", "topic", "detail"]) {
+  for (const source of ["review", "receipt", "topic", "detail"]) {
     assert.match(view, new RegExp(`source: "${source}"`), `缺少 ${source} 来处的学习入口`);
   }
   assert.match(feedback, /annotationRow\(question, this\.state\.knowledge, attemptId, submitted\)/, "答题反馈区只在提交后暴露学习入口");
@@ -919,7 +923,8 @@ test("知识点学习 K01–K08：共享学习卡、四入口、换题语义、�
   assert.match(view, /missed\.slice\(0, 3\)/, "小票默认最多三项");
   assert.match(view, /data-summary-topics-more/, "其余项要可展开");
   assert.match(view, /exclude: processedQids\(session\)/, "从汇总进入要排除整轮出现过的题");
-  assert.match(analysisCards, /data-analysis-tag-learn/, "薄弱知识点名称缺少学习入口");
+  assert.doesNotMatch(analysisCards, /data-analysis-tag-learn/, "分析页不额外提供学习入口");
+  assert.doesNotMatch(topicManager, /data-topic-note/, "管理页笔记入口应合并到学习卡");
   assert.match(analysisCards, /actions\.practice\(tagQueueItems\(state, analysisTagPractice\)/, "原「练 N 题」直达练习必须保留");
   assert.match(topicManager, /data-topic-learn/, "知识点管理缺少学习入口");
   assert.match(topicManager, /学习这个知识点/, "管理入口文案");
@@ -985,7 +990,7 @@ test("知识点学习 K01–K08：共享学习卡、四入口、换题语义、�
   assert.match(learning, /private confirmOpen = false;/, "确认框要做打开态互斥");
   assert.doesNotMatch(learning, /vault\.create\(|vault\.modify\(/, "UI 不得直接写文件");
   assert.doesNotMatch(topicManager, /vault\.create\(|vault\.modify\(/, "知识点管理不得直接写文件");
-  assert.match(view, /private manageTopics\(\): void \{[\s\S]*?this\.store\.createTopicNote\(path, content\)/, "知识点管理新建笔记必须注入 store");
+  assert.match(view, /private mountLearning\([\s\S]*?this\.store\.createTopicNote\(path, content\)/, "知识点管理新建笔记必须注入 store");
   assert.match(view, /this\.pauseReviewSession\("notebook", true\);\s*if \(this\.reviewSession\) return;[\s\S]*?今日复习[\s\S]*?closeLearning\?\.\(\);\s*this\.jumpToNotebook/, "暂停成功才关闭学习卡并跳转原卷");
 
   // K08 稳定 ID：frontmatter 是证据，路径只是缓存；移动/合并不改实体身份，冲突只暴露。

@@ -118,6 +118,7 @@
 
 .mn-learn-answer strong {
   color: var(--mn-text);
+  font-size: var(--mn-font-md);
   font-weight: 600;
   overflow-wrap: anywhere;
 }
@@ -140,6 +141,9 @@
   line-height: 1.75;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+
+.mn-learn-note-preview {
   display: -webkit-box;
   -webkit-line-clamp: 2;
   line-clamp: 2;
@@ -160,14 +164,6 @@
   color: var(--mn-muted);
   font-size: var(--mn-font-sm);
   line-height: 1.7;
-}
-
-.mn-learn-compare-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
 }
 
 .mn-modal .mn-learn-fold,

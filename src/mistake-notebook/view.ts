@@ -67,7 +67,6 @@ import type {
   Question,
 } from "./types";
 import {
-  addDays,
   diffDays,
   escapeHtml,
   questionDisplayTitle,
@@ -2104,9 +2103,6 @@ export class MistakeNotebookView extends ItemView {
     const manager = new TopicManager(this.app, this.state, this.knowledgeSaver(), () => this.state, () => this.store.stateRevision,
       items => this.startReviewSubset(items),
       (tag, host, returnToManager) => this.mountLearning(tag, host, returnToManager, () => manager.close()),
-      (path, content) => this.store.createTopicNote(path, content),
-      path => this.store.readTopicNote(path),
-      (path, filePath) => this.store.adoptTopicNote(path, filePath),
       () => this.store.knowledgeNotePaths(),
       () => this.store.knowledgeNoteScan());
     manager.open();
@@ -2123,6 +2119,17 @@ export class MistakeNotebookView extends ItemView {
       save: this.knowledgeSaver(),
       detail: (id, paperId) => this.openQuestionDetail(id, paperId),
       practice: items => this.startReviewSubset(items),
+      collapsed: this.collapsedCards,
+      history: qid => this.openHistory(qid),
+      learn: (question, attempt, tag) => this.openLearning({ source: "detail", question, attempt, tag }),
+      answer: async (question, paperId, answer) => {
+        if (folder !== this.store.dataFolder || !this.rootEl || this.question(question.qid) !== question) throw new Error("题库已更新，请重新打开");
+        const result = gradeAnswer(question, answer);
+        if (result.skipped) throw new Error("先填写答案再提交");
+        const attempt = await this.store.judge(question.qid, paperId, result.ok, answer, "auto");
+        void this.refreshDataFingerprint();
+        return attempt;
+      },
       edit: question => new QuestionEditor(this.app, async input => {
         if (folder !== this.store.dataFolder || !this.rootEl) throw new Error("当前题库已切换，请重新打开");
         await this.store.saveQuestion(input, question);
@@ -2205,11 +2212,6 @@ export class MistakeNotebookView extends ItemView {
       selectedDay: this.analysisRange <= 30 ? this.selectedDay : null,
       collapsed: this.collapsedCards,
       practice: items => this.startReviewSubset(items),
-      learn: tag => this.openLearning({
-        source: "analysis",
-        tag,
-        range: { start: this.selectedDay || addDays(today, 1 - this.analysisRange), end: this.selectedDay || today, days: this.analysisRange },
-      }),
       clearDay: () => {
         this.selectedDay = null;
         this.analysisCards.resetTagPage();

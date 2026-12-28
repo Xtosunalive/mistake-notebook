@@ -1,8 +1,13 @@
-.mn-library-panel {
+.mn-library-panel,
+.mn-library-panel [data-results] {
   display: grid;
-  gap: 12px;
+  gap: 16px;
   grid-template-columns: minmax(0, 1fr);
-  padding: 14px;
+  min-width: 0;
+}
+
+.mn-root .mn-library-panel [data-results] > button.mn-button {
+  justify-self: start;
 }
 
 .mn-library-bar,
@@ -18,12 +23,35 @@
 }
 
 .mn-library-bar {
+  position: relative;
   display: flex;
   align-items: center;
   flex-wrap: nowrap;
   gap: 8px;
   min-width: 0;
   min-height: 36px;
+}
+
+.mn-library-bar .mn-pop-anchor {
+  position: static;
+  margin-left: 0;
+  flex: none;
+}
+
+.mn-library-bar .mn-filter-pop {
+  left: 0;
+  right: auto;
+  max-width: 100%;
+}
+
+.mn-library-bar .mn-applied-tags {
+  flex-wrap: nowrap;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.mn-root .mn-library-bar button.mn-applied-tag {
+  min-width: 0;
 }
 
 .mn-library-page-head {
@@ -56,6 +84,14 @@
   white-space: nowrap;
 }
 
+.mn-scope-name,
+.mn-library-info span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .mn-scope-count {
   flex: 0 0 auto;
   color: var(--mn-muted);
@@ -76,10 +112,12 @@
   flex: 1 1 auto;
 }
 
-.mn-library-search-wrap.search-open .mn-library-search {
+.mn-library-bar.search-open .mn-library-search {
   display: flex;
 }
 
+.mn-library-search input::-webkit-search-cancel-button,
+.mn-root .mn-library-bar:not(.search-open) [data-search-clear],
 .mn-root .mn-library-bar.search-open [data-search-toggle],
 .mn-root .mn-library-bar.search-open .mn-scope-button,
 .mn-root .mn-library-bar.search-open [data-filter-anchor],
@@ -99,63 +137,97 @@
   border-bottom: var(--mn-line);
 }
 
-.mn-library-head {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 12px;
-  padding-bottom: 10px;
-  border-bottom: var(--mn-line);
+.mn-library-table .mn-card-head {
   color: var(--mn-muted);
   font-size: var(--mn-font-xs);
+  flex-wrap: wrap;
+  padding-block: 6px;
 }
 
-.mn-library-head label {
+.mn-library-table label {
   display: flex;
   align-items: center;
   gap: 8px;
   cursor: pointer;
 }
 
-.mn-library-head .mn-library-coverage {
-  margin-left: auto;
-  padding-bottom: 0;
-  border-bottom: 0;
+.mn-library-table .mn-card-head-actions {
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
-.mn-library-head .mn-topic-hint {
+.mn-library-table .mn-topic-hint {
   margin: 0;
+}
+
+.mn-library-table .mn-card-body {
+  padding-block: 0 12px;
 }
 
 .mn-library-bulk {
   position: sticky;
-  bottom: 0;
+  bottom: 12px;
+  z-index: 2;
+  justify-self: center;
   display: flex;
   align-items: center;
   justify-content: flex-end;
   flex-wrap: wrap;
   gap: 8px;
-  padding: 8px 0 2px;
+  padding: 10px;
+  border: var(--mn-line);
+  border-radius: var(--mn-radius);
+  box-shadow: var(--mn-card-shadow-hover);
   background: var(--mn-surface);
 }
 
 .mn-library-coverage {
-  padding-bottom: 12px;
-  border-bottom: var(--mn-line);
-  font-size: var(--mn-font-sm);
-}
-
-.mn-library-count {
-  flex: 1 1 96px;
-}
-
-.mn-library-actions {
-  gap: 8px;
+  gap: 4px;
+  font-size: var(--mn-font-xs);
 }
 
 .mn-library-top {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 8px;
+}
+
+.mn-library-notebook-head .mn-page-meta {
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+  overflow-wrap: anywhere;
+}
+
+.mn-library-answer-card .mn-stack {
+  padding: 6px 6px 10px;
+  overflow-wrap: anywhere;
+}
+
+.mn-library-answer-card .mn-stem-text {
+  white-space: pre-wrap;
+}
+
+.mn-library-answer-card .mn-feedback-verdict {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mn-root .mn-library-answer-card button.mn-link-button[data-lib-learn] {
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+  color: var(--mn-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@container mn (min-width: 681px) {
+  .mn-library-answer-card .mn-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .mn-ai-feedback,
@@ -189,30 +261,36 @@
     padding: 16px 12px 24px;
   }
 
-  .mn-library-panel {
-    padding: 12px;
+  .mn-library-bar {
+    gap: 4px;
   }
 
-  .mn-library-coverage:has([data-scope]) .mn-library-actions,
-  .mn-library-coverage .mn-ai-error > span {
-    flex-basis: 100%;
+  .mn-scope-count,
+  .mn-library-bar.has-tags .mn-text-seg-count {
+    display: none;
+  }
+
+  .mn-root button.mn-scope-button,
+  .mn-root .mn-library-bar button.mn-filter-btn {
+    padding: 0 8px;
+    font-size: var(--mn-font-xs);
   }
 
   .mn-root button.mn-scope-button {
-    flex: 0 1 auto;
-    max-width: 120px;
-    padding: 0 10px;
-  }
-
-  .mn-library-bar > .mn-pop-anchor {
-    flex: 0 0 auto;
-    margin-left: 0;
+    min-width: 56px;
+    max-width: 106px;
   }
 
   .mn-library-bar > [data-applied] {
-    flex: 1 1 auto;
-    min-width: 0;
-    overflow: hidden;
+    gap: 4px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .mn-root .mn-library-bar button.mn-applied-tag {
+    flex: none;
+    max-width: 76px;
+    padding: 0 6px;
   }
 
   .mn-library-bar > .mn-library-search-wrap {
@@ -230,17 +308,12 @@
 
 }
 
-.mn-library-coverage .mn-topic-hint {
-  margin-top: 4px;
-}
-
 .mn-library-info,
 .mn-library-bulk {
   color: var(--mn-muted);
   font-size: var(--mn-font-xs);
 }
 
-.mn-library-bulk label,
 .mn-suggestion-row label {
   display: flex;
   align-items: center;
@@ -255,40 +328,32 @@
   align-items: center;
   gap: 10px;
   padding: 14px 0;
+}
+
+.mn-library-row + .mn-library-row {
   border-top: var(--mn-line);
 }
 
-.mn-library-head input,
+.mn-library-table .mn-card-head input,
 .mn-library-row input {
   font-size: var(--mn-font-sm);
 }
 
-.mn-library-bulk {
-  padding-bottom: 12px;
-}
-
 .mn-library-info {
   margin-top: 6px;
+  flex-wrap: nowrap;
   gap: 4px 12px;
   white-space: nowrap;
   overflow: hidden;
 }
 
-.mn-root .mn-library-row button.mn-question-link,
-.mn-root button.mn-button[data-scope] {
-  white-space: normal;
-  overflow-wrap: anywhere;
+.mn-root .mn-library-row button.mn-question-link {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   max-width: 100%;
   height: auto;
-}
-
-.mn-root button.mn-button[data-scope] {
-  padding: 8px 10px;
-}
-
-.mn-library-tag {
-  color: var(--mn-muted);
-  overflow-wrap: anywhere;
 }
 
 .mn-modal .mn-library-field,
