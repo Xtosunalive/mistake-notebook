@@ -837,6 +837,9 @@ test("UI/UX 第二步：题库一列、筛选与入口收口", () => {
   assert.match(library, /const batch = selected\.size \? [\s\S]*?data-batch-manual[\s\S]*?data-batch-cancel/, "手动标注只在勾选题目后出现");
   assert.match(library, /mn-library-answer-card/);
   assert.match(library, /data-lib-submit/);
+  assert.match(library, /label: "解析", variant: "subtle", attrs: `data-lib-reveal="\$\{qid\}"`/, "提交前解析入口应只叫解析");
+  assert.doesNotMatch(library, /不会，先看解析/, "解析入口不得保留六字旧文案");
+  assert.match(library, /if \(button\.dataset\.libReveal && !draft\?\.attempt\)/, "解析只展开信息，不得当作已提交作答");
   assert.match(library, /data-search-clear/);
   assert.doesNotMatch(library, /data-annotate|更多操作/, "旧逐题标注与更多菜单应移除");
   assert.match(library, /filterPopover\(\{[\s\S]*?id: "mn-lib-filter"[\s\S]*?showQuery: false/, "题库搜索不应在筛选弹层内重复出现");
