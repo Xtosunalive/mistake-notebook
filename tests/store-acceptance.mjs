@@ -817,6 +817,41 @@ test("多笔记迁移中途失败时回滚已完成改名", async () => {
   assert.equal(await adapter.read("知识点/英语/语法/现在完成时.md"), childRaw);
 });
 
+test("多笔记迁移回滚失败时保留原始错误与明细", async () => {
+  const { store, adapter } = await withOneMistake();
+  await store.createTopicNote("英语/语法", "# 语法\n\n父级\n");
+  await store.createTopicNote("英语/语法/现在完成时", "# 现在完成时\n\n子级\n");
+  const before = structuredClone(store.snapshot);
+  const parentPath = "知识点/英语/语法.md";
+  const parentRaw = await adapter.read(parentPath);
+  const originalRename = adapter.rename.bind(adapter);
+  const originalWrite = adapter.write.bind(adapter);
+  let semanticRenameCount = 0;
+  let rollbackFailed = false;
+  adapter.rename = async (from, to) => {
+    if (String(from).endsWith(".tmp")) return originalRename(from, to);
+    semanticRenameCount += 1;
+    if (semanticRenameCount === 2) {
+      rollbackFailed = true;
+      throw new Error("模拟第二次改名失败");
+    }
+    return originalRename(from, to);
+  };
+  adapter.write = async (path, text) => {
+    const result = await originalWrite(path, text);
+    if (rollbackFailed && path === parentPath) throw new Error("模拟回滚写入失败");
+    return result;
+  };
+
+  const error = await store.updateKnowledge({ kind: "move", from: "英语/语法", to: "英语/语法-新" }).catch(reason => reason);
+  assert.ok(error instanceof Error);
+  assert.match(error.message, /知识点笔记迁移失败：模拟第二次改名失败/);
+  assert.match(error.message, /回滚失败：知识点\/英语\/语法\.md：模拟回滚写入失败/);
+  assert.deepEqual(store.snapshot, before);
+  assert.equal(await adapter.exists(parentPath), true);
+  assert.equal(await adapter.read(parentPath), parentRaw);
+});
+
 test("重复笔记 ID 提示补充登记 topic_id 与安全处理说明", async () => {
   const { store, adapter } = await withOneMistake();
   const first = await store.createTopicNote("英语/语法/甲", "# 甲\n\n正文甲\n");

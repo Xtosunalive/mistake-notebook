@@ -1508,7 +1508,10 @@ test("K08 稳定 ID：旧库迁移、frontmatter 解析、对账冲突与移动�
   const mergeWithoutTargetNote = planKnowledgeChangeNotes(parentState, { kind: "merge", from: "英语/时态/现在", to: "英语/时态/过去" }, existingNotes, {
     scanned: [{ file_path: "知识点/英语/时态/现在.md", note_id: "n_child", topic_id: "top_2", topic_path: "英语/时态/现在" }],
   });
-  assert.ok(mergeWithoutTargetNote.some(conflict => conflict.kind === "missing" && /目标知识点没有笔记/.test(conflict.detail)));
+  const targetMissing = mergeWithoutTargetNote.find(conflict => conflict.kind === "missing" && /目标知识点没有笔记/.test(conflict.detail));
+  assert.ok(targetMissing);
+  assert.match(targetMissing.detail, /题库 → 知识点管理/);
+  assert.match(targetMissing.detail, /知识点笔记区认领或新建/);
 
   const unclaimedBranch = planKnowledgeChangeNotes(parentState, { kind: "move", from: "英语/时态", to: "英语/语法" }, new Set([
     "知识点/英语/时态/现在.md",
@@ -1519,7 +1522,10 @@ test("K08 稳定 ID：旧库迁移、frontmatter 解析、对账冲突与移动�
       { file_path: "知识点/英语/时态/旧手记.md", note_id: null, topic_id: null, topic_path: null },
     ],
   });
-  assert.ok(unclaimedBranch.some(conflict => conflict.kind === "unregistered" && conflict.path === "知识点/英语/时态/旧手记.md"));
+  const unclaimedNote = unclaimedBranch.find(conflict => conflict.kind === "unregistered" && conflict.path === "知识点/英语/时态/旧手记.md");
+  assert.ok(unclaimedNote);
+  assert.match(unclaimedNote.detail, /题库 → 知识点管理/);
+  assert.match(unclaimedNote.detail, /知识点笔记区认领/);
 });
 
 test("完整备份往返、幂等预检、冲突不新增与过期提示", () => {

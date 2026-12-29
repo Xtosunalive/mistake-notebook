@@ -1333,14 +1333,21 @@ export class MistakeNotebookStore {
         }));
       }
     } catch (error) {
+      const rollbackFailures: string[] = [];
       for (let index = renamed.length - 1; index >= 0; index -= 1) {
         const rollback = renamed[index];
-        if (await adapter.exists(rollback.operation.target) && !await adapter.exists(rollback.operation.source)) {
-          await adapter.rename(rollback.operation.target, rollback.operation.source);
-          await adapter.write(rollback.operation.source, rollback.content);
+        try {
+          if (await adapter.exists(rollback.operation.target) && !await adapter.exists(rollback.operation.source)) {
+            await adapter.rename(rollback.operation.target, rollback.operation.source);
+            await adapter.write(rollback.operation.source, rollback.content);
+          }
+        } catch (rollbackError) {
+          rollbackFailures.push(`${rollback.operation.source}：${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}`);
         }
       }
-      throw error;
+      if (!rollbackFailures.length) throw error;
+      const originalMessage = error instanceof Error ? error.message : String(error);
+      throw new Error(`知识点笔记迁移失败：${originalMessage}；回滚失败：${rollbackFailures.join("；")}`);
     }
   }
 

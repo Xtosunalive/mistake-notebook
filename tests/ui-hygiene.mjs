@@ -1166,6 +1166,9 @@ test("知识点学习 K01–K08：共享学习卡、四入口、换题语义、�
   assert.match(store, /planKnowledgeChangeNotes\(/, "移动合并写前必须复查身份与冲突");
   assert.match(topicManager, /planKnowledgeChangeNotes\(/, "移动合并前必须接入笔记路径预检");
   assert.match(topicManager, /知识点笔记保护已阻止本次变更/, "高风险笔记冲突要阻止保存");
+  assert.match(domain, /标准位置存在未认领笔记[\s\S]*?题库 → 知识点管理[\s\S]*?知识点笔记区认领/, "未认领提示必须写明处理入口");
+  assert.match(domain, /目标知识点没有笔记[\s\S]*?题库 → 知识点管理[\s\S]*?知识点笔记区认领或新建/, "合并目标缺失提示必须写明处理入口");
+  assert.match(store, /知识点笔记迁移失败：[\s\S]*?回滚失败：/, "迁移回滚失败必须保留原始错误");
   assert.match(store, /await this\.persist\(next\);\s*if \(change\.kind === "move" \|\| change\.kind === "merge"\) await this\.reconcileTopicNotes\(\);/, "移动合并后要重新对账");
   assert.match(knowledgeNotes, /frontmatter 是关联证据，数据库登记表是可修复缓存。/, "稳定 ID 语义要写在核心对账器");
   assert.match(knowledgeNotes, /kind: "duplicate_note_id" \| "duplicate_topic_link" \| "ownership_mismatch" \| "unknown_topic"/, "四类冲突都要建模");

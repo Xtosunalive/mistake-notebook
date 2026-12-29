@@ -424,7 +424,11 @@ export function verifyKnowledgeChangeNotes(
     if (!isStandardNotePath(file.file_path) || (file.note_id && file.topic_id)) continue;
     const path = normalizeNotePath(file.file_path);
     if (path === sourceBranch || path.startsWith(`${sourceBranch.slice(0, -3)}/`)) {
-      conflicts.push({ kind: "unregistered", path: file.file_path, detail: "标准位置存在未认领笔记，请先认领或移走" });
+      conflicts.push({
+        kind: "unregistered",
+        path: file.file_path,
+        detail: "标准位置存在未认领笔记；请到题库 → 知识点管理 → 选中知识点 → 知识点笔记区认领，或先移走",
+      });
     }
   }
   for (const topic of affectedTopics) {
@@ -461,7 +465,7 @@ export function verifyKnowledgeChangeNotes(
       conflicts.push({
         kind: "missing",
         path: note.last_seen_path ?? note.preferred_path,
-        detail: "目标知识点没有笔记；合并会让来源笔记不可达，请先认领或新建目标笔记",
+        detail: "目标知识点没有笔记；合并会让来源笔记不可达。请到题库 → 知识点管理 → 目标知识点 → 知识点笔记区认领或新建",
       });
       continue;
     }
