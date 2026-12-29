@@ -937,7 +937,7 @@ try {
     const wait = async selector => {
       const started = Date.now();
       while (!document.querySelector(selector)) {
-        if (Date.now() - started > 5000) throw new Error('重练包等待超时：' + selector);
+        if (Date.now() - started > 5000) throw new Error('重练包等待超时：' + selector + ' body=' + document.querySelector('.mn-practice-marks')?.innerHTML);
         await new Promise(resolve => setTimeout(resolve, 60));
       }
       return document.querySelector(selector);
@@ -962,26 +962,46 @@ try {
       if (numbers.length !== pack.items.length || numbers.some((number, index) => number !== '### P' + String(index + 1).padStart(2, '0'))) throw new Error('重练题号不连续');
     }
     const openPack = async () => {
+      const confirmClose = Date.now();
+      while (document.querySelector('.mn-confirm-modal')) {
+        if (Date.now() - confirmClose > 5000) throw new Error('重练包确认框未关闭');
+        await new Promise(resolve => setTimeout(resolve, 60));
+      }
       root.querySelector('[data-paper-marks]').click();
       (await wait('.mn-practice-marks [data-pack]')).click();
-      return wait('.mn-practice-marks [data-save-marks]');
+      return wait('.mn-practice-marks .mn-practice-focus');
     };
-    const save = await openPack();
-    if (!save.disabled) throw new Error('不能提交全部未做');
-    (await wait('.mn-practice-marks [name=mark-0][value=wrong]')).click();
+    (await wait('.mn-practice-marks [data-pack]')).click();
+    await wait('.mn-practice-marks .mn-practice-focus');
+    if (document.querySelector('.mn-practice-marks [data-save-marks]')) throw new Error('不能提交全部未做');
+    const current = () => document.querySelector('.mn-practice-marks .mn-practice-focus h3')?.textContent;
+    const first = current();
+    document.querySelector('.mn-practice-marks [data-mark=wrong]').click();
+    if (current() === first) throw new Error('标记后未跳到下一题');
+    const modal = document.querySelector('.mn-practice-marks');
+    modal.querySelector('[data-back]').click();
+    const row = await wait('.mn-practice-marks .mn-practice-row');
+    if (!row.textContent.includes('已标 1（未提交）')) throw new Error('返回列表未保留草稿');
+    (await wait('.mn-practice-marks [data-pack]')).click();
+    await wait('.mn-practice-marks .mn-practice-focus');
+    if (!document.querySelector('.mn-practice-marks [data-save-marks]')) throw new Error('重开包后草稿丢失');
+    const save = document.querySelector('.mn-practice-marks [data-save-marks]');
     save.click();
     (await wait('.mn-confirm-modal [data-cancel]')).click();
-    if (view.state.attempts.length !== initial || save.disabled) throw new Error('取消后入账或丢失输入');
+    if (view.state.attempts.length !== initial || !document.querySelector('.mn-practice-marks [data-save-marks]')) throw new Error('取消后入账或丢失输入');
     save.click();
     const confirm = await wait('.mn-confirm-modal [data-confirm]');
     confirm.click();
     confirm.click();
     await view.store.load();
     if (view.state.attempts.length !== initial + 1 || view.state.attempts.at(-1).practice_id !== pack.id) throw new Error('纸面成绩未准确记账');
+    const savedRow = await wait('.mn-practice-marks .mn-practice-row');
+    if (!savedRow.textContent.includes('已回填 1')) throw new Error('提交后列表进度未同步');
     await openPack();
-    const modal = document.querySelector('.mn-practice-marks');
-    if (!modal.textContent.includes('已回填：错') || modal.querySelector('[name=mark-0]') || !modal.querySelector('[name=mark-1]:checked')) throw new Error('已回填未锁定或未做状态丢失');
-    modal.mnModal.close();
+    const reopened = document.querySelector('.mn-practice-marks');
+    if (!reopened.textContent.includes('已回填：错')) throw new Error('已回填未锁定');
+    if ([...reopened.querySelectorAll('.mn-practice-tile')].some(tile => tile.title.startsWith('P01') && !tile.title.includes('已回填：错'))) throw new Error('队列状态未锁定');
+    reopened.mnModal.close();
     return 'PASS';
   })()`);
   console.log('PASS 题库生成双卷、连续编号、回填取消与连点、重读锁定');

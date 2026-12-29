@@ -17,7 +17,7 @@ body {
 ::selection { color: var(--mn-text); background: var(--mn-marker); }
 svg { flex-shrink: 0; }
 h3, p { margin: 0; }
-h3 { display: flex; align-items: center; gap: 8px; font-size: var(--mn-font-sm); font-weight: 650; }
+h3 { display: flex; align-items: center; gap: 8px; font-size: var(--mn-font-sm); font-weight: 600; }
 h3 small { margin-left: auto; font-weight: 400; }
 small, .meta { color: var(--mn-muted); font-size: var(--mn-font-xs); }
 .mn-root button.mn-button, .mn-modal button.mn-button {
@@ -80,7 +80,7 @@ small, .meta { color: var(--mn-muted); font-size: var(--mn-font-xs); }
 }
 #card { max-height: min(760px, calc(100dvh - 108px)); background: var(--mn-surface); }
 #card .mn-app-modal-head { padding: 20px 24px; justify-content: space-between; gap: 12px; align-items: start; }
-#card h2 { font-size: var(--mn-font-lg); font-weight: 650; letter-spacing: -.02em; }
+#card h2 { font-size: var(--mn-font-lg); font-weight: 600; letter-spacing: -.02em; }
 #card .meta { margin-top: 5px; display: flex; align-items: center; gap: 7px; }
 #card .mn-app-modal-head .mn-flat { width: 36px; flex-shrink: 0; background: var(--mn-surface-alt); }
 #card .mn-app-modal-head .mn-flat:hover { background: var(--mn-subtle); }
@@ -132,7 +132,7 @@ mark { color: var(--mn-text); background: linear-gradient(transparent 57%, var(-
 .focus .unfold { margin: 20px 0; gap: 18px; }
 .focus .thought { margin: 0; }
 .steps { display: flex; justify-content: space-between; border-bottom: var(--mn-line); }
-.mn-modal button.mn-flat[aria-current="step"] { font-weight: 650; border-bottom: var(--mn-line-strong); border-radius: 0; border-color: var(--mn-text); }
+.mn-modal button.mn-flat[aria-current="step"] { font-weight: 600; border-bottom: var(--mn-line-strong); border-radius: 0; border-color: var(--mn-text); }
 .mn-modal button.mn-flat[aria-current="step"]:hover { text-decoration: none; }
 .demo {
   position: fixed;

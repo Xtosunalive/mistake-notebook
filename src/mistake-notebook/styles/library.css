@@ -458,6 +458,225 @@
   margin-top: 0;
 }
 
+.mn-modal .mn-practice-packs {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.mn-modal .mn-practice-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border: var(--mn-line);
+  border-radius: var(--mn-radius);
+  background: var(--mn-surface);
+}
+
+.mn-modal .mn-practice-row.has-draft {
+  border: var(--mn-line-strong);
+}
+
+.mn-modal .mn-practice-row > div {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.mn-modal .mn-practice-row strong,
+.mn-modal .mn-practice-row span {
+  overflow-wrap: anywhere;
+}
+
+.mn-modal .mn-practice-row span {
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+}
+
+.mn-modal .mn-practice-meta {
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+  border: var(--mn-line);
+  border-radius: var(--mn-radius);
+  background: var(--mn-subtle);
+  font-size: var(--mn-font-xs);
+  overflow-wrap: anywhere;
+}
+
+.mn-modal .mn-practice-policy {
+  margin-top: 8px;
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+}
+
+.mn-modal .mn-practice-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+  padding-bottom: 10px;
+  border-bottom: var(--mn-line);
+}
+
+.mn-modal .mn-practice-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mn-modal button.mn-practice-filter[aria-pressed="true"] {
+  border-color: transparent;
+  background: var(--mn-accent-soft);
+  color: var(--mn-accent-soft-fg);
+  font-weight: 600;
+}
+
+.mn-modal .mn-practice-queue {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.mn-modal .mn-practice-queue p {
+  grid-column: 1 / -1;
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+  text-align: center;
+}
+
+.mn-modal button.mn-practice-tile {
+  display: grid;
+  place-items: center;
+  gap: 2px;
+  min-width: 0;
+  min-height: 52px;
+  padding: 6px 4px;
+  border: var(--mn-line);
+  border-radius: var(--mn-control-radius);
+  background: var(--mn-surface);
+  color: var(--mn-text);
+  font-size: var(--mn-font-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.mn-modal button.mn-practice-tile small {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mn-modal button.mn-practice-tile[aria-current="true"] {
+  border-color: var(--mn-accent);
+  background: var(--mn-accent-soft);
+  color: var(--mn-accent-soft-fg);
+  font-weight: 600;
+}
+
+.mn-modal button.mn-practice-tile[aria-current="true"] small {
+  color: var(--mn-accent-soft-fg);
+}
+
+.mn-modal button.mn-practice-tile.is-invalid {
+  border: var(--mn-line-dotted);
+  background: var(--mn-subtle);
+  color: var(--mn-muted);
+}
+
+.mn-modal .mn-practice-focus {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 16px;
+  border: var(--mn-line);
+  border-radius: var(--mn-radius);
+  background: var(--mn-subtle);
+}
+
+.mn-modal .mn-practice-focus-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mn-modal .mn-practice-focus-head h3 {
+  margin-right: auto;
+  font-size: var(--mn-font-lg);
+}
+
+.mn-modal .mn-practice-focus-head span {
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+}
+
+.mn-modal .mn-practice-focus-head div {
+  display: flex;
+  gap: 4px;
+}
+
+.mn-modal .mn-practice-stem {
+  min-height: 48px;
+  color: var(--mn-text);
+  font-size: var(--mn-font-md);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.mn-modal .mn-practice-source {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+}
+
+.mn-modal .mn-practice-source span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.mn-modal .mn-practice-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.mn-modal button.mn-practice-mark {
+  min-height: var(--mn-icon-button-size);
+  font-size: var(--mn-font-sm);
+  font-weight: 600;
+}
+
+.mn-modal .mn-practice-guide {
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+  text-align: center;
+}
+
+.mn-modal .mn-practice-summary {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-right: auto;
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+}
+
+.mn-modal .mn-practice-summary strong {
+  color: var(--mn-text);
+  font-variant-numeric: tabular-nums;
+}
+
 .mn-modal .mn-ai-line {
   display: flex;
   align-items: center;
