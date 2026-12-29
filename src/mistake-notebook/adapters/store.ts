@@ -417,6 +417,7 @@ export class MistakeNotebookStore {
       const next = applyImportUndo(this.state, current, plan);
       const raw = await this.importRegistryRaw();
       const records = registry.records.filter(item => item.import_id !== current.import_id);
+      const undoAt = nowIso();
       const adapter = this.app.vault.adapter;
       const rollback: Array<() => Promise<void>> = [];
       try {
@@ -440,6 +441,7 @@ export class MistakeNotebookStore {
           name: "import_registry",
           before: hash16(raw),
           text: serializeImportRegistryText(records),
+          generated_at: undoAt,
         });
         return {
           papers: 1,
@@ -841,7 +843,7 @@ export class MistakeNotebookStore {
       const paper = this.state.papers.find(item => item.id === paperId);
       if (!paper) throw new Error("待恢复的原卷不存在");
       const template = await this.readTemplate(PAPER_TEMPLATE_FILE, DEFAULT_PAPER_TEMPLATE);
-      const content = generatePaperMarkdown(this.state, paper, template);
+      const content = generatePaperMarkdown(this.state, paper, template, pending.generatedAt);
       const file = this.app.vault.getAbstractFileByPath(paper.path);
       if (original === null && !file) {
         await this.writeMarkdownWithTemplater(paper.path, content);
@@ -857,7 +859,7 @@ export class MistakeNotebookStore {
         this.notify("原卷已移动，请核对路径 " + paper.path);
       }
     }
-    for (const id of pending.notebooks) await this.syncNotebook(id);
+    for (const id of pending.notebooks) await this.syncNotebook(id, pending.generatedAt);
     await transaction.clear();
   }
 
@@ -1007,12 +1009,16 @@ export class MistakeNotebookStore {
     if (rendered !== null && rendered !== content) await this.replaceUnchanged(file, content, rendered);
   }
 
-  private async syncNotebook(paperId: string): Promise<void> {
+  private async syncNotebook(paperId: string, updatedAt = nowIso()): Promise<void> {
     const paper = this.state.papers.find(item => item.id === paperId);
     if (!paper) return;
     if (this.state.papers.some(item => item.path === paper.nb_path)) throw new Error("随卷笔记路径与原卷冲突");
     const template = await this.readTemplate(NOTEBOOK_TEMPLATE_FILE, DEFAULT_NOTEBOOK_TEMPLATE);
-    await this.writeMarkdownWithTemplater(paper.nb_path, generateNotebookMarkdown(this.state, paper, template), true);
+    await this.writeMarkdownWithTemplater(
+      paper.nb_path,
+      generateNotebookMarkdown(this.state, paper, template, updatedAt),
+      true,
+    );
   }
 
   async previewMarkdown(paperId: string, kind: "paper" | "notebook"): Promise<{ path: string; body: string }> {
@@ -1215,11 +1221,11 @@ export class MistakeNotebookStore {
       attempts: newAttempts,
       sourcePath: normalizedSourcePath || paper.path,
       sourceBefore: raw,
-      sourceAfter: generatePaperMarkdown(next, paper, paperTemplate),
+      sourceAfter: generatePaperMarkdown(next, paper, paperTemplate, timestamp),
       createdAt: timestamp,
       sourceVersion,
       importId: makeId("import"),
-      notebookAfter: generateNotebookMarkdown(next, paper, notebookTemplate),
+      notebookAfter: generateNotebookMarkdown(next, paper, notebookTemplate, timestamp),
     });
     const importRegistryRaw = await this.importRegistryRaw();
     const importRecords = [...importRegistry.records, importRecord];
@@ -1230,6 +1236,7 @@ export class MistakeNotebookStore {
       name: "import_registry",
       before: hash16(importRegistryRaw),
       text: serializeImportRegistryText(importRecords),
+      generated_at: timestamp,
     });
     return { paper, added, reused, wrong, attempts: newAttempts.length, skipped };
   }
