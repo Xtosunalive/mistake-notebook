@@ -8,6 +8,22 @@
 - Muse「错题本」Space 2026-12-29 优化清单进入插件同步：搜题扩展到题干、选项、答案、解析、错因、知识点与卷子；AI 分类运行中可取消；导入粘贴切步不丢草稿；设置取消回退；确认操作执行中防误关，失败保留上下文并支持重试；列表筛选计数、排序与三态已复核。
 - 仍待单独评估：导出/保存两阶段不假成功，以及归档、真删、回收站/撤销的删除分级。删除分级涉及数据保留契约，需先确认方案再施工。
 
+## [2.3.0](https://github.com/Xtosunalive/mistake-notebook/compare/v2.2.0...v2.3.0) (2026-12-29)
+
+
+### Features
+
+* 同步 Space 基础交互优化 ([#70](https://github.com/Xtosunalive/mistake-notebook/issues/70)) ([fc3d60d](https://github.com/Xtosunalive/mistake-notebook/commit/fc3d60d36ba191e9df087e39570311baa698235601b34a2ba5233f0e8701c6cf))
+* 知识点管理按试卷分组并按需多选 ([#66](https://github.com/Xtosunalive/mistake-notebook/issues/66)) ([#67](https://github.com/Xtosunalive/mistake-notebook/issues/67)) ([ced7133](https://github.com/Xtosunalive/mistake-notebook/commit/ced7133e3d9416f47a8f5071066012fb7a3ddd3a80898447cf692bd2870138fb))
+* 题库一列与学习卡降密度呈现 ([#61](https://github.com/Xtosunalive/mistake-notebook/issues/61)) ([#62](https://github.com/Xtosunalive/mistake-notebook/issues/62)) ([ac536ea](https://github.com/Xtosunalive/mistake-notebook/commit/ac536ea6c074a2d9633a169a570aae89ecd4ba91839d4bed69e5dde7bcd46e89))
+
+
+### Bug Fixes
+
+* 清理旧插件标识和旧目录残留 ([#68](https://github.com/Xtosunalive/mistake-notebook/issues/68)) ([#69](https://github.com/Xtosunalive/mistake-notebook/issues/69)) ([61d58a8](https://github.com/Xtosunalive/mistake-notebook/commit/61d58a822a628627e8b9b84037ebebac430d3938f3ea0803da10039297817da5))
+* 错题作答切作答卡并同步筛选与学习入口 ([#64](https://github.com/Xtosunalive/mistake-notebook/issues/64)) ([819addb](https://github.com/Xtosunalive/mistake-notebook/commit/819addb065f7f8f5702bbe5e2de031e27f4e78fa2b6fb32df6aa6e86f06a5a49))
+* 题库解析入口缩短文案 [#61](https://github.com/Xtosunalive/mistake-notebook/issues/61) ([#65](https://github.com/Xtosunalive/mistake-notebook/issues/65)) ([14345a9](https://github.com/Xtosunalive/mistake-notebook/commit/14345a9adbdd96e4a0709b99c31b64565a65360b85f3cc9f7c929b267e04a678))
+
 ## [2.2.0](https://github.com/Xtosunalive/mistake-notebook/compare/v2.1.0...v2.2.0) (2026-12-28)
 
 
