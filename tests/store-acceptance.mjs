@@ -139,6 +139,22 @@ async function withOneMistake() {
   return { ...vault, paper, judge };
 }
 
+test("重练包生成学生卷和答案解析，且不登记进题库状态", async () => {
+  const { files, paper, store } = await withOneMistake();
+  const before = structuredClone(store.snapshot);
+  const result = await store.createPracticePackage("薄弱重练", "卷一", [store.snapshot.questions[0].qid]);
+  assert.equal(result.count, 1);
+  const student = files.get(result.studentPath);
+  const answers = files.get(result.answerPath);
+  assert.ok(student.includes("kind: \"student_paper\""));
+  assert.ok(student.includes("题库ID："));
+  assert.ok(!student.includes("**答案：** am"));
+  assert.ok(answers.includes("kind: \"answer_key\""));
+  assert.ok(answers.includes("**答案：** am"));
+  assert.deepEqual(store.snapshot, before);
+  assert.ok(paper.path);
+});
+
 test("原卷移动后旧路径暂时失联，重载保留卷、题和卡片", async () => {
   const { adapter, open, paper, store } = await withOneMistake();
   const before = structuredClone(store.snapshot);

@@ -68,6 +68,7 @@ import {
   fillTemplate,
   generateNotebookMarkdown,
   generatePaperMarkdown,
+  generatePracticePackageMarkdown,
   questionHeading,
   usesStructuredTemplate,
 } from "./markdown";
@@ -158,6 +159,52 @@ export class MistakeNotebookStore {
    */
   async createPaperDraft(title: string): Promise<TFile> {
     return this.serialize(() => this.createDraft(title));
+  }
+
+  /** 生成一份未登记进题库的可打印重练资产：学生卷与答案解析卷分开落盘。 */
+  async createPracticePackage(title: string, scopeLabel: string, qids: string[]): Promise<{
+    studentPath: string;
+    answerPath: string;
+    count: number;
+  }> {
+    return this.serialize(async () => {
+      const entries = qids.map(qid => {
+        const question = this.state.questions.find(item => item.qid === qid);
+        const link = this.state.paper_links.find(item => item.qid === qid);
+        const paper = link ? this.state.papers.find(item => item.id === link.paper_id) : undefined;
+        if (!question || !link || !paper) throw new Error(`找不到题目或关联卷子：${qid}`);
+        return { question, paper, link };
+      });
+      if (!entries.length) throw new Error("请先选择要重练的题目");
+      const base = safeFileName(`${title.trim() || "重练包"}-${todayString()}`);
+      const folder = normalizePath(joinPath(this.paperFolder, "重练包"));
+      let name = base;
+      let suffix = 1;
+      while (true) {
+        const studentPath = normalizePath(joinPath(folder, `${name}.md`));
+        const answerPath = normalizePath(joinPath(folder, `${name}-答案解析.md`));
+        if (!(await this.app.vault.adapter.exists(studentPath)) && !(await this.app.vault.adapter.exists(answerPath))) {
+          const content = generatePracticePackageMarkdown({
+            title: title.trim() || "重练包",
+            scope_label: scopeLabel,
+            generated_at: nowIso(),
+            entries,
+            student_path: studentPath,
+            answer_path: answerPath,
+          });
+          const student = await this.writeMarkdown(studentPath, content.student);
+          try {
+            await this.writeMarkdown(answerPath, content.answers);
+          } catch (error) {
+            await this.app.vault.adapter.remove(student.path).catch(() => undefined);
+            throw error;
+          }
+          return { studentPath: student.path, answerPath, count: entries.length };
+        }
+        suffix += 1;
+        name = `${base}-${suffix}`;
+      }
+    });
   }
 
   private async createDraft(title: string): Promise<TFile> {
