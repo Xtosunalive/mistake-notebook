@@ -1,0 +1,203 @@
+import type { NotebookState, PracticePackage, ReviewConfig } from "../types";
+import { rebuildDailyLog } from "../utils";
+import { practiceRows } from "./practice-package";
+import type { KnowledgeNoteReconciliation, ScannedKnowledgeNote } from "./knowledge-notes";
+
+export interface FileStatus {
+  id: string;
+  path: string;
+  exists: boolean;
+}
+
+export interface ReconciliationCount {
+  key: string;
+  label: string;
+  value: number;
+  expected?: number;
+}
+
+export interface ReconciliationIssue {
+  key: string;
+  label: string;
+  count: number;
+  detail: string[];
+}
+
+export interface PracticeReconciliation {
+  packs: number;
+  items: number;
+  recorded: number;
+  pending: number;
+  invalid: number;
+}
+
+export interface KnowledgeReconciliation {
+  topics: number;
+  registeredNotes: number;
+  scannedNotes: number;
+  linkedNotes: number;
+  missingNotes: number;
+  unclaimedNotes: number;
+  conflicts: number;
+  error?: string;
+}
+
+export interface ReconciliationReport {
+  generatedAt: string;
+  healthy: boolean;
+  counts: ReconciliationCount[];
+  issues: ReconciliationIssue[];
+  practice: PracticeReconciliation;
+  knowledge: KnowledgeReconciliation;
+  pendingSave: boolean;
+}
+
+export interface ReconciliationInput {
+  state: NotebookState;
+  config: ReviewConfig;
+  practicePackages: PracticePackage[];
+  paperFiles: FileStatus[];
+  notebookFiles: FileStatus[];
+  scannedNotes: ScannedKnowledgeNote[];
+  noteReconciliation: KnowledgeNoteReconciliation;
+  knowledgeError?: string;
+  practiceError?: string;
+  pendingSave: boolean;
+  generatedAt: string;
+}
+
+function issue(key: string, label: string, rows: unknown[], detail: (row: unknown) => string): ReconciliationIssue {
+  return { key, label, count: rows.length, detail: rows.slice(0, 5).map(detail) };
+}
+
+function duplicates<T>(rows: T[], key: (row: T) => string): string[] {
+  const counts = new Map<string, number>();
+  for (const row of rows) counts.set(key(row), (counts.get(key(row)) || 0) + 1);
+  return [...counts].filter(([, count]) => count > 1).map(([value]) => value);
+}
+
+export function reconcileNotebookState(input: ReconciliationInput): ReconciliationReport {
+  const { state } = input;
+  const questionsById = new Map(state.questions.map(question => [question.qid, question]));
+  const papersById = new Map(state.papers.map(paper => [paper.id, paper]));
+  const validQuestionIds = new Set(questionsById.keys());
+  const validPaperIds = new Set(papersById.keys());
+  const linkedQuestionIds = new Set<string>();
+  const danglingLinks: string[] = [];
+  const validLinks = state.paper_links.filter(link => {
+    const valid = validPaperIds.has(link.paper_id) && validQuestionIds.has(link.qid);
+    if (valid) linkedQuestionIds.add(link.qid);
+    else danglingLinks.push(`${link.paper_id} → ${link.qid}`);
+    return valid;
+  });
+  const validAttemptIds = new Set<string>();
+  const orphanAttempts = state.attempts.filter(attempt => {
+    if (validAttemptIds.has(attempt.attempt_id)) return true;
+    validAttemptIds.add(attempt.attempt_id);
+    return !validQuestionIds.has(attempt.qid);
+  });
+  const orphanCards = state.cards.filter(card => !validQuestionIds.has(card.qid));
+  const wrongCounts = new Map<string, number>();
+  for (const attempt of state.attempts) {
+    if (!attempt.is_correct) wrongCounts.set(attempt.qid, (wrongCounts.get(attempt.qid) || 0) + 1);
+  }
+  const scheduleMismatches = state.cards.filter(card => {
+    const expectedLapses = wrongCounts.get(card.qid) || 0;
+    return card.schedule.lapses !== expectedLapses
+      || card.is_leech !== (expectedLapses >= input.config.leech_threshold);
+  });
+  const expectedDaily = rebuildDailyLog(state.attempts);
+  const dailyDates = [...new Set([...Object.keys(state.daily_log), ...Object.keys(expectedDaily)])].sort();
+  const dailyMismatches = dailyDates.filter(date => {
+    const actual = state.daily_log[date] || { attempts: 0, correct: 0, wrong: 0 };
+    const expected = expectedDaily[date] || { attempts: 0, correct: 0, wrong: 0 };
+    return actual.attempts !== expected.attempts || actual.correct !== expected.correct || actual.wrong !== expected.wrong;
+  });
+
+  const practice = { packs: input.practicePackages.length, items: 0, recorded: 0, pending: 0, invalid: 0 };
+  const invalidPractice: string[] = [];
+  for (const pack of input.practicePackages) {
+    for (const row of practiceRows(state, pack)) {
+      practice.items += 1;
+      if (row.problem) {
+        practice.invalid += 1;
+        invalidPractice.push(`${pack.studentPath} ${row.heading}：${row.problem}`);
+      } else if (row.attempt) practice.recorded += 1;
+      else practice.pending += 1;
+    }
+  }
+
+  const counts: ReconciliationCount[] = [
+    { key: "papers", label: "卷子", value: state.papers.length },
+    { key: "questions", label: "题目", value: state.questions.length, expected: linkedQuestionIds.size },
+    { key: "paper_links", label: "卷题关联", value: state.paper_links.length, expected: validLinks.length },
+    { key: "cards", label: "复习卡", value: state.cards.length, expected: state.cards.length - orphanCards.length },
+    { key: "attempts", label: "作答流水", value: state.attempts.length, expected: state.attempts.length - orphanAttempts.length },
+    { key: "rounds", label: "复习轮次", value: state.rounds.length },
+    { key: "daily_log", label: "每日统计", value: Object.keys(state.daily_log).length, expected: Object.keys(expectedDaily).length },
+  ];
+  const issues: ReconciliationIssue[] = [
+    issue("orphan_attempts", "孤儿作答", orphanAttempts, row => {
+      const attempt = row as (typeof orphanAttempts)[number];
+      return `${attempt.attempt_id} → ${attempt.qid}`;
+    }),
+    issue("orphan_cards", "无题复习卡", orphanCards, row => (row as (typeof orphanCards)[number]).qid),
+    issue("dangling_links", "悬空卷题关联", danglingLinks, row => String(row)),
+    issue("unlinked_questions", "无关联题目", state.questions.filter(question => !linkedQuestionIds.has(question.qid)),
+      row => (row as (typeof state.questions)[number]).qid),
+    issue("duplicate_question_ids", "重复题目 ID", duplicates(state.questions, question => question.qid), row => String(row)),
+    issue("duplicate_stem_keys", "重复题干指纹", duplicates(state.questions, question => question.stem_key), row => String(row)),
+    issue("duplicate_paper_ids", "重复卷子 ID", duplicates(state.papers, paper => paper.id), row => String(row)),
+    issue("duplicate_paper_paths", "重复原卷路径", duplicates(state.papers, paper => paper.path), row => String(row)),
+    issue("missing_papers", "缺失原卷文件", input.paperFiles.filter(file => !file.exists),
+      row => `${(row as FileStatus).id} → ${(row as FileStatus).path}`),
+    issue("missing_notebooks", "缺失随卷错题本", input.notebookFiles.filter(file => !file.exists),
+      row => `${(row as FileStatus).id} → ${(row as FileStatus).path}`),
+    issue("schedule_mismatches", "复习卡错误次数差异", scheduleMismatches, row => {
+      const card = row as (typeof scheduleMismatches)[number];
+      return `${card.qid}：流水 ${wrongCounts.get(card.qid) || 0} 次，卡片 ${card.schedule.lapses} 次`;
+    }),
+    issue("daily_log_mismatches", "每日统计差异", dailyMismatches, row => String(row)),
+    issue("invalid_practice_items", "失效重练题", invalidPractice, row => String(row)),
+  ];
+  if (input.practiceError) {
+    issues.push({ key: "practice_error", label: "重练包清单读取失败", count: 1, detail: [input.practiceError] });
+  }
+  const noteReconciliation = input.noteReconciliation;
+  const knowledgeIssues = [
+    ...noteReconciliation.conflicts.map(conflict => ({
+      key: `knowledge_${conflict.kind}`,
+      label: "知识点笔记冲突",
+      count: 1,
+      detail: [conflict.message],
+    })),
+    issue("knowledge_missing_notes", "缺实体笔记的知识点", noteReconciliation.missing, row => (row as (typeof noteReconciliation.missing)[number]).path),
+    issue("knowledge_unclaimed_notes", "未认领笔记", noteReconciliation.unclaimed, row => (row as ScannedKnowledgeNote).file_path),
+    issue("knowledge_orphan_notes", "未知知识点笔记", noteReconciliation.orphans, row => (row as ScannedKnowledgeNote).file_path),
+    issue("knowledge_path_drift", "笔记语义路径漂移", noteReconciliation.drift,
+      row => `${(row as ScannedKnowledgeNote).file_path}，应为 ${(row as { expected_topic_path: string }).expected_topic_path}`),
+  ];
+  if (input.knowledgeError) {
+    knowledgeIssues.push({ key: "knowledge_error", label: "知识点笔记扫描失败", count: 1, detail: [input.knowledgeError] });
+  }
+  issues.push(...knowledgeIssues);
+
+  return {
+    generatedAt: input.generatedAt,
+    healthy: input.pendingSave ? false : issues.every(item => !item.count),
+    counts,
+    issues: issues.filter(item => item.count > 0),
+    practice,
+    knowledge: {
+      topics: (state.knowledge.topics ?? []).filter(topic => topic.status === "active").length,
+      registeredNotes: (state.knowledge.notes ?? []).length,
+      scannedNotes: input.scannedNotes.length,
+      linkedNotes: noteReconciliation.linked.length,
+      missingNotes: noteReconciliation.missing.length,
+      unclaimedNotes: noteReconciliation.unclaimed.length,
+      conflicts: noteReconciliation.conflicts.length,
+      error: input.knowledgeError,
+    },
+    pendingSave: input.pendingSave,
+  };
+}

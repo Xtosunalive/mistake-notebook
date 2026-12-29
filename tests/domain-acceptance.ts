@@ -42,6 +42,7 @@ import {
   topicNotePathOf,
 } from "../src/mistake-notebook/domain/knowledge-learning";
 import { parseKnowledgeNoteMeta, reconcileKnowledgeNotes, withKnowledgeNoteMeta, type ScannedKnowledgeNote } from "../src/mistake-notebook/domain/knowledge-notes";
+import { reconcileNotebookState } from "../src/mistake-notebook/domain/reconciliation";
 import { topicPaperRows } from "../src/mistake-notebook/ui/topic-papers";
 
 let passed = 0;
@@ -561,6 +562,55 @@ test("每日统计可由流水重建，孤儿清理移除无题作答与逐次�
   assert.deepEqual(state.daily_log, { "2026-12-23": { attempts: 1, correct: 1, wrong: 0 } });
   assert.deepEqual(Object.keys(state.knowledge.causes), ["q1-2026-12-23T09:00:00.000Z"]);
   assert.equal(pruneOrphanAttempts(state).removedCount, 0);
+});
+
+test("只读对账现算真身与派生差额", () => {
+  const state = emptyState();
+  state.questions = [
+    { qid: "q1", question_no: 1, title: "t", type: "fill_blank", stem: "s1", stem_key: "k1", options: [], answer: "a", explain: "", tags: ["语法"] },
+  ];
+  state.papers = [{ id: "p1", title: "卷", path: "p.md", nb_path: "n.md", created_at: today }];
+  state.paper_links = [{ paper_id: "p1", qid: "q1", order: 1, local_block_id: "b" }];
+  state.attempts = [attemptOf("q1", "2026-12-24T09:00:00.000Z", false)];
+  state.cards = [{
+    qid: "q1", status: "due", in_notebook: true, is_leech: false, last_student_answer: "B",
+    schedule: { phase: "wrong_review", due_date: today, interval_days: 2, remaining_appearances: 2, total_planned_appearances: 2, streak: 0, lapses: 1, last_attempt_at: null, last_result: false },
+    cleared_at: null, mastered_at: null, archived_at: null,
+  }];
+  state.daily_log = rebuildDailyLog(state.attempts);
+  const noteReconciliation = {
+    knowledge: state.knowledge, linked: [], missing: [], unclaimed: [], orphans: [], conflicts: [], drift: [],
+  };
+  const input = {
+    state,
+    config: DEFAULT_REVIEW_CONFIG,
+    practicePackages: [],
+    paperFiles: [{ id: "p1", path: "p.md", exists: true }],
+    notebookFiles: [{ id: "p1", path: "n.md", exists: true }],
+    scannedNotes: [] as ScannedKnowledgeNote[],
+    noteReconciliation,
+    pendingSave: false,
+    generatedAt: "2026-12-24T10:00:00.000Z",
+  };
+  const healthy = reconcileNotebookState(input);
+  assert.equal(healthy.healthy, true);
+  assert.deepEqual(healthy.issues, []);
+
+  const mismatched = reconcileNotebookState({
+    ...input,
+    state: {
+      ...state,
+      attempts: [...state.attempts, attemptOf("gone", "2026-12-24T10:01:00.000Z", false)],
+      daily_log: {},
+    },
+    paperFiles: [{ id: "p1", path: "p.md", exists: false }],
+    pendingSave: true,
+  });
+  assert.equal(mismatched.healthy, false);
+  assert.equal(mismatched.pendingSave, true);
+  assert.ok(mismatched.issues.find(item => item.key === "orphan_attempts")?.count === 1);
+  assert.ok(mismatched.issues.find(item => item.key === "missing_papers")?.count === 1);
+  assert.ok(mismatched.issues.find(item => item.key === "daily_log_mismatches"));
 });
 
 test("作答按标签快照统计：题目删除后薄弱知识点与错因仍保留，题目在时跟随最新标签", () => {

@@ -7,6 +7,7 @@ const bundle = await build({
   stdin: {
     contents: `
       export { MistakeNotebookStore } from "./src/mistake-notebook/adapters/store";
+      export { reconcileNotebookState } from "./src/mistake-notebook/domain/reconciliation";
       export { planKnowledgeChangeNotes } from "./src/mistake-notebook/domain/knowledge-learning";
       export { TopicAnalysis } from "./src/mistake-notebook/adapters/topic-analysis";
       export { completionUrl, saveConnection } from "./src/mistake-notebook/adapters/topic-model";
@@ -840,6 +841,33 @@ test("新增单题并发去重，跨卷编辑保留原卷、题号和历史记�
   assert.deepEqual(snapshot.papers.map(p => files.get(p.path)), sources);
   assert.equal(snapshot.paper_links.length, 2);
   for (const paper of snapshot.papers) assert.match(files.get(paper.nb_path), /We ___ here/);
+});
+
+test("对账面板现算差额，复习提交携带版本并给出写入回执", async () => {
+  const { store, paper } = await withOneMistake();
+  const qid = store.snapshot.questions[0].qid;
+  const staleRevision = store.stateRevision;
+  await store.judge(qid, paper.id, false, "are", "auto", staleRevision);
+  assert.equal(store.lastSaveReceipt?.status, "saved");
+  assert.match(store.lastSaveMessage || "", /追加 1 条作答；同步 1 篇随卷错题本/);
+  await assert.rejects(
+    store.judge(qid, paper.id, true, "am", "auto", staleRevision),
+    /刚被其他操作更新/,
+  );
+  await assert.rejects(store.markMastered(qid, staleRevision), /刚被其他操作更新/);
+
+  const healthy = await store.reconcile();
+  assert.equal(healthy.pendingSave, false);
+  assert.equal(healthy.healthy, true);
+  assert.equal(healthy.issues.length, 0);
+
+  store.snapshot.attempts.push({ ...structuredClone(store.snapshot.attempts.at(-1)), attempt_id: "orphan", qid: "missing" });
+  store.snapshot.daily_log["1999-01-01"] = { attempts: 99, correct: 0, wrong: 99 };
+  const report = await store.reconcile();
+  assert.equal(report.healthy, false);
+  assert.ok(report.issues.some(item => item.key === "orphan_attempts" && item.count === 1));
+  assert.ok(report.issues.some(item => item.key === "daily_log_mismatches" && item.count >= 1));
+  assert.ok(report.counts.find(item => item.key === "attempts")?.expected === store.snapshot.attempts.length - 1);
 });
 
 function modelResponse(request, tagsFor) {
