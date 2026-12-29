@@ -40,6 +40,7 @@ import {
 } from "./domain/analysis";
 import type { DayPoint, RangeStats } from "./domain/analysis";
 import type { ReconciliationReport } from "./domain/reconciliation";
+import type { DeletedPaperRecord, DeletedPaperRestorePlan } from "./domain/deletion-recovery";
 import { liveStatus } from "./domain/scheduler";
 import {
   buildReviewQueue,
@@ -83,6 +84,7 @@ import {
 type VaultMode =
   | "reconcile"
   | "backup"
+  | "deleted"
   | "papers"
   | "knowledge"
   | "questions"
@@ -304,7 +306,7 @@ export class MistakeNotebookView extends ItemView {
   private dataFingerprint = "";
 
   private async dataFolderFingerprint(): Promise<string> {
-    const names = ["questions.json", "knowledge.json", "paper_links.json", "cards.json", "papers.json", "config.json", "daily_log.json", "attempts.jsonl", "rounds.jsonl"];
+    const names = ["questions.json", "knowledge.json", "paper_links.json", "cards.json", "papers.json", "config.json", "daily_log.json", "attempts.jsonl", "rounds.jsonl", "deletion_registry.json"];
     const parts = await Promise.all(
       names.map(async (name) => {
         try {
@@ -2346,6 +2348,23 @@ export class MistakeNotebookView extends ItemView {
     `;
   }
 
+  private deletedRecoveryHtml(records: Array<DeletedPaperRecord & { plan: DeletedPaperRestorePlan }>, error: string): string {
+    if (error) {
+      return `<div class="mn-reconcile-issue"><strong>登记读取失败</strong><p>${escapeHtml(error)}</p>${actionButton({ label: "重新读取", size: "sm", attrs: 'id="mn-deletion-retry"' })}</div>`;
+    }
+    const rows = records.map((record) => {
+      const restoreable = record.plan.valid;
+      const scope = [
+        record.plan.paper.added ? `新增 ${record.plan.paper.added} 份卷子` : `卷子保持当前`,
+        record.plan.questions.added ? `新增 ${record.plan.questions.added} 道题` : `${record.questions.length} 道题保持当前`,
+        record.plan.paper_links.added ? `新增 ${record.plan.paper_links.added} 条关联` : `${record.paper_links.length} 条关联保持当前`,
+        record.plan.cards.added ? `新增 ${record.plan.cards.added} 张复习卡` : `${record.cards.length} 张复习卡保持当前`,
+      ].join("，");
+      return `<div class="mn-deletion-item"><strong>${escapeHtml(record.paper.title)}</strong><span>${escapeHtml(record.paper.path)}</span><small>删除于 ${escapeHtml(formatTime(record.deleted_at))}${record.source_version ? `；插件 ${escapeHtml(record.source_version)}` : ""}；${escapeHtml(scope)}</small>${restoreable ? actionButton({ label: "恢复卷子", size: "sm", attrs: `data-deleted-restore="${escapeHtml(record.paper.id)}|${escapeHtml(record.deleted_at)}"` }) : `<small>${escapeHtml(record.plan.error)}</small>`}</div>`;
+    });
+    return `<div class="mn-deletion-list">${rows.join("") || '<div class="mn-reconcile-ok">没有已登记的删除记录。</div>'}</div>`;
+  }
+
   private renderVault(): void {
     if (!this.bodyEl) return;
     this.ensurePaperSelection();
@@ -2356,7 +2375,7 @@ export class MistakeNotebookView extends ItemView {
 
   private async renderVaultContent(token: number): Promise<void> {
     if (!this.bodyEl) return;
-    const modes: Array<[VaultMode, string]> = [["reconcile", "对账"], ["backup", "备份"], ["paper_links", "卷子与题目"], ["questions", "题目"], ["knowledge", "知识点与错因"], ["cards", "复习计划"], ["attempts", "作答记录"], ["daily_log", "每日统计"], ["papers", "卷子"], ["config", "复习设置"], ["rounds", "复习记录"], ["notebook", "错题本 .md"], ["paper", "原卷 .md"]];
+    const modes: Array<[VaultMode, string]> = [["reconcile", "对账"], ["backup", "备份"], ["deleted", "删除恢复"], ["paper_links", "卷子与题目"], ["questions", "题目"], ["knowledge", "知识点与错因"], ["cards", "复习计划"], ["attempts", "作答记录"], ["daily_log", "每日统计"], ["papers", "卷子"], ["config", "复习设置"], ["rounds", "复习记录"], ["notebook", "错题本 .md"], ["paper", "原卷 .md"]];
     let report: ReconciliationReport | null = null;
     if (this.vaultMode === "reconcile") {
       try {
@@ -2369,10 +2388,25 @@ export class MistakeNotebookView extends ItemView {
       }
     }
     if (!this.bodyEl || token !== this.vaultRenderToken || this.activeTab !== "vault") return;
+    let deletedPapers: Array<DeletedPaperRecord & { plan: DeletedPaperRestorePlan }> = [];
+    let deletedError = "";
+    if (this.vaultMode === "deleted") {
+      try {
+        deletedPapers = await this.store.listDeletedPapers();
+      } catch (error) {
+        deletedError = error instanceof Error ? error.message : String(error);
+      }
+    }
+    if (!this.bodyEl || token !== this.vaultRenderToken || this.activeTab !== "vault") return;
     const content = report
       ? { path: "纯现算，不落库", body: "" }
       : this.vaultMode === "backup"
         ? { path: "本地导出 JSON，不写云端", body: "" }
+        : this.vaultMode === "deleted"
+          ? {
+              path: this.store.path("deletion_registry.json"),
+              body: deletedError || JSON.stringify({ format_version: 1, records: deletedPapers.map(({ plan, ...record }) => record) }, null, 2),
+            }
         : await this.vaultContent();
     if (!this.bodyEl || token !== this.vaultRenderToken || this.activeTab !== "vault") return;
     const paper = this.state.papers.find((item) => item.id === this.vaultPaperId) || this.state.papers[0];
@@ -2402,6 +2436,7 @@ export class MistakeNotebookView extends ItemView {
         case "paper": return paper ? `「${paper.title}」原卷，${this.state.paper_links.filter(link => link.paper_id === paper.id).length} 道关联题` : "原卷预览";
         case "reconcile": return report ? `只读对账，${report.issues.length} 类差异` : "只读对账";
         case "backup": return `${this.state.papers.length} 份卷子，${this.state.questions.length} 道题目，${this.state.attempts.length} 条作答`;
+        case "deleted": return `${deletedPapers.length} 份删除登记，${deletedPapers.reduce((total, item) => total + item.questions.length, 0)} 道题`;
       }
     })();
     const backupRange = (() => {
@@ -2421,6 +2456,7 @@ export class MistakeNotebookView extends ItemView {
         case "paper": return paper ? dateRange([paper.created_at]) : "—";
         case "reconcile": return report ? formatTime(report.generatedAt) : "—";
         case "backup": return "导出时现算，导入显示备份时间";
+        case "deleted": return deletedPapers.length ? dateRange(deletedPapers.map(item => item.deleted_at)) : "—";
         case "questions":
         case "paper_links":
         case "config": return "当前快照，无记录时间";
@@ -2439,7 +2475,7 @@ export class MistakeNotebookView extends ItemView {
         className: "mn-vault-paper-dropdown",
         searchable: true,
         align: "right",
-      }) : ""}</div><p class="mn-vault-summary" role="status" data-vault-summary><strong>备份范围：</strong>${escapeHtml(backupScope)}<br><strong>时间范围：</strong>${escapeHtml(backupRange)}</p>${report ? this.reconciliationHtml(report) : this.vaultMode === "backup" ? '<div data-backup-panel></div>' : `<div class="mn-code-path"><code>${escapeHtml(content.path)}</code><div class="mn-button-row">${content.markdownPath ? linkButton({ label: "在 Obsidian 打开", attrs: 'id="mn-vault-open"' }) : ""}${linkButton({ label: "复制备份", attrs: 'id="mn-vault-copy"' })}</div></div><pre class="mn-code"><code>${escapeHtml(content.body || "（空文件）")}</code></pre>`}`,
+      }) : ""}</div><p class="mn-vault-summary" role="status" data-vault-summary><strong>备份范围：</strong>${escapeHtml(backupScope)}<br><strong>时间范围：</strong>${escapeHtml(backupRange)}</p>${report ? this.reconciliationHtml(report) : this.vaultMode === "backup" ? '<div data-backup-panel></div>' : this.vaultMode === "deleted" ? this.deletedRecoveryHtml(deletedPapers, deletedError) : `<div class="mn-code-path"><code>${escapeHtml(content.path)}</code><div class="mn-button-row">${content.markdownPath ? linkButton({ label: "在 Obsidian 打开", attrs: 'id="mn-vault-open"' }) : ""}${linkButton({ label: "复制备份", attrs: 'id="mn-vault-copy"' })}</div></div><pre class="mn-code"><code>${escapeHtml(content.body || "（空文件）")}</code></pre>`}`,
     });
     this.bind("[data-vault-mode]", "click", (element) => {
       this.vaultMode = element.dataset.vaultMode as VaultMode;
@@ -2467,6 +2503,28 @@ export class MistakeNotebookView extends ItemView {
       this.renderVault();
     });
     this.bindOne("#mn-vault-reconcile", "click", () => this.renderVault());
+    this.bindOne("#mn-deletion-retry", "click", () => this.renderVault());
+    this.bind("[data-deleted-restore]", "click", (element) => {
+      const [paperId, deletedAt] = (element.dataset.deletedRestore || "").split("|");
+      const record = deletedPapers.find(item => item.paper.id === paperId && item.deleted_at === deletedAt);
+      if (!record) {
+        new Notice("删除登记已变化，请重新读取");
+        return;
+      }
+      const unchanged = record.plan.paper.unchanged + record.plan.questions.unchanged
+        + record.plan.paper_links.unchanged + record.plan.cards.unchanged;
+      new ConfirmActionModal(
+        this.app,
+        `恢复「${record.paper.title}」？`,
+        `将新增 ${record.plan.paper.added} 份卷子、${record.plan.questions.added} 道题、${record.plan.paper_links.added} 条关联、${record.plan.cards.added} 张复习卡；${unchanged} 条已有数据保持不变。只写题库登记和恢复登记，不覆盖任何冲突内容，也不修改或重建原卷。`,
+        "恢复卷子",
+        () => this.store.restoreDeletedPaper(record).then(async (result) => {
+          new Notice(`已恢复 ${result.paper} 份卷子、${result.questions} 道题、${result.paper_links} 条关联、${result.cards} 张复习卡；${result.unchanged} 条保持不变`);
+          await this.reload();
+        }),
+        true,
+      ).open();
+    });
     if (this.vaultMode === "backup") this.backupPanel.renderTo(this.bodyEl);
     this.bindOne("#mn-vault-open", "click", () => {
       if (content.markdownPath) void this.openMarkdown(content.markdownPath);

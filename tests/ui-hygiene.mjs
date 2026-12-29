@@ -818,6 +818,30 @@ test("题库与复盘库搜索共用同一全字段口径", () => {
   assert.doesNotMatch(library, /question\.answer[\s\S]*question\.explain[\s\S]*topics\(question\.tags\)[\s\S]*questionPapers\.get\(question\.qid\)\][\s\S]*some\(text/, "题库不得保留独立搜索字段数组");
 });
 
+test("删除恢复登记有显式入口、危险确认和只按条合并契约", () => {
+  const main = readFileSync(join(sourceRoot, "main.ts"), "utf8");
+  const store = readFileSync(join(sourceRoot, "adapters/store.ts"), "utf8");
+  const transaction = readFileSync(join(sourceRoot, "adapters/transaction.ts"), "utf8");
+  const domainDeletion = readFileSync(join(sourceRoot, "domain/deletion-recovery.ts"), "utf8");
+  assert.match(domainDeletion, /export function createDeletedPaperRecord/, "缺少删除快照函数");
+  assert.match(domainDeletion, /export function planDeletedPaperRestore/, "缺少恢复预检");
+  assert.match(domainDeletion, /不能覆盖|不覆盖|占用/, "冲突必须明示");
+  assert.match(transaction, /"deletion_registry"/, "删除登记必须纳入事务恢复");
+  assert.match(transaction, /删除恢复登记/, "保存回执必须写明删除登记范围");
+  assert.match(store, /async removeDeletedPaper\(path: string, paperId: string, sourceVersion = ""\)/, "删除登记缺少来源版本");
+  assert.match(store, /async restoreDeletedPaper\(record: DeletedPaperRecord\)/, "缺少显式恢复入口");
+  assert.match(store, /plan\.valid[\s\S]*throw new Error\(plan\.error\)/, "恢复前必须阻断无效预检");
+  assert.match(store, /records\.filter\(item => item\.paper\.id !== record\.paper\.id\)/, "恢复后应按条移除登记");
+  assert.match(view, /\["deleted", "删除恢复"\]/, "数据文件页缺少恢复入口");
+  assert.match(view, /this\.store\.listDeletedPapers\(\)/, "恢复列表必须读取登记真身");
+  assert.match(view, /data-deleted-restore/, "缺少恢复按钮");
+  assert.match(view, /恢复「\$\{record\.paper\.title\}」？/, "恢复必须危险确认");
+  assert.match(view, /不覆盖任何冲突内容/, "确认文案必须写明冲突保护");
+  assert.match(view, /deletion_registry\.json/, "数据指纹应跟踪恢复登记");
+  assert.match(main, /removeDeletedPaper\(path, paper\.id, this\.manifest\.version\)/, "删除登记必须记录插件版本");
+  assert.match(css.get("review.css"), /\.mn-deletion-item \{/, "恢复列表缺少样式");
+});
+
 test("复习卡归档可恢复，队列与持久化保持同一状态口径", () => {
   const store = readFileSync(join(sourceRoot, "adapters/store.ts"), "utf8");
   const scheduler = readFileSync(join(sourceRoot, "domain/scheduler.ts"), "utf8");

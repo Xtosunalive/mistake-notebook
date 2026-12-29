@@ -53,6 +53,13 @@ import {
   planBackupImport,
 } from "../src/mistake-notebook/domain/backup";
 import { matchesQuestionSearch, questionSearchFields } from "../src/mistake-notebook/domain/question-search";
+import {
+  applyDeletedPaperRestore,
+  createDeletedPaperRecord,
+  parseDeletionRegistry,
+  planDeletedPaperRestore,
+  serializeDeletionRegistryText,
+} from "../src/mistake-notebook/domain/deletion-recovery";
 import { topicPaperRows } from "../src/mistake-notebook/ui/topic-papers";
 
 let passed = 0;
@@ -1540,6 +1547,67 @@ test("完整备份往返、幂等预检、冲突不新增与过期提示", () =>
 
   const newer = { ...structuredClone(backup), format_version: BACKUP_FORMAT_VERSION + 1 };
   assert.throws(() => parseBackup(JSON.stringify(newer)), /较新/);
+});
+
+test("删除恢复登记可快照、预检、按条合并且冲突不覆盖", () => {
+  const state = emptyState();
+  state.papers = [{ id: "p1", title: "删除卷", path: "papers/删除卷.md", nb_path: "papers/删除卷-错题本.md", created_at: today, import_key: "key-1" }];
+  state.questions = [{
+    qid: "q1", question_no: 1, title: "", type: "fill_blank", stem: "I ___ here.", stem_key: "i-here",
+    options: [], answer: "am", explain: "", tags: [],
+  }];
+  state.paper_links = [{ paper_id: "p1", qid: "q1", order: 1, local_block_id: "b1" }];
+  const card = createWrongCard("q1", "is", DEFAULT_REVIEW_CONFIG, today).card;
+  state.cards = [card];
+  const timestamp = "2026-12-30T00:00:00.000Z";
+  state.attempts = [{
+    attempt_id: "a1", qid: "q1", timestamp, scene: "first_attempt", judge_mode: "auto", paper_id: "p1",
+    source_ref: "papers/删除卷.md#^q1", student_answer: "is", is_correct: false, action_taken: "", due_after: today, tags: [],
+  }];
+  state.daily_log = rebuildDailyLog(state.attempts);
+  const record = createDeletedPaperRecord(state, "p1", "2026-12-30T08:00:00.000Z", "2.7.1");
+  assert.ok(record);
+  assert.deepEqual(parseDeletionRegistry(serializeDeletionRegistryText([record])).records, [record]);
+
+  const deleted = structuredClone(state);
+  const removed = reconcileMissingPapers(deleted, id => id !== "p1");
+  assert.deepEqual(removed, { removedPaperIds: ["p1"], removedQids: ["q1"] });
+  assert.deepEqual([deleted.papers.length, deleted.questions.length, deleted.paper_links.length, deleted.cards.length], [0, 0, 0, 0]);
+  assert.equal(deleted.attempts.length, 1);
+  assert.deepEqual(deleted.daily_log, state.daily_log);
+
+  const missingSource = planDeletedPaperRestore(deleted, record, null);
+  assert.equal(missingSource.valid, false);
+  assert.match(missingSource.error, /原卷/);
+  const ready = planDeletedPaperRestore(deleted, record, "---\nsource_hash: key-1\n---\n原卷");
+  assert.equal(ready.valid, true);
+  assert.deepEqual([ready.paper.added, ready.questions.added, ready.paper_links.added, ready.cards.added], [1, 1, 1, 1]);
+  const restored = applyDeletedPaperRestore(deleted, record, ready).next;
+  assert.deepEqual(restored.papers, state.papers);
+  assert.deepEqual(restored.questions, state.questions);
+  assert.deepEqual(restored.paper_links, state.paper_links);
+  assert.deepEqual(restored.cards, state.cards);
+  assert.deepEqual(restored.attempts, state.attempts);
+  assert.deepEqual(restored.daily_log, state.daily_log);
+
+  const repeat = applyDeletedPaperRestore(restored, record, planDeletedPaperRestore(restored, record, "原卷"));
+  assert.equal(repeat.paper.added, 0);
+  assert.equal(repeat.questions.added, 0);
+  assert.equal(repeat.paper_links.added, 0);
+  assert.equal(repeat.cards.added, 0);
+  assert.deepEqual(repeat.next, restored);
+
+  const conflictState = structuredClone(deleted);
+  conflictState.questions = [{ ...structuredClone(state.questions[0]), qid: "q-other", answer: "was" }];
+  const conflict = planDeletedPaperRestore(conflictState, record, "原卷");
+  assert.equal(conflict.valid, false);
+  assert.match(conflict.error, /题干指纹/);
+  assert.throws(() => applyDeletedPaperRestore(conflictState, record, conflict), /题干指纹/);
+
+  assert.deepEqual(parseDeletionRegistry("not-json").records, []);
+  assert.match(parseDeletionRegistry("not-json").errors[0], /解析失败/);
+  const newer = serializeDeletionRegistryText([record]).replace('"format_version": 1', '"format_version": 2');
+  assert.match(parseDeletionRegistry(newer).errors[0], /较新或无效/);
 });
 
 console.log(`\nDomain acceptance passed: ${passed} tests`);
