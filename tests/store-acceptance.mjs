@@ -106,6 +106,7 @@ async function memoryVault() {
       return new TFile(path);
     },
     modify: (file, text) => adapter.write(file.path, text),
+    delete: file => adapter.remove(file.path),
     process: async (file, fn) => adapter.write(file.path, fn(await adapter.read(file.path))),
   };
   const metadataCache = {
@@ -142,8 +143,8 @@ async function withOneMistake() {
 test("重练包生成学生卷和答案解析，且不登记进题库状态", async () => {
   const { files, paper, store } = await withOneMistake();
   const before = structuredClone(store.snapshot);
-  const result = await store.createPracticePackage("薄弱重练", "卷一", [store.snapshot.questions[0].qid]);
-  assert.equal(result.count, 1);
+  const result = await store.createPracticePackage("卷一", [{ qid: store.snapshot.questions[0].qid, paperId: paper.id }], store.dataFolder);
+  assert.equal(result.items.length, 1);
   const student = files.get(result.studentPath);
   const answers = files.get(result.answerPath);
   assert.ok(student.includes("kind: \"student_paper\""));
@@ -152,7 +153,118 @@ test("重练包生成学生卷和答案解析，且不登记进题库状态", as
   assert.ok(answers.includes("kind: \"answer_key\""));
   assert.ok(answers.includes("**答案：** am"));
   assert.deepEqual(store.snapshot, before);
-  assert.ok(paper.path);
+  assert.deepEqual(await store.listPracticePackages(), [result]);
+});
+
+test("跨卷共用题保留本次所选原卷，连点不生成两份，同名重练不覆盖", async () => {
+  const { store, files } = await withOneMistake();
+  const { paper } = await store.importPaper("另一卷", [{ ...question, order: 9 }]);
+  const item = { qid: store.snapshot.questions[0].qid, paperId: paper.id };
+  const create = () => store.createPracticePackage("另一卷", [item], store.dataFolder);
+  const [first, duplicate] = await Promise.allSettled([create(), create()]);
+  assert.equal(first.status, "fulfilled");
+  assert.equal(duplicate.status, "rejected");
+  assert.equal((await store.listPracticePackages()).length, 1);
+  const pack = first.value;
+  assert.match(files.get(pack.studentPath), /### P01/);
+  assert.match(files.get(pack.answerPath), /\[\[papers\/另一卷#\^q09-.*\|另一卷 Q9\]\]/);
+  files.set(pack.studentPath, "人工修改");
+  assert.notEqual((await create()).studentPath, pack.studentPath);
+  assert.equal(files.get(pack.studentPath), "人工修改");
+  await assert.rejects(store.createPracticePackage("另一卷", [item, item], store.dataFolder), /重复/);
+  await assert.rejects(store.createPracticePackage("另一卷", [{ ...item, paperId: "missing" }], store.dataFolder), /失效/);
+  await store.submitPracticeMarks(pack, [{ qid: item.qid, correct: true }], store.dataFolder);
+  assert.equal(store.snapshot.attempts.at(-1).paper_id, paper.id);
+});
+
+test("生成清单或答案卷失败时只回滚新建且未被编辑的文件", async () => {
+  for (const edited of [true, false]) {
+    const { store, adapter, files, paper } = await withOneMistake();
+    const write = adapter.write;
+    adapter.write = async (path, text) => {
+      if (path.endsWith(edited ? "-答案解析.md" : "practice_packages.json.tmp")) {
+        if (edited) files.set([...files.keys()].find(key => key.includes("/重练包/")), "改动");
+        throw new Error("模拟写失败");
+      }
+      await write(path, text);
+    };
+    const items = [{ qid: store.snapshot.questions[0].qid, paperId: paper.id }];
+    await assert.rejects(store.createPracticePackage("卷一", items, store.dataFolder), edited ? /已保留/ : /模拟写失败/);
+    assert.deepEqual(await store.listPracticePackages(), []);
+    assert.deepEqual([...files].filter(([path]) => path.includes("/重练包/")).map(([, text]) => text), edited ? ["改动"] : []);
+  }
+});
+
+async function practiceFixture() {
+  const vault = await memoryVault();
+  const { store } = vault;
+  const { paper } = await store.importPaper("模拟卷", ["First", "Second", "Third"].map((stem, index) => ({
+    ...question, stem, order: index + 1, student_answer: "",
+  })));
+  const items = store.snapshot.questions.map(({ qid }) => ({ qid, paperId: paper.id }));
+  const pack = await store.createPracticePackage("模拟卷", items, store.dataFolder);
+  const marks = items.map(({ qid }, index) => ({ qid, correct: index === 0 }));
+  return { ...vault, marks, pack };
+}
+
+test("纸面回填按包按题只记一次，未做保持待填，跨次补填可重读", async () => {
+  const { store, open, marks, pack, files } = await practiceFixture();
+  const path = store.path("practice_packages.json");
+  files.set(path, "\uFEFF" + files.get(path).replaceAll("\n", "\r\n"));
+  const submit = () => store.submitPracticeMarks(pack, marks.slice(0, 2), store.dataFolder);
+  const results = await Promise.allSettled([submit(), submit()]);
+  assert.deepEqual(results.map(result => result.status), ["fulfilled", "rejected"]);
+  const reopened = await open();
+  const [saved] = await reopened.listPracticePackages();
+  assert.deepEqual(saved, pack);
+  assert.deepEqual(reopened.snapshot.attempts.map(attempt => [attempt.practice_id, attempt.judge_mode, attempt.is_correct]),
+    [[pack.id, "manual_mark", true], [pack.id, "manual_mark", false]]);
+  assert.deepEqual(Object.values(reopened.snapshot.daily_log), [{ attempts: 2, correct: 1, wrong: 1 }]);
+  assert.deepEqual(reopened.snapshot.cards.map(card => card.qid), [marks[1].qid]);
+  await assert.rejects(reopened.submitPracticeMarks(saved, marks, "data"), /已回填/);
+  await reopened.submitPracticeMarks(saved, marks.slice(2), "data");
+  assert.equal((await open()).snapshot.attempts.length, 3);
+  assert.equal(reopened.snapshot.rounds.length, 0);
+});
+
+test("纸面回填拒绝伪造、越界、切库、重复和过期标答，整批零计分", async () => {
+  const { store, pack, marks, files } = await practiceFixture();
+  const submit = batch => store.submitPracticeMarks(pack, batch, store.dataFolder);
+  await assert.rejects(submit([]), /至少/);
+  await assert.rejects(submit([marks[0], marks[0]]), /重复/);
+  await assert.rejects(submit([{ ...marks[0], correct: "false" }]), /无效/);
+  await assert.rejects(submit([...marks, { qid: "unknown", correct: false }]), /不属于/);
+  await assert.rejects(store.submitPracticeMarks({ ...pack, items: [] }, marks, "data"), /清单/);
+  await assert.rejects(store.submitPracticeMarks(pack, marks, "other"), /切换/);
+  const questions = structuredClone(store.snapshot.questions);
+  questions[1].answer = "changed";
+  files.set(store.path("questions.json"), JSON.stringify(questions));
+  await assert.rejects(submit(marks), /P02.*变更/);
+  files.set(store.path("paper_links.json"), "[]");
+  await assert.rejects(submit(marks), /失效/);
+  assert.equal(files.get(store.path("attempts.jsonl")), "");
+  assert.deepEqual(store.snapshot.cards, []);
+});
+
+test("纸面批次追加失败可重试，卡片同步中断后恢复不重复追加", async () => {
+  const { store, open, marks, pack, adapter } = await practiceFixture();
+  const append = adapter.append;
+  adapter.append = async () => { throw new Error("追加失败"); };
+  await assert.rejects(store.submitPracticeMarks(pack, marks, "data"), /追加失败/);
+  assert.equal(store.snapshot.attempts.length, 0);
+  adapter.append = append;
+  const write = adapter.write;
+  adapter.write = async (path, text) => {
+    if (path.endsWith("cards.json.tmp")) throw new Error("卡片写入失败");
+    await write(path, text);
+  };
+  await store.submitPracticeMarks(pack, marks, "data");
+  assert.ok(await adapter.exists(store.path("pending-save.json")));
+  adapter.write = write;
+  const recovered = await open();
+  await assert.rejects(recovered.submitPracticeMarks(pack, marks, "data"), /已回填/);
+  assert.equal(recovered.snapshot.attempts.length, 3);
+  assert.deepEqual(recovered.snapshot.cards.map(card => card.schedule.lapses), [1, 1]);
 });
 
 test("原卷移动后旧路径暂时失联，重载保留卷、题和卡片", async () => {

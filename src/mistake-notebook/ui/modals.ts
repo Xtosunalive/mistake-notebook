@@ -237,7 +237,7 @@ export class QuestionHistoryModal extends AppModal {
           rows: attempts.map((attempt, index) => ({
             order: String(index + 1),
             time: escapeHtml(formatTime(attempt.timestamp)),
-            scene: `${attempt.scene === "first_attempt" ? "导入" : "练习"} / ${attempt.judge_mode === "manual_mark" ? "手动" : "自动"}`,
+            scene: `${attempt.practice_id ? "纸面回填" : attempt.scene === "first_attempt" ? "导入" : "练习"} / ${attempt.judge_mode === "manual_mark" ? "手动" : "自动"}`,
             responded: attempt.judge_mode === "manual_mark" && /^\[独立勾[对错]\]$/.test(attempt.student_answer) ? "—" : escapeHtml(displayAnswer(attempt.student_answer)),
             result: resultStatus(attempt.is_correct),
             causes: attempt.is_correct || !attempt.attempt_id ? "—" : actionButton({

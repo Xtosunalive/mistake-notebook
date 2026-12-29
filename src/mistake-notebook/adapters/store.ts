@@ -1,5 +1,8 @@
 import { App, TAbstractFile, TFile, normalizePath } from "obsidian";
 import { VaultTransaction, writeAtomic, type PendingSave } from "./transaction";
+import { writePracticeFiles } from "./practice-files";
+import { checkedMarks, checkPracticePackages, practiceEntries, type PaperMark } from "../domain/practice-package";
+import type { ReviewSessionItem } from "../domain/review-queue";
 import { draftId, isPaperDraft, movedPath, reconnectPapers } from "./paper-source";
 import { DEFAULT_REVIEW_CONFIG } from "../settings";
 import type {
@@ -11,6 +14,7 @@ import type {
   MistakeNotebookSettings,
   NotebookState,
   Paper,
+  PracticePackage,
   ParsedQuestion,
   Question,
   ReviewConfig,
@@ -20,6 +24,7 @@ import {
   addDays,
   clampInt,
   cleanFolder,
+  dayKey,
   emptyDailyRecord,
   emptyState,
   joinPath,
@@ -65,10 +70,10 @@ import {
   DEFAULT_PAPER_TEMPLATE,
   NOTEBOOK_TEMPLATE_FILE,
   PAPER_TEMPLATE_FILE,
+  type PracticePackageEntry,
   fillTemplate,
   generateNotebookMarkdown,
   generatePaperMarkdown,
-  generatePracticePackageMarkdown,
   questionHeading,
   usesStructuredTemplate,
 } from "./markdown";
@@ -161,49 +166,52 @@ export class MistakeNotebookStore {
     return this.serialize(() => this.createDraft(title));
   }
 
-  /** 生成一份未登记进题库的可打印重练资产：学生卷与答案解析卷分开落盘。 */
-  async createPracticePackage(title: string, scopeLabel: string, qids: string[]): Promise<{
-    studentPath: string;
-    answerPath: string;
-    count: number;
-  }> {
-    return this.serialize(async () => {
-      const entries = qids.map(qid => {
-        const question = this.state.questions.find(item => item.qid === qid);
-        const link = this.state.paper_links.find(item => item.qid === qid);
-        const paper = link ? this.state.papers.find(item => item.id === link.paper_id) : undefined;
-        if (!question || !link || !paper) throw new Error(`找不到题目或关联卷子：${qid}`);
-        return { question, paper, link };
-      });
-      if (!entries.length) throw new Error("请先选择要重练的题目");
-      const base = safeFileName(`${title.trim() || "重练包"}-${todayString()}`);
-      const folder = normalizePath(joinPath(this.paperFolder, "重练包"));
-      let name = base;
-      let suffix = 1;
-      while (true) {
-        const studentPath = normalizePath(joinPath(folder, `${name}.md`));
-        const answerPath = normalizePath(joinPath(folder, `${name}-答案解析.md`));
-        if (!(await this.app.vault.adapter.exists(studentPath)) && !(await this.app.vault.adapter.exists(answerPath))) {
-          const content = generatePracticePackageMarkdown({
-            title: title.trim() || "重练包",
-            scope_label: scopeLabel,
-            generated_at: nowIso(),
-            entries,
-            student_path: studentPath,
-            answer_path: answerPath,
+  private creatingPractice = false;
+
+  private async readPracticePackages(): Promise<PracticePackage[]> {
+    return checkPracticePackages(await this.readJson<PracticePackage[]>(this.path("practice_packages.json"), []));
+  }
+
+  listPracticePackages(): Promise<PracticePackage[]> {
+    return this.serialize(() => this.readPracticePackages());
+  }
+
+  async createPracticePackage(scope: string, items: ReviewSessionItem[], folder: string): Promise<PracticePackage> {
+    if (this.creatingPractice) throw new Error("正在生成重练包，请勿重复提交");
+    this.creatingPractice = true;
+    try {
+      return await this.serialize(async () => {
+        if (folder !== this.dataFolder) throw new Error("题库已切换，请重新选题");
+        const entries = practiceEntries(this.state, items);
+        const packages = await this.readPracticePackages();
+        const path = this.path("practice_packages.json");
+        return writePracticeFiles(this.app.vault, this.paperFolder, scope, entries,
+          (target, text) => this.writeMarkdown(target, text),
+          async pack => {
+            if (folder !== this.dataFolder || JSON.stringify(await this.readPracticePackages()) !== JSON.stringify(packages)) {
+              throw new Error("重练包清单已变化，请刷新后重试");
+            }
+            await writeAtomic(this.app.vault.adapter, path, JSON.stringify([pack, ...packages], null, 2) + "\n");
           });
-          const student = await this.writeMarkdown(studentPath, content.student);
-          try {
-            await this.writeMarkdown(answerPath, content.answers);
-          } catch (error) {
-            await this.app.vault.adapter.remove(student.path).catch(() => undefined);
-            throw error;
-          }
-          return { studentPath: student.path, answerPath, count: entries.length };
-        }
-        suffix += 1;
-        name = `${base}-${suffix}`;
+      });
+    } finally {
+      this.creatingPractice = false;
+    }
+  }
+
+  async submitPracticeMarks(pack: PracticePackage, marks: PaperMark[], folder: string): Promise<void> {
+    return this.serialize(async () => {
+      if (folder !== this.dataFolder) throw new Error("题库已切换，请重新打开重练包");
+      const current = (await this.readPracticePackages()).find(item => item.id === pack.id);
+      if (!current || JSON.stringify(current) !== JSON.stringify(pack)) throw new Error("重练包清单已变化，请重新打开");
+      await this.readState();
+      const rows = checkedMarks(this.state, current, marks);
+      const next = this.practiceDraft();
+      const timestamp = nowIso();
+      for (const { question, paper, link, correct } of rows) {
+        this.recordPractice(next, { question, paper, link }, correct, correct ? "[独立勾对]" : "[独立勾错]", "manual_mark", timestamp, current.id);
       }
+      await this.persist(next, rows.map(row => row.question.qid));
     });
   }
 
@@ -1091,6 +1099,29 @@ export class MistakeNotebookStore {
     });
   }
 
+  private practiceDraft(qids?: Set<string>): NotebookState {
+    const cards = this.state.cards.map(card => !qids || qids.has(card.qid) ? structuredClone(card) : card);
+    return { ...this.state, cards, attempts: [...this.state.attempts], daily_log: { ...this.state.daily_log } };
+  }
+
+  private recordPractice(
+    next: NotebookState, { question, paper, link }: PracticePackageEntry,
+    isCorrect: boolean, studentAnswer: string, judgeMode: JudgeMode, timestamp: string, practiceId?: string,
+  ): Attempt {
+    const date = dayKey(timestamp);
+    const transition = schedulePractice(next.cards, question.qid, isCorrect, studentAnswer, next.config, date, timestamp);
+    const attempt: Attempt = {
+      attempt_id: makeId("att"), qid: question.qid, timestamp, scene: "notebook_review", judge_mode: judgeMode,
+      ...(practiceId ? { practice_id: practiceId } : {}),
+      paper_id: paper.id, source_ref: `${paper.path}#${questionHeading(link.order, question)}`,
+      student_answer: studentAnswer, is_correct: isCorrect, action_taken: transition.actionTaken,
+      due_after: transition.dueAfter, tags: [...question.tags],
+    };
+    next.attempts.push(attempt);
+    this.bumpDaily(next, date, isCorrect);
+    return attempt;
+  }
+
   async judge(
     qid: string,
     paperId: string,
@@ -1099,30 +1130,12 @@ export class MistakeNotebookStore {
     judgeMode: JudgeMode,
   ): Promise<Attempt> {
     return this.serialize(async () => {
-      const cards = this.state.cards.map(entry => entry.qid === qid ? structuredClone(entry) : entry);
-      const paper = this.state.papers.find((entry) => entry.id === paperId);
-      const link = this.state.paper_links.find((entry) => entry.paper_id === paperId && entry.qid === qid);
-      const question = this.state.questions.find((entry) => entry.qid === qid);
+      const paper = this.state.papers.find(entry => entry.id === paperId);
+      const link = this.state.paper_links.find(entry => entry.paper_id === paperId && entry.qid === qid);
+      const question = this.state.questions.find(entry => entry.qid === qid);
       if (!paper || !link || !question) throw new Error("找不到这道题或关联卷子，请刷新后重试");
-      const date = todayString();
-      const timestamp = nowIso();
-      const transition = schedulePractice(cards, qid, isCorrect, studentAnswer, this.state.config, date, timestamp);
-      const attempt: Attempt = {
-        attempt_id: makeId("att"),
-        qid,
-        timestamp,
-        scene: "notebook_review",
-        judge_mode: judgeMode,
-        paper_id: paperId,
-        source_ref: `${paper.path}#${questionHeading(link.order, question)}`,
-        student_answer: studentAnswer,
-        is_correct: isCorrect,
-        action_taken: transition.actionTaken,
-        due_after: transition.dueAfter,
-        tags: [...question.tags],
-      };
-      const next = { ...this.state, cards, attempts: [...this.state.attempts, attempt], daily_log: { ...this.state.daily_log } };
-      this.bumpDaily(next, date, isCorrect);
+      const next = this.practiceDraft(new Set([qid]));
+      const attempt = this.recordPractice(next, { question, paper, link }, isCorrect, studentAnswer, judgeMode, nowIso());
       await this.persist(next, [qid]);
       return attempt;
     });

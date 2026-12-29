@@ -1,7 +1,8 @@
 import { choiceOptions } from "../domain/grading";
 import type { Card, NotebookState, Paper, PaperLink, Question } from "../types";
 import { liveStatus } from "../domain/scheduler";
-import { nowIso, todayString, withoutMd } from "../utils";
+import { dayKey, nowIso, todayString, withoutMd } from "../utils";
+import { practiceHeading } from "../domain/practice-package";
 
 /** 模板文件名（位于设置里的模板目录；不存在时按内置默认模板自动创建） */
 export const PAPER_TEMPLATE_FILE = "原卷模板.md";
@@ -434,26 +435,21 @@ export interface PracticePackageInput {
   generated_at: string;
   entries: PracticePackageEntry[];
   student_path: string;
-  answer_path: string;
-}
-
-function practiceHeading(order: number): string {
-  return `P${String(order).padStart(2, "0")}`;
 }
 
 function practiceSourceLink(entry: PracticePackageEntry): string {
   const heading = questionHeading(entry.link.order, entry.question);
-  const sourceStructured = entry.paper.markdown_contract === "structured";
+  const sourceStructured = entry.paper.markdown_contract !== "heading" && entry.link.local_block_id;
   const target = sourceStructured ? `#^${entry.link.local_block_id}` : `#${heading}`;
   return `[[${withoutMd(entry.paper.path)}${target}|${entry.paper.title} Q${entry.link.order}]]`;
 }
 
-function practiceBody(entry: PracticePackageEntry, withAnswer: boolean): string {
+function practiceBody(entry: PracticePackageEntry, index: number, withAnswer: boolean): string {
   const lines = [
-    `### ${practiceHeading(entry.link.order)} ${oneLine(entry.question.title) || "未命名题目"}`,
+    `### ${practiceHeading(index)} ${oneLine(entry.question.title) || "未命名题目"}`,
     "",
     `- 题库ID：\`${entry.question.qid}\``,
-    `- 来源：${practiceSourceLink(entry)}`,
+    `- 来源：${withAnswer ? practiceSourceLink(entry) : `${oneLine(entry.paper.title)} Q${entry.link.order}`}`,
   ];
   const tags = tagText(entry.question.tags);
   if (tags) lines.push(`- 知识点：${tags}`);
@@ -462,7 +458,7 @@ function practiceBody(entry: PracticePackageEntry, withAnswer: boolean): string 
     lines.push(...choiceOptions(entry.question.options).map(option => `- ${option.key}. ${oneLine(option.text)}`), "");
   }
   if (withAnswer) {
-    lines.push(`**答案：** ${displayAnswer(entry.question.answer) || "—"}`);
+    lines.push(`**答案：** ${oneLine(entry.question.answer) || "—"}`);
     const explain = oneLine(entry.question.explain);
     if (explain) lines.push("", `**解析：** ${explain}`);
   } else {
@@ -479,34 +475,29 @@ export function generatePracticePackageMarkdown(input: PracticePackageInput): {
   const common = {
     schema: "mistake-notebook-practice-v1",
     title: oneLine(input.title),
-    date: input.generated_at.slice(0, 10),
+    date: dayKey(input.generated_at),
     generated_at: input.generated_at,
     scope_label: oneLine(input.scope_label),
-    question_count: String(input.entries.length),
-    mistake_notebook_source: "true",
+    question_count: input.entries.length,
     tags: [],
   };
-  const studentFrontmatter = Object.entries({ ...common, kind: "student_paper" })
-    .map(([key, value]) => `${key}: ${typeof value === "string" ? `"${value}"` : value}`)
+  const frontmatter = (kind: string) => Object.entries({ ...common, kind })
+    .map(([key, value]) => `${key}: ${JSON.stringify(value)}`)
     .join("\n");
-  const answerFrontmatter = Object.entries({ ...common, kind: "answer_key" })
-    .map(([key, value]) => `${key}: ${typeof value === "string" ? `"${value}"` : value}`)
-    .join("\n");
-  const studentBlocks = input.entries.map(entry => practiceBody(entry, false));
-  const answerBlocks = input.entries.map(entry => practiceBody(entry, true));
-  const companion = `[[${withoutMd(input.answer_path)}|答案解析卷]]`;
+  const studentBlocks = input.entries.map((entry, index) => practiceBody(entry, index, false));
+  const answerBlocks = input.entries.map((entry, index) => practiceBody(entry, index, true));
   const sourceLink = `[[${withoutMd(input.student_path)}|学生卷]]`;
   return {
     student: [
-      "---", studentFrontmatter, "---", "",
+      "---", frontmatter("student_paper"), "---", "",
       `# ${oneLine(input.title)}`, "",
-      `范围：${oneLine(input.scope_label)} | 共 **${input.entries.length}** 题 | ${companion}`, "",
+      `范围：${oneLine(input.scope_label)} | 共 **${input.entries.length}** 题`, "",
       "按顺序作答；答案和解析在答案解析卷中。", "",
       "## 题目", "",
       studentBlocks.join("\n\n"),
     ].join("\n").trimEnd() + "\n",
     answers: [
-      "---", answerFrontmatter, "---", "",
+      "---", frontmatter("answer_key"), "---", "",
       `# ${oneLine(input.title)} 答案解析`, "",
       `范围：${oneLine(input.scope_label)} | 共 **${input.entries.length}** 题 | ${sourceLink}`, "",
       "## 答案与解析", "",

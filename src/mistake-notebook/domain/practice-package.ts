@@ -1,0 +1,79 @@
+import type { NotebookState, PracticePackage, Question } from "../types";
+import { hash16 } from "../utils";
+import type { ReviewSessionItem } from "./review-queue";
+
+export interface PaperMark {
+  qid: string;
+  correct: boolean;
+}
+
+export function practiceHeading(index: number): string {
+  return `P${String(index + 1).padStart(2, "0")}`;
+}
+
+export function questionFingerprint(question: Question): string {
+  return hash16(JSON.stringify([question.type, question.stem, question.options, question.answer]));
+}
+
+function sourceLookup(state: NotebookState) {
+  const questions = new Map(state.questions.map(question => [question.qid, question]));
+  const papers = new Map(state.papers.map(paper => [paper.id, paper]));
+  const links = new Map(state.paper_links.map(link => [JSON.stringify([link.paper_id, link.qid]), link]));
+  return ({ qid, paperId }: ReviewSessionItem) => {
+    const question = questions.get(qid);
+    const paper = papers.get(paperId);
+    const link = links.get(JSON.stringify([paperId, qid]));
+    return question && paper && link ? { question, paper, link } : null;
+  };
+}
+
+export function practiceEntries(state: NotebookState, items: ReviewSessionItem[]) {
+  if (!items.length) throw new Error("请先选择要重练的题目");
+  if (new Set(items.map(item => item.qid)).size !== items.length) throw new Error("重练包不能重复选题");
+  const lookup = sourceLookup(state);
+  return items.map((item, index) => {
+    const entry = lookup(item);
+    if (!entry) throw new Error(`${practiceHeading(index)} 的题目或原卷关联已失效，请重新选题`);
+    return entry;
+  });
+}
+
+export function checkPracticePackages(value: PracticePackage[]): PracticePackage[] {
+  const invalid = () => { throw new Error("重练包清单损坏，请检查 practice_packages.json"); };
+  if (!Array.isArray(value)) invalid();
+  const ids = new Set<string>();
+  for (const pack of value) {
+    if (!pack || typeof pack.id !== "string" || !pack.id || ids.has(pack.id) || typeof pack.studentPath !== "string"
+      || typeof pack.answerPath !== "string" || typeof pack.generatedAt !== "string" || !Array.isArray(pack.items)
+      || !pack.items.length || pack.items.some(item => !item || typeof item.qid !== "string" || !item.qid
+        || typeof item.paperId !== "string" || !item.paperId || !Number.isInteger(item.order) || typeof item.fingerprint !== "string")
+      || new Set(pack.items.map(item => item.qid)).size !== pack.items.length) invalid();
+    ids.add(pack.id);
+  }
+  return value;
+}
+
+export function practiceRows(state: NotebookState, pack: PracticePackage) {
+  const lookup = sourceLookup(state);
+  const recorded = new Map(state.attempts.filter(attempt => attempt.practice_id === pack.id).map(attempt => [attempt.qid, attempt]));
+  return pack.items.map((item, index) => {
+    const entry = lookup(item);
+    const attempt = recorded.get(item.qid);
+    const problem = !entry ? "题目或原卷关联已失效"
+      : entry.link.order !== item.order || questionFingerprint(entry.question) !== item.fingerprint ? "题目或答案已变更，请重新生成" : "";
+    return { item, heading: practiceHeading(index), entry, attempt, problem };
+  });
+}
+
+export function checkedMarks(state: NotebookState, pack: PracticePackage, marks: PaperMark[]) {
+  if (!marks.length) throw new Error("请至少标记一道已作答的题");
+  const selected = new Map(marks.map(mark => [mark.qid, mark.correct]));
+  if (selected.size !== marks.length || marks.some(mark => typeof mark.correct !== "boolean")) throw new Error("回填判分重复或无效");
+  const rows = practiceRows(state, pack).filter(row => selected.has(row.item.qid));
+  if (rows.length !== marks.length) throw new Error("存在不属于此重练包的题目");
+  return rows.map(({ item, heading, entry, attempt, problem }) => {
+    if (attempt) throw new Error(`${heading} 已回填，请重新打开重练包`);
+    if (problem) throw new Error(`${heading} ${problem}`);
+    return { ...entry, correct: selected.get(item.qid) };
+  });
+}

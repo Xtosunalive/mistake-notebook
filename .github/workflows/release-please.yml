@@ -12,8 +12,43 @@ permissions:
 jobs:
   release-please:
     runs-on: ubuntu-latest
+    outputs:
+      created: ${{ steps.release.outputs.release_created }}
+      tag: ${{ steps.release.outputs.tag_name }}
     steps:
       - uses: googleapis/release-please-action@v4
+        id: release
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+
+  plugin-assets:
+    needs: release-please
+    if: needs.release-please.outputs.created == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.release-please.outputs.tag }}
+    steps:
+      - name: Clone the released tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          git -c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" clone --depth=1 --branch "$TAG" "https://github.com/${GITHUB_REPOSITORY}.git" .
+          test "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/$TAG^{commit}")"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run verify
+      - name: Verify and upload Obsidian plugin files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node -e 'const manifest = require("./manifest.json"); if (manifest.id !== "mistake-notebook" || "v" + manifest.version !== process.env.TAG || require("./package.json").version !== manifest.version) throw Error("Release version mismatch")'
+          for file in main.js manifest.json styles.css; do test -s "$file"; done
+          gh release upload "$TAG" main.js manifest.json styles.css --repo "$GITHUB_REPOSITORY" --clobber
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets | jq -e '(["main.js", "manifest.json", "styles.css"] - [.assets[] | select(.size > 0) | .name]) == []'

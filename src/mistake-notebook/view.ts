@@ -20,6 +20,7 @@ import { processedQids, receiptTopics } from "./domain/knowledge-learning";
 import { belongsTo, importPrompt, topics, UNCLASSIFIED, type KnowledgeChange } from "./domain/knowledge";
 import { TopicAnalysis } from "./adapters/topic-analysis";
 import { QuestionLibrary } from "./ui/question-library";
+import { PracticePicker } from "./ui/practice-marks";
 import { QuestionEditor } from "./ui/question-editor";
 import { AnalysisCards } from "./ui/analysis-cards";
 import { pagerHtml, paginate, pagerStep, type PageState } from "./ui/paging";
@@ -2125,7 +2126,11 @@ export class MistakeNotebookView extends ItemView {
       save: this.knowledgeSaver(),
       detail: (id, paperId) => this.openQuestionDetail(id, paperId),
       practice: items => this.startReviewSubset(items),
-      createPracticePack: (title, scopeLabel, qids) => this.store.createPracticePackage(title, scopeLabel, qids),
+      createPracticePack: (scope, items) => this.store.createPracticePackage(scope, items, folder),
+      openPracticePacks: () => new PracticePicker(this.app, this.store, () => {
+        this.render();
+        void this.refreshDataFingerprint();
+      }).open(),
       collapsed: this.collapsedCards,
       history: qid => this.openHistory(qid),
       learn: (question, attempt, tag) => this.openLearning({ source: "detail", inlineFeedback: true, question, attempt, tag }),
