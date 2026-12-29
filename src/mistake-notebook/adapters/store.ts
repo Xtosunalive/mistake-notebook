@@ -159,6 +159,7 @@ export class MistakeNotebookStore {
   private operationQueue: Promise<unknown> = Promise.resolve();
   private loadedFolder = "";
   private currentSaveReceipt: SaveReceipt | null = null;
+  private undoImportPaths = new Set<string>();
 
   constructor(app: App, getSettings: () => MistakeNotebookSettings, private notify: (message: string) => void = console.warn) {
     this.app = app;
@@ -420,6 +421,8 @@ export class MistakeNotebookStore {
       const undoAt = nowIso();
       const adapter = this.app.vault.adapter;
       const rollback: Array<() => Promise<void>> = [];
+      if (plan.source.action === "restore" || plan.source.action === "remove") this.undoImportPaths.add(current.source_path);
+      if (plan.notebook.action === "remove") this.undoImportPaths.add(current.notebook_path);
       try {
         if (plan.source.action === "restore") {
           const previous = files.source ?? "";
@@ -454,8 +457,14 @@ export class MistakeNotebookStore {
       } catch (error) {
         for (const restore of rollback.reverse()) await restore().catch(() => undefined);
         throw error;
+      } finally {
+        this.undoImportPaths.clear();
       }
     });
+  }
+
+  isUndoingImportPath(path: string): boolean {
+    return this.undoImportPaths.has(path);
   }
 
   private sourceText(path: string): Promise<string | null> {

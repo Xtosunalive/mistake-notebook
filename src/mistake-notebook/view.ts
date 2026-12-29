@@ -2356,6 +2356,7 @@ export class MistakeNotebookView extends ItemView {
       className: "mn-side-card",
       body: `<div class="mn-import-notice">
           <strong>${escapeHtml(record.paper.title)}</strong><br>
+          导入于 ${escapeHtml(formatTime(record.created_at))}<br>
           将移除 ${plan.links} 条关联、${plan.questions} 道新增题，回退 ${plan.cards} 条复习计划和 ${plan.causes} 条错因。<br>
           保留 ${plan.attempts_kept} 条导入作答；${escapeHtml(sourceLabel)}；${escapeHtml(notebookLabel)}。
         </div>

@@ -597,7 +597,18 @@ test("导入撤销保留作答，回滚派生状态并保护修改文件", async
   const ready = await open();
   const readyList = await ready.listImportUndos();
   assert.equal(readyList.at(-1).plan.valid, true, readyList.at(-1).plan.error);
+  const undoPathFlags = [];
+  const originalRemove = adapter.remove;
+  adapter.remove = async path => {
+    if (path === record.source_path || path === record.notebook_path) undoPathFlags.push(ready.isUndoingImportPath(path));
+    return originalRemove(path);
+  };
   const result = await ready.undoImport(readyList.at(-1));
+  adapter.remove = originalRemove;
+  assert.equal(undoPathFlags.length, 2);
+  assert.deepEqual(undoPathFlags, [true, true]);
+  assert.equal(ready.isUndoingImportPath(record.source_path), false);
+  assert.equal(ready.isUndoingImportPath(record.notebook_path), false);
   assert.equal(result.papers, 1);
   assert.equal(result.questions, 0);
   assert.equal(result.paper_links, 1);
