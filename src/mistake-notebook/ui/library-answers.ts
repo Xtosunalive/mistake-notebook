@@ -37,31 +37,38 @@ function answerField(question: Question, draft: Draft): string {
   }).join("")}</div>`;
 }
 
-function feedback(question: Question, attempt: Attempt): string {
+function feedback(question: Question, attempt: Attempt | null, revealed = false): string {
   const tags = topics(question.tags).map(tag => linkButton({ label: escapeHtml(tag), attrs: `data-lib-learn="${escapeHtml(tag)}"` })).join("");
   const correct = question.type === "single_choice" ? choiceOptions(question.options).find(option => option.key === choiceKey(question.options, question.answer)) : undefined;
+  const verdict = revealed ? "" : `<div class="mn-feedback-verdict"><strong>${attempt!.is_correct ? "答对了" : "答错了"}</strong>${tags}</div>`;
   return `<div class="mn-session-feedback" role="status">
-    <div class="mn-feedback-verdict"><strong>${attempt.is_correct ? "答对了" : "答错了"}</strong>${tags}</div>
+    ${verdict}
     <div>正确答案 <strong>${escapeHtml(correct ? `${correct.key}. ${correct.text}` : question.answer)}</strong></div>
     ${question.explain ? `<div class="mn-feedback-explanation"><p>${escapeHtml(question.explain)}</p></div>` : ""}
-    <div class="mn-feedback-schedule">${attempt.due_after ? `下次复习：${escapeHtml(attempt.due_after)}` : "已记录作答"}</div>
+    ${attempt ? `<div class="mn-feedback-schedule">${attempt.due_after ? `下次复习：${escapeHtml(attempt.due_after)}` : "已记录作答"}</div>` : ""}
   </div>`;
 }
 
 export class LibraryAnswers {
   private drafts = new Map<string, Draft>();
+  private revealed = new Set<string>();
 
   submitted(qid: string): boolean {
     return Boolean(this.drafts.get(qid)?.attempt);
   }
 
   reset(): void {
-    for (const [qid, draft] of this.drafts) if (!draft.saving) this.drafts.delete(qid);
+    for (const [qid, draft] of this.drafts) {
+      if (!draft.saving) {
+        this.drafts.delete(qid);
+        this.revealed.delete(qid);
+      }
+    }
   }
 
   metrics(rows: Question[], page: PageState, collapsed: Set<string>): PageMetrics {
     const start = page.page * page.size;
-    const count = rows.slice(start, start + (page.size || 5)).filter(question => collapsed.has(`solve-${question.qid}`)).length;
+    const count = rows.slice(start, start + (page.size || 5)).filter(question => collapsed.has(`solve-${question.qid}`) || this.revealed.has(question.qid)).length;
     return { row: 280, rowNarrow: 420, reserve: 108 - count * 220 };
   }
 
@@ -69,13 +76,18 @@ export class LibraryAnswers {
     const id = `solve-${question.qid}`;
     const qid = escapeHtml(question.qid);
     const draft: Draft = this.drafts.get(question.qid) ?? { value: "" };
+    const revealed = this.revealed.has(question.qid);
     const submit = actionButton({ label: draft.saving ? "提交中…" : "提交答案", variant: "primary",
       attrs: `data-lib-submit="${qid}"${draft.value.trim() && !draft.saving ? "" : " disabled"}` });
+    const reveal = !draft.attempt && question.explain
+      ? actionButton({ label: "解析", variant: "subtle", attrs: `data-lib-reveal="${qid}"` })
+      : "";
     return collapsibleCard({ id, collapsed: collapsed.has(id), className: "mn-library-answer-card",
       title: escapeHtml(number), subtitle: context, titleAttr: context,
       actions: iconButton({ icon: "history", label: "作答记录", attrs: `data-history="${qid}"` }),
       body: `<div class="mn-stack" data-lib-answer-row="${qid}"><p class="mn-stem-text">${escapeHtml(question.stem)}</p>
-        ${answerField(question, draft)}${draft.attempt ? feedback(question, draft.attempt) : `<div class="mn-session-actions">${submit}</div>`}</div>`,
+        ${answerField(question, draft)}${draft.attempt || revealed ? feedback(question, draft.attempt ?? null, revealed) : ""}
+        <div class="mn-session-actions">${reveal}${submit}</div></div>`,
     });
   }
 
@@ -105,6 +117,10 @@ export class LibraryAnswers {
       if (!question) return;
       const draft = this.drafts.get(question.qid);
       if (button.dataset.libLearn && draft?.attempt) return actions.learn(question, draft.attempt, button.dataset.libLearn);
+      if (button.dataset.libReveal && !draft?.attempt) {
+        this.revealed.add(question.qid);
+        return actions.render();
+      }
       if (!button.dataset.libSubmit || !draft?.value.trim() || draft.saving || draft.attempt) return;
       draft.saving = true;
       button.disabled = true;
