@@ -85,6 +85,16 @@ import { planKnowledgeChangeNotes, type NoteConflict } from "../domain/knowledge
 import { editQuestion, prepareQuestion, type QuestionInput } from "../domain/question-edit";
 import { planImport } from "../domain/import-plan";
 import {
+  applyImportUndo,
+  createImportUndoRecord,
+  parseImportRegistry,
+  planImportUndo,
+  serializeImportRegistryText,
+  type ImportRegistryParse,
+  type ImportUndoPlan,
+  type ImportUndoRecord,
+} from "../domain/import-undo";
+import {
   schedulePractice,
   applyManualMastered,
   applyArchived,
@@ -362,6 +372,88 @@ export class MistakeNotebookStore {
   private async deletionRegistryRaw(): Promise<string> {
     const path = this.path("deletion_registry.json");
     return await this.app.vault.adapter.exists(path) ? await this.app.vault.adapter.read(path) : "";
+  }
+
+  private async readImportRegistry(): Promise<ImportRegistryParse> {
+    const path = this.path("import_registry.json");
+    if (!(await this.app.vault.adapter.exists(path))) return { records: [], errors: [] };
+    return parseImportRegistry(await this.app.vault.adapter.read(path));
+  }
+
+  private async importRegistryRaw(): Promise<string> {
+    const path = this.path("import_registry.json");
+    return await this.app.vault.adapter.exists(path) ? await this.app.vault.adapter.read(path) : "";
+  }
+
+  async listImportUndos(): Promise<Array<ImportUndoRecord & { plan: ImportUndoPlan }>> {
+    return this.serialize(async () => {
+      const registry = await this.readImportRegistry();
+      if (registry.errors.length) throw new Error(registry.errors.join("；"));
+      return Promise.all(registry.records.map(async record => ({
+        ...record,
+        plan: planImportUndo(this.state, record, {
+          source: await this.sourceText(record.source_path),
+          notebook: await this.sourceText(record.notebook_path),
+        }),
+      })));
+    });
+  }
+
+  async undoImport(record: ImportUndoRecord): Promise<{
+    papers: number; questions: number; paper_links: number; cards: number; causes: number; attempts_kept: number;
+  }> {
+    return this.serialize(async () => {
+      const registry = await this.readImportRegistry();
+      if (registry.errors.length) throw new Error(`导入撤销登记无法读取：${registry.errors.join("；")}`);
+      const current = registry.records.find(item => item.import_id === record.import_id
+        && item.paper.id === record.paper.id && item.created_at === record.created_at);
+      if (!current) throw new Error("导入登记已变化，请刷新后重新操作");
+      const files = {
+        source: await this.sourceText(record.source_path),
+        notebook: await this.sourceText(record.notebook_path),
+      };
+      const plan = planImportUndo(this.state, current, files);
+      if (!plan.valid) throw new Error(plan.error);
+      const next = applyImportUndo(this.state, current, plan);
+      const raw = await this.importRegistryRaw();
+      const records = registry.records.filter(item => item.import_id !== current.import_id);
+      const adapter = this.app.vault.adapter;
+      const rollback: Array<() => Promise<void>> = [];
+      try {
+        if (plan.source.action === "restore") {
+          const previous = files.source ?? "";
+          await writeAtomic(adapter, current.source_path, current.source_before ?? "");
+          rollback.push(() => writeAtomic(adapter, current.source_path, previous));
+        } else if (plan.source.action === "remove") {
+          if (await adapter.exists(current.source_path)) {
+            const previous = files.source ?? "";
+            await adapter.remove(current.source_path);
+            rollback.push(() => writeAtomic(adapter, current.source_path, previous));
+          }
+        }
+        if (plan.notebook.action === "remove" && await adapter.exists(current.notebook_path)) {
+          const previous = files.notebook ?? "";
+          await adapter.remove(current.notebook_path);
+          rollback.push(() => writeAtomic(adapter, current.notebook_path, previous));
+        }
+        await this.persist(next, current.affected_question_ids, undefined, [], true, {
+          name: "import_registry",
+          before: hash16(raw),
+          text: serializeImportRegistryText(records),
+        });
+        return {
+          papers: 1,
+          questions: record.new_question_ids.filter(qid => !next.paper_links.some(link => link.qid === qid)).length,
+          paper_links: current.paper_links.length,
+          cards: current.affected_question_ids.length - record.before_cards.length,
+          causes: Object.keys(current.after_causes).length,
+          attempts_kept: current.after_attempts.length,
+        };
+      } catch (error) {
+        for (const restore of rollback.reverse()) await restore().catch(() => undefined);
+        throw error;
+      }
+    });
   }
 
   private sourceText(path: string): Promise<string | null> {
@@ -975,11 +1067,15 @@ export class MistakeNotebookStore {
     });
   }
 
-  async importPaper(title: string, items: ParsedQuestion[], sourcePath = "", expectedSource?: string): Promise<ImportResult> {
-    return this.serialize(() => this.importBatch(title, items, sourcePath, expectedSource));
+  async importPaper(
+    title: string, items: ParsedQuestion[], sourcePath = "", expectedSource?: string, sourceVersion = "",
+  ): Promise<ImportResult> {
+    return this.serialize(() => this.importBatch(title, items, sourcePath, expectedSource, sourceVersion));
   }
 
-  private async importBatch(title: string, items: ParsedQuestion[], sourcePath = "", expectedSource?: string): Promise<ImportResult> {
+  private async importBatch(
+    title: string, items: ParsedQuestion[], sourcePath = "", expectedSource?: string, sourceVersion = "",
+  ): Promise<ImportResult> {
     if (!items.length) throw new Error("没有可导入的题目");
     if (items.some((item) => !item.answer.trim())) throw new Error("请补齐标准答案后再导入");
     const date = todayString();
@@ -1004,6 +1100,7 @@ export class MistakeNotebookStore {
     if (expectedSource !== undefined && raw !== expectedSource) throw new Error("原卷已修改，请重新读取并检查后导入");
     const generated = raw !== null && isPaperDraft(normalizedSourcePath, raw);
     const paperTemplate = await this.readTemplate(PAPER_TEMPLATE_FILE, DEFAULT_PAPER_TEMPLATE);
+    const notebookTemplate = await this.readTemplate(NOTEBOOK_TEMPLATE_FILE, DEFAULT_NOTEBOOK_TEMPLATE);
     const paths = normalizedSourcePath ? this.paperPaths(paperTitle, normalizedSourcePath) : await this.allocatePaperPaths(paperTitle);
     if (this.state.papers.some(item => [item.path, item.nb_path].some(path => path === paths.path || path === paths.nb_path))) {
       throw new Error("该文件已关联卷子，请选择其他文件");
@@ -1038,6 +1135,8 @@ export class MistakeNotebookStore {
       cards: structuredClone(this.state.cards),
       daily_log: { ...this.state.daily_log },
     };
+    const importRegistry = await this.readImportRegistry();
+    if (importRegistry.errors.length) throw new Error(`导入撤销登记无法更新：${importRegistry.errors.join("；")}`);
     const newAttempts: Attempt[] = [];
     const importedCauses: Record<string, string[]> = {};
     for (const { item, key, existing, result, labels, causes } of accepted) {
@@ -1104,10 +1203,34 @@ export class MistakeNotebookStore {
     }
     next.attempts = next.attempts.concat(newAttempts);
     const qids = next.paper_links.filter(link => link.paper_id === paper.id).map(link => link.qid);
+    const acceptedQids = [...new Set(accepted.map(row => row.existing?.qid ?? next.questions.find(question => question.stem_key === row.key)?.qid)
+      .filter((qid): qid is string => Boolean(qid)))];
+    const newQuestionIds = [...new Set(accepted.flatMap(row => row.existing ? [] : [
+      next.questions.find(question => question.stem_key === row.key)?.qid,
+    ]).filter((qid): qid is string => Boolean(qid)))];
+    const importRecord = createImportUndoRecord(this.state, next, {
+      paper,
+      newQuestionIds,
+      affectedQuestionIds: acceptedQids,
+      attempts: newAttempts,
+      sourcePath: normalizedSourcePath || paper.path,
+      sourceBefore: raw,
+      sourceAfter: generatePaperMarkdown(next, paper, paperTemplate),
+      createdAt: timestamp,
+      sourceVersion,
+      importId: makeId("import"),
+      notebookAfter: generateNotebookMarkdown(next, paper, notebookTemplate),
+    });
+    const importRegistryRaw = await this.importRegistryRaw();
+    const importRecords = [...importRegistry.records, importRecord];
     if (normalizedSourcePath && await this.app.vault.adapter.read(normalizedSourcePath) !== raw) {
       throw new Error("原卷已修改，请重新读取并检查后导入");
     }
-    await this.persist(next, qids, !normalizedSourcePath || generated ? { paperId, original: raw } : undefined);
+    await this.persist(next, qids, !normalizedSourcePath || generated ? { paperId, original: raw } : undefined, [], true, {
+      name: "import_registry",
+      before: hash16(importRegistryRaw),
+      text: serializeImportRegistryText(importRecords),
+    });
     return { paper, added, reused, wrong, attempts: newAttempts.length, skipped };
   }
 

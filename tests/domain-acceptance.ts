@@ -3,6 +3,13 @@ import { catalog, changeKnowledge, importPrompt, readKnowledge, topicIndex, topi
 import { parseSuggestions, suggestionPrompt } from "../src/mistake-notebook/domain/topic-suggestions";
 import { prepareQuestion } from "../src/mistake-notebook/domain/question-edit";
 import { planImport } from "../src/mistake-notebook/domain/import-plan";
+import {
+  applyImportUndo,
+  createImportUndoRecord,
+  parseImportRegistry,
+  planImportUndo,
+  serializeImportRegistryText,
+} from "../src/mistake-notebook/domain/import-undo";
 import { choiceOptions, gradeAnswer } from "../src/mistake-notebook/domain/grading";
 import { parseBatchInput } from "../src/mistake-notebook/domain/parser";
 import { errorDistribution, reviewMetrics, tagStats } from "../src/mistake-notebook/domain/review";
@@ -30,7 +37,7 @@ import {
 } from "../src/mistake-notebook/domain/scheduler";
 import { displayAnswer, generateNotebookMarkdown, generatePaperMarkdown, generatePracticePackageMarkdown, questionHeading } from "../src/mistake-notebook/adapters/markdown";
 import { DEFAULT_REVIEW_CONFIG } from "../src/mistake-notebook/settings";
-import type { Attempt, Knowledge, NotebookState, Question, RoundLog } from "../src/mistake-notebook/types";
+import type { Attempt, Card, Knowledge, NotebookState, Paper, Question, RoundLog } from "../src/mistake-notebook/types";
 import { addDays, emptyState, hash16, joinPath, pruneOrphanAttempts, rebuildDailyLog, reconcileMissingPapers, safeFileName, stemKey, stripBom } from "../src/mistake-notebook/utils";
 import {
   analysisStats,
@@ -1608,6 +1615,68 @@ test("删除恢复登记可快照、预检、按条合并且冲突不覆盖", ()
   assert.match(parseDeletionRegistry("not-json").errors[0], /解析失败/);
   const newer = serializeDeletionRegistryText([record]).replace('"format_version": 1', '"format_version": 2');
   assert.match(parseDeletionRegistry(newer).errors[0], /较新或无效/);
+});
+
+test("导入撤销登记保留作答并按条回滚派生状态", () => {
+  const oldQuestion: Question = { qid: "q-old", question_no: 1, title: "", type: "fill_blank", stem: "I ___ here.", stem_key: "i-here", options: [], answer: "am", explain: "", tags: ["语法"] };
+  const newQuestion: Question = { ...oldQuestion, qid: "q-new", question_no: 2, stem: "She ___ here.", stem_key: "she-here" };
+  const oldPaper: Paper = { id: "p-old", title: "旧卷", path: "papers/old.md", nb_path: "papers/old-nb.md", created_at: today };
+  const paper: Paper = { id: "p-import", title: "新导入", path: "papers/new.md", nb_path: "papers/new-nb.md", created_at: today, import_key: "key" };
+  const oldCard: Card = { qid: "q-old", status: "scheduled", in_notebook: true, is_leech: false, last_student_answer: "was", schedule: { phase: "right_consolidate", due_date: today, interval_days: 2, remaining_appearances: 1, total_planned_appearances: 2, streak: 1, lapses: 1, last_attempt_at: null, last_result: true }, cleared_at: null, mastered_at: null, archived_at: null };
+  const importedOldCard: Card = { ...oldCard, status: "due", last_student_answer: "is", schedule: { ...oldCard.schedule, phase: "wrong_review", due_date: today, interval_days: 1, remaining_appearances: 2, total_planned_appearances: 2, streak: 0, last_result: false } };
+  const importedNewCard: Card = { ...importedOldCard, qid: "q-new" };
+  const attempt = (id: string, qid: string): Attempt => ({
+    attempt_id: id, qid, timestamp: `${today}T10:00:00.000Z`, scene: "first_attempt", judge_mode: "auto", paper_id: paper.id,
+    source_ref: `${paper.path}#^q`, student_answer: "is", is_correct: false, action_taken: "", due_after: today, tags: ["语法"],
+  });
+  const before = emptyState();
+  before.papers = [oldPaper];
+  before.questions = [oldQuestion];
+  before.cards = [oldCard];
+  const after = structuredClone(before);
+  after.papers.push(paper);
+  after.questions.push(newQuestion);
+  after.paper_links = [
+    { paper_id: paper.id, qid: oldQuestion.qid, order: 1, local_block_id: "b1" },
+    { paper_id: paper.id, qid: newQuestion.qid, order: 2, local_block_id: "b2" },
+  ];
+  after.cards = [importedOldCard, importedNewCard];
+  const attempts = [attempt("a-old", oldQuestion.qid), attempt("a-new", newQuestion.qid)];
+  after.attempts = attempts;
+  after.knowledge = { ...after.knowledge, causes: { "a-old": ["错因/粗心"] } };
+  const record = createImportUndoRecord(before, after, {
+    paper, newQuestionIds: [newQuestion.qid], affectedQuestionIds: [oldQuestion.qid, newQuestion.qid],
+    attempts, sourcePath: paper.path, sourceBefore: "导入前原卷", createdAt: `${today}T11:00:00.000Z`,
+    sourceVersion: "2.8.0", importId: "import-1", sourceAfter: "插件导入后的原卷",
+    notebookAfter: `${paper.id}\n插件导入后的错题本`,
+  });
+  assert.equal(record.paper_links.length, 2);
+  assert.deepEqual(parseImportRegistry(serializeImportRegistryText([record])).records, [record]);
+
+  const sourceNow = "插件导入后的原卷";
+  const notebookNow = `${paper.id}\n插件导入后的错题本`;
+  const plan = planImportUndo(after, record, { source: sourceNow, notebook: notebookNow });
+  assert.equal(plan.valid, true, plan.error);
+  assert.equal(plan.attempts_kept, 2);
+  assert.equal(plan.source.action, "restore");
+  assert.equal(plan.notebook.action, "remove");
+  const undone = applyImportUndo(after, record, plan);
+  assert.deepEqual(undone.papers, [oldPaper]);
+  assert.deepEqual(undone.paper_links, []);
+  assert.deepEqual(undone.questions, [oldQuestion], "跨卷共用题必须保留");
+  assert.deepEqual(undone.cards, [oldCard]);
+  assert.deepEqual(undone.knowledge.causes, {});
+  assert.deepEqual(undone.attempts, attempts);
+
+  const changedCard = structuredClone(after);
+  changedCard.cards[0].status = "mastered";
+  assert.equal(planImportUndo(changedCard, record, { source: sourceNow, notebook: notebookNow }).valid, false);
+  const changedNotebook = planImportUndo(after, record, { source: sourceNow, notebook: "人工修改" });
+  assert.equal(changedNotebook.valid, false);
+  assert.match(changedNotebook.error, /错题本/);
+  assert.equal(parseImportRegistry("broken").errors[0].includes("解析失败"), true);
+  const newer = serializeImportRegistryText([record]).replace('"format_version": 1', '"format_version": 2');
+  assert.match(parseImportRegistry(newer).errors[0], /较新或无效/);
 });
 
 console.log(`\nDomain acceptance passed: ${passed} tests`);

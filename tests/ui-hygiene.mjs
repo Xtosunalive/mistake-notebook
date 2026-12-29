@@ -842,6 +842,27 @@ test("删除恢复登记有显式入口、危险确认和只按条合并契约",
   assert.match(css.get("review.css"), /\.mn-deletion-item \{/, "恢复列表缺少样式");
 });
 
+test("导入撤销有显式入口、危险确认和审计保护", () => {
+  const store = readFileSync(join(sourceRoot, "adapters/store.ts"), "utf8");
+  const transaction = readFileSync(join(sourceRoot, "adapters/transaction.ts"), "utf8");
+  const importUndo = readFileSync(join(sourceRoot, "domain/import-undo.ts"), "utf8");
+  assert.match(importUndo, /export function createImportUndoRecord/, "缺少导入撤销快照");
+  assert.match(importUndo, /export function planImportUndo/, "缺少撤销预检");
+  assert.match(importUndo, /attempts_kept/, "必须明示保留作答范围");
+  assert.match(transaction, /"import_registry"/, "导入登记必须纳入事务恢复");
+  assert.match(transaction, /导入撤销登记/, "保存回执必须写明导入登记范围");
+  assert.match(store, /async listImportUndos\(\)/, "缺少撤销列表");
+  assert.match(store, /async undoImport\(record: ImportUndoRecord\)/, "缺少显式撤销入口");
+  assert.match(store, /planImportUndo\(this\.state, current, files\)/, "撤销前必须核对真身与文件");
+  assert.match(store, /records\.filter\(item => item\.import_id !== current\.import_id\)/, "撤销后应按条移除登记");
+  assert.match(view, /\["imported", "导入撤销"\]/, "数据文件页缺少导入撤销入口");
+  assert.match(view, /最近导入撤销/, "导入页缺少最近撤销说明");
+  assert.match(view, /data-import-undo/, "缺少导入撤销按钮");
+  assert.match(view, /撤销「\$\{record\.paper\.title\}」导入？/, "撤销必须危险确认");
+  assert.match(view, /保留 \$\{plan\.attempts_kept\} 条作答/, "确认文案必须写明作答历史保留");
+  assert.match(view, /作答历史只增不覆写/, "撤销不得伪装成历史删除");
+});
+
 test("复习卡归档可恢复，队列与持久化保持同一状态口径", () => {
   const store = readFileSync(join(sourceRoot, "adapters/store.ts"), "utf8");
   const scheduler = readFileSync(join(sourceRoot, "domain/scheduler.ts"), "utf8");
