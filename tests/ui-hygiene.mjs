@@ -846,6 +846,7 @@ test("导入撤销有显式入口、危险确认和审计保护", () => {
   const store = readFileSync(join(sourceRoot, "adapters/store.ts"), "utf8");
   const transaction = readFileSync(join(sourceRoot, "adapters/transaction.ts"), "utf8");
   const importUndo = readFileSync(join(sourceRoot, "domain/import-undo.ts"), "utf8");
+  const main = readFileSync(join(sourceRoot, "main.ts"), "utf8");
   assert.match(importUndo, /export function createImportUndoRecord/, "缺少导入撤销快照");
   assert.match(importUndo, /export function planImportUndo/, "缺少撤销预检");
   assert.match(importUndo, /attempts_kept/, "必须明示保留作答范围");
@@ -859,8 +860,14 @@ test("导入撤销有显式入口、危险确认和审计保护", () => {
   assert.match(store, /async undoImport\(record: ImportUndoRecord\)/, "缺少显式撤销入口");
   assert.match(store, /planImportUndo\(this\.state, current, files\)/, "撤销前必须核对真身与文件");
   assert.match(store, /records\.filter\(item => item\.import_id !== current\.import_id\)/, "撤销后应按条移除登记");
+  assert.match(store, /isUndoingImportPath\(path: string\): boolean/, "撤销删文件必须登记临时路径");
+  assert.match(main, /if \(this\.store\.isUndoingImportPath\(path\)\) return;/, "撤销删除不得误触发原卷清理确认");
+  assert.match(importUndo, /原卷已被修改，已阻止撤销/, "原卷冲突必须给出完整文案");
+  assert.match(importUndo, /随卷错题本已被修改，已阻止撤销/, "错题本冲突必须给出完整文案");
+  assert.match(importUndo, /messages\.filter\(Boolean\)\.join\("；"\)/, "冲突错误不能包含空段");
   assert.match(view, /\["imported", "导入撤销"\]/, "数据文件页缺少导入撤销入口");
   assert.match(view, /最近导入撤销/, "导入页缺少最近撤销说明");
+  assert.match(view, /导入于 \$\{escapeHtml\(formatTime\(record\.created_at\)\)\}/, "导入页撤销卡必须显示导入时间");
   assert.match(view, /data-import-undo/, "缺少导入撤销按钮");
   assert.match(view, /撤销「\$\{record\.paper\.title\}」导入？/, "撤销必须危险确认");
   assert.match(view, /保留 \$\{plan\.attempts_kept\} 条作答/, "确认文案必须写明作答历史保留");

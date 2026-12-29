@@ -264,7 +264,7 @@ export function planImportUndo(
   const source = filePlan(
     sourceAction,
     sourceAction === "keep" || sourceMatchesAfter,
-    sourceAction === "keep" && !sourceMatchesBefore && !sourceMatchesAfter ? "原卷已被修改" : "",
+    sourceAction === "keep" || sourceMatchesAfter ? "" : "原卷已被修改，已阻止撤销",
   );
   const notebookMatchesAfter = files.notebook === record.notebook_after;
   const notebookAction: ImportFileAction = files.notebook === null || !notebookMatchesAfter
@@ -273,7 +273,7 @@ export function planImportUndo(
   const notebook = filePlan(
     notebookAction,
     files.notebook === null || notebookMatchesAfter,
-    !files.notebook || notebookMatchesAfter ? "" : "随卷错题本已被修改",
+    !files.notebook || notebookMatchesAfter ? "" : "随卷错题本已被修改，已阻止撤销",
   );
   if (!source.valid) messages.push(source.message);
   if (!notebook.valid) messages.push(notebook.message);
@@ -285,7 +285,7 @@ export function planImportUndo(
   return {
     valid,
     ready: Boolean(paper),
-    error: valid ? "" : messages.join("；") || "撤销预检未通过",
+    error: valid ? "" : messages.filter(Boolean).join("；") || "撤销预检未通过",
     messages,
     papers: paper ? 1 : 0,
     links: currentLinks.length,

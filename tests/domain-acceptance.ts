@@ -1690,7 +1690,12 @@ test("导入撤销登记保留作答并按条回滚派生状态", () => {
   assert.equal(planImportUndo(changedCard, record, { source: sourceNow, notebook: notebookNow }).valid, false);
   const changedNotebook = planImportUndo(after, record, { source: sourceNow, notebook: "人工修改" });
   assert.equal(changedNotebook.valid, false);
-  assert.match(changedNotebook.error, /错题本/);
+  assert.equal(changedNotebook.error, "随卷错题本已被修改，已阻止撤销");
+  const changedSource = planImportUndo(after, { ...record, source_before: null }, { source: "人工修改原卷", notebook: notebookNow });
+  assert.equal(changedSource.valid, false);
+  assert.equal(changedSource.error, "原卷已被修改，已阻止撤销");
+  const changedBoth = planImportUndo(after, { ...record, source_before: null }, { source: "人工修改原卷", notebook: "人工修改" });
+  assert.equal(changedBoth.error, "原卷已被修改，已阻止撤销；随卷错题本已被修改，已阻止撤销");
   assert.equal(parseImportRegistry("broken").errors[0].includes("解析失败"), true);
   const newer = serializeImportRegistryText([record]).replace('"format_version": 1', '"format_version": 2');
   assert.match(parseImportRegistry(newer).errors[0], /较新或无效/);

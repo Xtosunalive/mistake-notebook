@@ -24,6 +24,7 @@ export default class MistakeNotebookPlugin extends Plugin {
     }));
     this.registerEvent(this.app.vault.on("delete", file => {
       const path = file.path;
+      if (this.store.isUndoingImportPath(path)) return;
       const paper = this.store.snapshot.papers.find(item => item.path === path);
       if (!paper) return;
       const folder = this.store.dataFolder;
