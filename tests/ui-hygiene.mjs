@@ -24,7 +24,7 @@ const smokeScript = readFileSync(join(root, "tests/obsidian-ui-smoke.mjs"), "utf
 // 界面文案来源包含设置页与示例正文：示例会被原样贴进导入框并出现在预览表格里。
 const topicManager = ["topic-manager", "topic-questions"].map(name => readFileSync(join(sourceRoot, "ui", name + ".ts"), "utf8")).join("\n");
 const topicEditor = readFileSync(join(sourceRoot, "ui/topic-editor.ts"), "utf8");
-const library = ["question-library", "library-answers", "library-search", "library-topics", "topic-suggestions", "question-editor", "topic-connection"].map(name => readFileSync(join(sourceRoot, "ui", name + ".ts"), "utf8")).join("\n");
+const library = ["question-library", "practice-marks", "library-answers", "library-search", "library-topics", "topic-suggestions", "question-editor", "topic-connection"].map(name => readFileSync(join(sourceRoot, "ui", name + ".ts"), "utf8")).join("\n");
 const uiSource = [view, components, modals, analysisCards, topicManager, topicEditor, library].join("\n");
 const uiTextSource = [uiSource, settings, settingsTab].join("\n");
 

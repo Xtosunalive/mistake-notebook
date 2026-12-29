@@ -85,6 +85,7 @@ export interface Card {
 
 export interface Attempt {
   attempt_id: string;
+  practice_id?: string;
   qid: string;
   timestamp: string;
   scene: AttemptScene;
@@ -97,6 +98,14 @@ export interface Attempt {
   due_after: string | null;
   /** 作答时的题目标签快照：题目删除后仍按最后已知标签计入历史统计。 */
   tags: string[];
+}
+
+export interface PracticePackage {
+  id: string;
+  studentPath: string;
+  answerPath: string;
+  generatedAt: string;
+  items: { qid: string; paperId: string; order: number; fingerprint: string }[];
 }
 
 export interface DailyRecord {

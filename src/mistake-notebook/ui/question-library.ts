@@ -2,7 +2,7 @@ import { App, FuzzySuggestModal, Notice } from "obsidian";
 import type { TopicAnalysis } from "../adapters/topic-analysis";
 import { belongsTo, catalog, topicBranches, topics, UNCLASSIFIED } from "../domain/knowledge";
 import { tagQueueItems, type ReviewSessionItem } from "../domain/review-queue";
-import type { NotebookState, Paper, Question } from "../types";
+import type { NotebookState, Paper, PracticePackage, Question } from "../types";
 import { batchResultMessage, runBatch } from "./batch";
 import { escapeHtml, questionDisplayTitle } from "../utils";
 import { actionButton, appliedFilterTags, collapsibleCard, emptyState, filterPopover, iconButton, searchBox } from "./components";
@@ -26,7 +26,8 @@ interface LibraryActions extends AnswerActions {
   detail: (qid: string, paperId?: string) => void;
   practice: (items: ReviewSessionItem[]) => void;
   choosePaper: (id: string) => void;
-  createPracticePack: (title: string, scopeLabel: string, qids: string[]) => Promise<{ studentPath: string; answerPath: string; count: number }>;
+  createPracticePack: (scope: string, items: ReviewSessionItem[]) => Promise<PracticePackage>;
+  openPracticePacks: () => void;
 }
 
 class ScopePicker extends FuzzySuggestModal<string> {
@@ -134,7 +135,7 @@ export class QuestionLibrary {
     const top = root.createDiv({ cls: "mn-library-top" });
     const scopeLabel = byPaper ? paper?.title || "全部卷子" : "全部卷子";
     const scopeCount = scopeQuestions.length;
-    top.innerHTML = `<div class="mn-page-head mn-library-page-head"><h1>题库</h1>${iconButton({ label: "新增题目", icon: "plus", attrs: "data-new-question" })}</div>
+    top.innerHTML = `<div class="mn-page-head mn-library-page-head"><h1>题库</h1><div class="mn-library-coverage">${actionButton({ label: "纸面回填", size: "sm", attrs: "data-paper-marks" })}${iconButton({ label: "新增题目", icon: "plus", attrs: "data-new-question" })}</div></div>
       <div class="mn-library-bar">
         <button class="mn-scope-button" type="button" data-scope aria-label="选择卷子范围：${escapeHtml(scopeLabel)}" title="${escapeHtml(scopeLabel)}"><span class="mn-scope-name">${escapeHtml(scopeLabel)}</span><span class="mn-scope-count">${scopeCount} 题</span></button>
         ${filterPopover({
@@ -163,6 +164,7 @@ export class QuestionLibrary {
         </div>
       </div>`;
     top.querySelector<HTMLButtonElement>("[data-new-question]").onclick = () => actions.edit();
+    top.querySelector<HTMLButtonElement>("[data-paper-marks]").onclick = actions.openPracticePacks;
     const bar = top.querySelector<HTMLElement>(".mn-library-bar");
     const appliedEl = top.querySelector<HTMLElement>("[data-applied]")!;
     const scopeButton = top.querySelector<HTMLButtonElement>("[data-scope]")!;
@@ -260,7 +262,6 @@ export class QuestionLibrary {
       }
       const start = slice.page * slice.size;
       const picked = rows.filter(question => selected.has(question.qid));
-      let exporting = false;
       const due = this.path && this.path !== UNCLASSIFIED ? tagQueueItems(state, this.path).filter(item => visible.has(item.qid)) : [];
       const visibleUncat = rows.filter(question => !topics(question.tags).length).length;
       const aiDisabled = Boolean(job?.running);
@@ -269,7 +270,7 @@ export class QuestionLibrary {
           ${actionButton({ label: "移出分类", size: "sm", attrs: "data-batch-remove" })}
           ${actionButton({ label: "手动标注知识点", size: "sm", attrs: "data-batch-manual" })}
           ${actionButton({ label: `练习 ${picked.length} 题`, variant: "primary", size: "sm", attrs: "data-practice" })}
-          ${actionButton({ label: `生成重练包`, size: "sm", attrs: "data-practice-pack" + (exporting ? " disabled" : "") })}
+          ${actionButton({ label: "生成重练包", size: "sm", attrs: "data-practice-pack" })}
           ${actionButton({ label: "取消选择", size: "sm", attrs: "data-batch-cancel" })}</div>` : "";
       const table = collapsibleCard({ id: "lib-list", collapsed: actions.collapsed.has("lib-list"), className: "mn-library-table",
         headLead: `<label><input type="checkbox" data-all> ${selected.size ? `已选 ${selected.size} 题` : `全选 ${rows.length} 题`}</label>`,
@@ -301,7 +302,7 @@ export class QuestionLibrary {
           draw();
         };
       }
-    results.onclick = async event => {
+      results.onclick = event => {
         const target = event.target as HTMLElement;
         if (target.closest("[data-batch-cancel]")) {
           selected.clear();
@@ -309,20 +310,16 @@ export class QuestionLibrary {
           return;
         }
         if (target.closest("[data-practice]")) actions.practice(practiceItems(picked));
-        if (target.closest("[data-practice-pack]") && !exporting) {
-          exporting = true;
-          const packTitle = byPaper && paper ? paper.title : "重练包";
-          try {
-            const result = await actions.createPracticePack(packTitle, scopeLabel, picked.map(question => question.qid));
+        if (target.closest("[data-practice-pack]")) {
+          const items = practiceItems(picked);
+          new ConfirmActionModal(app, "生成重练包？",
+            `从「${scopeLabel}」按列表顺序导出跨页勾选的 ${items.length} 题，生成学生卷和答案解析卷两份 Markdown。学生卷不附答案。`,
+            "生成重练包", async () => {
+            const result = await actions.createPracticePack(scopeLabel, items);
             selected.clear();
             draw();
-            new Notice(`已生成重练包：${result.count} 题\n学生卷：${result.studentPath}\n答案解析：${result.answerPath}`, 10000);
-          } catch (error) {
-            draw();
-            new Notice(`重练包生成失败：${error instanceof Error ? error.message : String(error)}`, 8000);
-          } finally {
-            exporting = false;
-          }
+            new Notice(`已生成 ${items.length} 题，可在题库「纸面回填」登记成绩。\n学生卷：${result.studentPath}\n答案解析：${result.answerPath}`, 10000);
+          }).open();
           return;
         }
         if (target.closest("[data-practice-point]")) actions.practice(due.map(item => ({ ...item, paperId: links.get(item.qid).paperId })));

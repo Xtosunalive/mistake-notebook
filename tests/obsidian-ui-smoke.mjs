@@ -85,6 +85,7 @@ function obsidian(...args) {
         encoding: "utf8",
         timeout: 60000,
         maxBuffer: 4 * 1024 * 1024,
+        killSignal: "SIGKILL",
         // CLI 会等待 stdin 结束，不显式给 /dev/null 时子进程会挂住。
         stdio: ["ignore", "pipe", "pipe"],
       }).trim();
@@ -175,6 +176,14 @@ try {
   }
   // 每次冒烟都从固定样例数据起跑：判分会改状态，不重置就会陆续把卡片刷成已掌握，门禁随之失效。
   syncDir(join(root, "tests/fixtures/english-srs"), dataDir);
+  const cardsPath = join(dataDir, "cards.json");
+  const fixtureCards = JSON.parse(readFileSync(cardsPath, "utf8"));
+  const future = new Date();
+  future.setDate(future.getDate() + 7);
+  for (const card of fixtureCards) {
+    if (card.status === "scheduled") card.schedule.due_date = future.toISOString().slice(0, 10);
+  }
+  writeFileSync(cardsPath, JSON.stringify(fixtureCards, null, 2) + "\n");
   syncDir(fixturePaperDir, paperDir);
   reloadView();
   evaluate(`(()=>{document.querySelectorAll('.mn-learn').forEach(card=>card.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})));return 'PASS'})()`);
@@ -917,6 +926,61 @@ try {
     return 'PASS';
   })()`);
   console.log("PASS A-I 高风险回归：换题版本、父级稳定 ID 与路径保护");
+
+  evaluate(`(async () => {
+    const view = app.workspace.getLeavesOfType('${pluginId}')[0].view;
+    const root = view.contentEl;
+    const wait = async selector => {
+      const started = Date.now();
+      while (!document.querySelector(selector)) {
+        if (Date.now() - started > 5000) throw new Error('重练包等待超时：' + selector);
+        await new Promise(resolve => setTimeout(resolve, 60));
+      }
+      return document.querySelector(selector);
+    };
+    view.library.scopeId = '';
+    view.library.open();
+    view.render();
+    const initial = view.state.attempts.length;
+    root.querySelector('[data-all]').click();
+    root.querySelector('[data-practice-pack]').click();
+    const create = await wait('.mn-confirm-modal [data-confirm]');
+    create.click();
+    create.click();
+    const packs = await view.store.listPracticePackages();
+    if (packs.length !== 1 || packs[0].items.length < 3) throw new Error('重练包数量错误');
+    const [pack] = packs;
+    const student = await app.vault.adapter.read(pack.studentPath);
+    const answers = await app.vault.adapter.read(pack.answerPath);
+    if (student.includes('**答案：**') || !answers.includes('**答案：**')) throw new Error('学生卷未隔离答案');
+    for (const text of [student, answers]) {
+      const numbers = text.match(/^### P[0-9]+/gm);
+      if (numbers.length !== pack.items.length || numbers.some((number, index) => number !== '### P' + String(index + 1).padStart(2, '0'))) throw new Error('重练题号不连续');
+    }
+    const openPack = async () => {
+      root.querySelector('[data-paper-marks]').click();
+      (await wait('.mn-practice-marks [data-pack]')).click();
+      return wait('.mn-practice-marks [data-save-marks]');
+    };
+    const save = await openPack();
+    if (!save.disabled) throw new Error('不能提交全部未做');
+    (await wait('.mn-practice-marks [name=mark-0][value=wrong]')).click();
+    save.click();
+    (await wait('.mn-confirm-modal [data-cancel]')).click();
+    if (view.state.attempts.length !== initial || save.disabled) throw new Error('取消后入账或丢失输入');
+    save.click();
+    const confirm = await wait('.mn-confirm-modal [data-confirm]');
+    confirm.click();
+    confirm.click();
+    await view.store.load();
+    if (view.state.attempts.length !== initial + 1 || view.state.attempts.at(-1).practice_id !== pack.id) throw new Error('纸面成绩未准确记账');
+    await openPack();
+    const modal = document.querySelector('.mn-practice-marks');
+    if (!modal.textContent.includes('已回填：错') || modal.querySelector('[name=mark-0]') || !modal.querySelector('[name=mark-1]:checked')) throw new Error('已回填未锁定或未做状态丢失');
+    modal.mnModal.close();
+    return 'PASS';
+  })()`);
+  console.log('PASS 题库生成双卷、连续编号、回填取消与连点、重读锁定');
 
   evaluate(`(async () => {
     const root = ${ACTIVE_ROOT};
