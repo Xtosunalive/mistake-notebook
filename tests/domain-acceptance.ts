@@ -45,6 +45,13 @@ import {
 } from "../src/mistake-notebook/domain/knowledge-learning";
 import { parseKnowledgeNoteMeta, reconcileKnowledgeNotes, withKnowledgeNoteMeta, type ScannedKnowledgeNote } from "../src/mistake-notebook/domain/knowledge-notes";
 import { reconcileNotebookState } from "../src/mistake-notebook/domain/reconciliation";
+import {
+  BACKUP_FORMAT_VERSION,
+  createBackupEnvelope,
+  isActionableBackupPlan,
+  parseBackup,
+  planBackupImport,
+} from "../src/mistake-notebook/domain/backup";
 import { topicPaperRows } from "../src/mistake-notebook/ui/topic-papers";
 
 let passed = 0;
@@ -1476,6 +1483,57 @@ test("K08 稳定 ID：旧库迁移、frontmatter 解析、对账冲突与移动�
     ],
   });
   assert.ok(unclaimedBranch.some(conflict => conflict.kind === "unregistered" && conflict.path === "知识点/英语/时态/旧手记.md"));
+});
+
+test("完整备份往返、幂等预检、冲突不新增与过期提示", () => {
+  const state = emptyState();
+  state.papers = [{ id: "p1", title: "备份卷", path: "papers/备份卷.md", nb_path: "papers/备份卷-错题本.md", created_at: today }];
+  state.questions = [{
+    qid: "q1", question_no: 1, title: "", type: "fill_blank", stem: "I ___ here.", stem_key: "i-here",
+    options: [], answer: "am", explain: "", tags: [],
+  }];
+  state.paper_links = [{ paper_id: "p1", qid: "q1", order: 1, local_block_id: "b1" }];
+  state.cards = [createWrongCard("q1", "is", DEFAULT_REVIEW_CONFIG, today).card];
+  const timestamp = new Date().toISOString();
+  state.attempts = [{
+    attempt_id: "a1", qid: "q1", timestamp, scene: "first_attempt", judge_mode: "auto", paper_id: "p1",
+    source_ref: "papers/备份卷.md#^q1", student_answer: "is", is_correct: false, action_taken: "", due_after: today, tags: [],
+  }];
+  state.knowledge.causes = { a1: ["英语/时态"] };
+  const assets = [
+    { role: "paper" as const, owner_id: "p1", path: "papers/备份卷.md", content: "原卷" },
+    { role: "notebook" as const, owner_id: "p1", path: "papers/备份卷-错题本.md", content: "错题本" },
+  ];
+  const backup = createBackupEnvelope({ state, packages: [], assets, exportedAt: timestamp, sourceVersion: "2.5.0" });
+  const parsed = parseBackup(JSON.stringify(backup, null, 2));
+  assert.deepEqual(parsed, backup);
+
+  const idempotent = planBackupImport({ state, packages: [], backup, files: Object.fromEntries(assets.map(item => [item.path, item.content])) });
+  assert.equal(idempotent.valid, true);
+  assert.equal(isActionableBackupPlan(idempotent), false);
+  assert.equal(idempotent.counts.papers.unchanged, 1);
+  assert.equal(idempotent.counts.questions.unchanged, 1);
+  assert.equal(idempotent.counts.assets.unchanged, 2);
+  assert.deepEqual(idempotent.selection.papers, []);
+
+  const conflictState = structuredClone(state);
+  conflictState.questions[0].answer = "was";
+  const conflictFiles = Object.fromEntries(assets.map(item => [item.path, item.content]));
+  const conflict = planBackupImport({ state: conflictState, packages: [], backup, files: conflictFiles });
+  assert.equal(conflict.counts.questions.conflicts, 1);
+  assert.equal(conflict.counts.papers.added, 0);
+  assert.equal(isActionableBackupPlan(conflict), false);
+  assert.deepEqual(conflict.selection.assets, []);
+
+  const staleAt = new Date(Date.now() - 91 * 86400000).toISOString();
+  const staleBackup = { ...structuredClone(backup), exported_at: staleAt };
+  const stale = planBackupImport({ state: emptyState(), packages: [], backup: staleBackup, files: {} });
+  assert.equal(stale.stale, true);
+  assert.match(stale.messages[0], /91 天/);
+  assert.equal(stale.selection.causes.includes("a1"), true);
+
+  const newer = { ...structuredClone(backup), format_version: BACKUP_FORMAT_VERSION + 1 };
+  assert.throws(() => parseBackup(JSON.stringify(newer)), /较新/);
 });
 
 console.log(`\nDomain acceptance passed: ${passed} tests`);

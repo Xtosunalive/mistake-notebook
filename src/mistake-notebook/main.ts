@@ -34,7 +34,7 @@ export default class MistakeNotebookPlugin extends Plugin {
           return this.store.removeDeletedPaper(path, paper.id);
         }, true).open();
     }));
-    this.registerView(VIEW_TYPE_MISTAKE_NOTEBOOK, (leaf) => new MistakeNotebookView(leaf, this.store));
+    this.registerView(VIEW_TYPE_MISTAKE_NOTEBOOK, (leaf) => new MistakeNotebookView(leaf, this.store, this.manifest.version));
 
     this.addRibbonIcon("book-open-check", "打开错题本", () => void this.activateView());
     this.addCommand({

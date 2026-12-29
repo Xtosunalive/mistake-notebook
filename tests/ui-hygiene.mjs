@@ -25,6 +25,7 @@ const smokeScript = readFileSync(join(root, "tests/obsidian-ui-smoke.mjs"), "utf
 const topicManager = ["topic-manager", "topic-questions"].map(name => readFileSync(join(sourceRoot, "ui", name + ".ts"), "utf8")).join("\n");
 const topicEditor = readFileSync(join(sourceRoot, "ui/topic-editor.ts"), "utf8");
 const library = ["question-library", "practice-marks", "library-answers", "library-search", "library-topics", "topic-suggestions", "question-editor", "topic-connection"].map(name => readFileSync(join(sourceRoot, "ui", name + ".ts"), "utf8")).join("\n");
+const backupPanel = readFileSync(join(sourceRoot, "ui/backup-panel.ts"), "utf8");
 const uiSource = [view, components, modals, analysisCards, topicManager, topicEditor, library].join("\n");
 const uiTextSource = [uiSource, settings, settingsTab].join("\n");
 
@@ -945,6 +946,20 @@ test("批量、后台分析和清理保护有用户可见边界", () => {
   assert.match(view, /备份范围：[\s\S]*时间范围：/, "备份说明要包含对象数量和时间范围");
   assert.match(css.get("review.css"), /\.mn-vault-summary \{/, "备份范围说明条要有统一样式");
   assert.match(view, /可先取消并点上方「复制备份」/, "清理无主作答前要提示备份");
+});
+
+test("完整备份独立入口覆盖导出、预检、幂等导回与危险确认", () => {
+  assert.match(view, /\["backup", "备份"\]/, "数据文件页要有独立备份模式");
+  assert.match(backupPanel, /导出完整备份/, "备份面板要有一键导出");
+  assert.match(backupPanel, /选择备份文件[\s\S]*type="file"/, "备份面板要能选择本地文件");
+  assert.match(backupPanel, /previewBackupImport/, "备份文件必须先预检");
+  assert.match(backupPanel, /确认导回/, "预检后要提供显式导回入口");
+  assert.match(backupPanel, /isActionableBackupPlan\(this\.plan\)/, "无可新增数据时不能确认导回");
+  assert.match(backupPanel, /ConfirmActionModal[\s\S]*导回备份/, "导回必须显式确认");
+  assert.match(backupPanel, /不覆盖冲突/, "预检说明必须写明冲突不覆盖");
+  assert.match(backupPanel, /backup\.exported_at[\s\S]*counts\.assets/, "导出后要显示对象数量与时间");
+  assert.match(css.get("backup.css"), /\.mn-backup-actions \{/, "备份面板样式应进独立文件");
+  assert.match(css.get("index.css"), /@import "\.\/backup\.css";/, "备份样式要经 index.css 挂载");
 });
 
 test("UI/UX 第三步：分析页口径联动与全列表自适应分页", () => {
