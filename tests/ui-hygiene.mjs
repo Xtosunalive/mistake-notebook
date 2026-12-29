@@ -21,7 +21,7 @@ const settings = readFileSync(join(sourceRoot, "settings.ts"), "utf8");
 const settingsTab = readFileSync(join(sourceRoot, "settings-tab.ts"), "utf8");
 const smokeScript = readFileSync(join(root, "tests/obsidian-ui-smoke.mjs"), "utf8");
 // 界面文案来源包含设置页与示例正文：示例会被原样贴进导入框并出现在预览表格里。
-const topicManager = readFileSync(join(sourceRoot, "ui/topic-manager.ts"), "utf8");
+const topicManager = ["topic-manager", "topic-questions"].map(name => readFileSync(join(sourceRoot, "ui", name + ".ts"), "utf8")).join("\n");
 const topicEditor = readFileSync(join(sourceRoot, "ui/topic-editor.ts"), "utf8");
 const library = ["question-library", "library-answers", "library-search", "library-topics", "topic-suggestions", "question-editor", "topic-connection"].map(name => readFileSync(join(sourceRoot, "ui", name + ".ts"), "utf8")).join("\n");
 const uiSource = [view, components, modals, analysisCards, topicManager, topicEditor, library].join("\n");
@@ -846,8 +846,13 @@ test("UI/UX 第二步：题库一列、筛选与入口收口", () => {
   assert.match(topicEditor, /class ManualTopicModal/, "缺少批量手动标注弹窗");
   const manualBlock = topicEditor.slice(topicEditor.indexOf("class ManualTopicModal"));
   assert.doesNotMatch(manualBlock, /data-add-topic|TopicPicker|新建知识点/, "手动标注弹窗不应再新建知识点");
-  assert.match(topicManager, /改名字或位置[\s\S]*合并到…/, "管理页每个知识点只留改名字或位置、合并到…");
-  assert.doesNotMatch(topicManager, /重命名或移动|合并到其他知识点|更多操作/, "管理页旧操作名与更多菜单应清理");
+  assert.match(topicManager, /menu.addItem.*重命名或移动[\s\S]*menu.addItem.*合并到…/, "目录操作统一收进菜单");
+  assert.match(topicManager, /data-topic-menu/);
+  assert.doesNotMatch(topicManager, /data-topic-rename|data-topic-merge|data-practice-topic|历史错误率|buildReviewQueue|待复习/, "管理页只展示题目和管理操作");
+  assert.match(topicManager, /data-topic-ai[\s\S]*new TopicSuggestions\(this.app, missing, catalog\(this.state\)/, "AI 分类复用未分类题确认流程");
+  assert.match(topicManager, /data-topic-multi[\s\S]*this.batch.hidden = !multi/);
+  assert.match(topicManager, /createEl\("details", \{ cls: "mn-topic-paper"/);
+  assert.match(css.get("knowledge.css"), /@container topic-manager[\s\S]*is-directory-open/, "窄屏目录按需展开");
   assert.doesNotMatch(uiTextSource + readFileSync(join(root, "README.md"), "utf8"), /AI 整理知识点|复制 AI 整理提示词/, "旧 AI 文案应有零残留");
   assert.match(settingsTab, /导入后自动分类/, "设置行应改名导入后自动分类");
   assert.doesNotMatch(allCss, /mn-dropdown-chevron/, "下拉箭头样式应清理");
@@ -875,7 +880,7 @@ test("UI/UX 第三步：分析页口径联动与全列表自适应分页", () =>
   assert.match(chip, /this\.answers\.metrics[\s\S]*?paginate\(rows, this\.pageState, results, metrics\)/, "错题作答独立计算折叠后的分页");
   assert.match(chip, /pagerHtml\("data-lib-page", slice\)/, "题库列表显示分页条");
   assert.doesNotMatch(chip, /显示更多|data-more|private limit/, "题库不再用固定 50 条显示更多");
-  assert.match(topicManager, /paginate\(group\.questions, this\.pageState, list, \{ row: 51, rowNarrow: 74, reserve: 64 \}\)/, "知识点管理右列表自适应分页");
+  assert.match(topicManager, /paginate\(this\.rows, this\.pageState, this\.list, \{ row: \d+, rowNarrow: \d+, reserve: \d+ \}\)/, "知识点管理按来源排序后自适应分页");
   assert.match(topicManager, /pagerHtml\("data-topic-page", slice\)/, "知识点管理显示分页条");
   assert.doesNotMatch(topicManager, /显示更多/, "知识点管理不再用显示更多");
   assert.match(topicManager, /addEventListener\("resize"/, "知识点管理弹窗随窗口高度重算条数并保留勾选");
@@ -930,7 +935,7 @@ test("知识点学习 K01–K08：共享学习卡、四入口、换题语义、�
   assert.doesNotMatch(topicManager, /data-topic-note/, "管理页笔记入口应合并到学习卡");
   assert.match(analysisCards, /actions\.practice\(tagQueueItems\(state, analysisTagPractice\)/, "原「练 N 题」直达练习必须保留");
   assert.match(topicManager, /data-topic-learn/, "知识点管理缺少学习入口");
-  assert.match(topicManager, /学习这个知识点/, "管理入口文案");
+  assert.match(topicManager, /label: "笔记".*data-topic-learn.*知识点笔记/, "管理页以笔记为学习卡唯一入口");
   assert.match(topicManager, /this\.learning = this\.learn\(path,\s*host,\s*returnToManager\)/, "管理入口未接到嵌入式学习卡");
   assert.doesNotMatch(topicManager.split("data-topic-learn")[1], /this\.close\(\);\s*this\.learn\(/, "管理学习卡不得关闭管理器");
   assert.match(topicManager, /if \(!this\.learning\) this\.select\(this\.path, true, true\);/, "resize 不得卸载已打开学习卡");

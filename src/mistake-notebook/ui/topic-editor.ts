@@ -25,7 +25,7 @@ export function annotationRow(question: Question, knowledge: Knowledge, attemptI
 export class TopicPicker extends SuggestModal<string> {
   constructor(app: App, private names: string[], private choose: (name: string) => void, private allowNew = true) {
     super(app);
-    this.setPlaceholder(allowNew ? "搜索或新建，用 / 分隔层级" : "搜索合并目标");
+    this.setPlaceholder(allowNew ? "搜索或新建，用 / 分隔层级" : "搜索知识点");
     this.emptyStateText = "没有匹配的知识点";
   }
 

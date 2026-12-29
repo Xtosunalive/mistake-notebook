@@ -42,6 +42,7 @@ import {
   topicNotePathOf,
 } from "../src/mistake-notebook/domain/knowledge-learning";
 import { parseKnowledgeNoteMeta, reconcileKnowledgeNotes, withKnowledgeNoteMeta, type ScannedKnowledgeNote } from "../src/mistake-notebook/domain/knowledge-notes";
+import { topicPaperRows } from "../src/mistake-notebook/ui/topic-papers";
 
 let passed = 0;
 function test(name: string, run: () => void): void {
@@ -51,6 +52,23 @@ function test(name: string, run: () => void): void {
 }
 
 const today = "2026-12-24";
+
+test("知识点分组按有效来源和卷内题号排列，跨卷只列一次，未关联题保留稳定题号", () => {
+  const state = emptyState();
+  state.papers = ["first", "second"].map(id => ({ id, title: "同名卷", path: "", nb_path: "", created_at: today }));
+  const questions: Question[] = [1, 2, 3, 4, 5].map(number => ({
+    qid: `id${number}`, question_no: number, title: "", type: "fill_blank", stem: `题${number}`, stem_key: String(number),
+    options: [], answer: "", explain: "", tags: [],
+  }));
+  const link = (paper_id: string, qid: string, order: number) => ({ paper_id, qid, order, local_block_id: "" });
+  state.paper_links = [link("gone", "id1", 7), link("first", "id1", 5), link("second", "id2", 1),
+    link("second", "id1", 2), link("first", "id3", 2), link("gone", "id4", 8)];
+  const rows = topicPaperRows(state, questions);
+  assert.deepEqual(rows.map(row => [row.paper?.id, row.order, row.question.qid]), [
+    ["first", 2, "id3"], ["first", 5, "id1"], ["second", 1, "id2"], [undefined, 4, "id4"], [undefined, 5, "id5"],
+  ]);
+  assert.deepEqual(topicPaperRows(state, questions.slice(1, 2)).map(row => row.question.qid), ["id2"]);
+});
 
 test("PIPE 解析与题型推断", () => {
   const parsed = parseBatchInput(

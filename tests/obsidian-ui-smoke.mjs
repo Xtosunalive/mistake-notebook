@@ -580,23 +580,46 @@ try {
   })()`);
   console.log("PASS 7/30/90 天、知识点排序与搜索、分组翻页与开练队列、空态");
   openTab("notebook");
+  evaluate(`(()=>{${ACTIVE_ROOT}.querySelector('[data-manage-topics]').click();return 'opened'})()`);
+  paint();
+  screenshot("topic-manager-light.png");
   evaluate(`(async () => {
     const root = ${ACTIVE_ROOT};
-    root.querySelector('[data-manage-topics]').click();
     const manager = document.querySelector('.mn-topic-manager');
     if (!manager || !manager.querySelector('[data-topic="未分类"]')) throw new Error('缺少未分类入口');
+    if (manager.querySelector('[data-practice-topic],.mn-topic-item input') || /历史错误率|待复习/.test(manager.innerText)) throw new Error('管理页混入复习信息或默认多选');
+    if (!manager.querySelector('[data-topic-ai]') || manager.querySelector('.mn-topic-batch').getClientRects().length) throw new Error('AI 分类或默认批量操作状态错误');
+    const paper = manager.querySelector('.mn-topic-paper');
+    if (!paper?.open || !paper.querySelector('.mn-topic-question')) throw new Error('题目未按卷分组');
+    paper.querySelector('summary').click();
+    if (paper.open) throw new Error('试卷无法折叠');
+    paper.querySelector('summary').click();
+    const shell = manager.closest('.modal');
+    const originalWidth = shell.style.width;
+    shell.style.width = '390px';
+    const directory = manager.querySelector('[data-topic-directory]');
+    if (!directory.getClientRects().length || manager.querySelector('.mn-topic-nav').getClientRects().length) throw new Error('窄屏未收起目录');
+    directory.click();
+    if (!manager.querySelector('.mn-topic-nav').getClientRects().length || manager.querySelector('.mn-topic-questions').getClientRects().length) throw new Error('窄屏目录未切换');
+    manager.querySelector('[data-topic="英语/语法/现在完成时"]').click();
+    if (directory.getAttribute('aria-expanded') !== 'false' || !manager.querySelector('.mn-topic-questions').getClientRects().length) throw new Error('选中知识点未返回题目');
+    for (const element of manager.querySelectorAll('.mn-topic-heading,.mn-app-modal-title-row,.mn-topic-list')) {
+      if (element.scrollWidth > element.clientWidth + 1) throw new Error('窄屏横向溢出：' + element.className);
+    }
+    shell.style.width = originalWidth;
     for (const path of ['未分类', '英语/语法']) {
       manager.querySelector('[data-topic="' + path + '"]').click();
       if (manager.querySelector('[data-topic-learn],[data-topic-note]')) throw new Error('上级或未分类不应显示学习入口');
     }
     manager.querySelector('[data-topic="英语/语法/现在完成时"]').click();
-    if (!manager.querySelector('[data-topic-rename]') || !manager.querySelector('[data-topic-merge]') || manager.querySelector('[data-topic-note]') || manager.querySelectorAll('[data-topic-learn]').length !== 1) {
+    if (!manager.querySelector('[data-topic-menu]') || manager.querySelector('[data-topic-note]') || manager.querySelectorAll('[data-topic-learn]').length !== 1 || manager.querySelector('[data-topic-learn]').textContent.trim() !== '笔记') {
       throw new Error('管理页学习与笔记未合并为单入口');
     }
-    if (manager.querySelector('[data-topic-menu]')) throw new Error('管理页不应再留更多操作菜单');
-    const pagerText = manager.querySelector('.mn-topic-pager .mn-pager')?.textContent || '';
-    if (!/每页 [0-9]+ 条/.test(pagerText)) throw new Error('知识点管理缺少自适应分页条：' + pagerText);
-    manager.querySelector('[data-topic-rename]').focus();
+    if (manager.querySelector('.mn-topic-pager .mn-pager')) throw new Error('单页不应出现分页条');
+    manager.querySelector('[data-topic-multi]').click();
+    manager.querySelector('.mn-topic-item input').click();
+    if (manager.querySelector('[data-unlink]').disabled || manager.querySelector('[data-topic-learn]').getClientRects().length) throw new Error('多选应切换为批量操作');
+    manager.querySelector('[data-topic-multi]').click();
     manager.querySelector('[data-topic-learn]').click();
     await new Promise((resolve) => setTimeout(resolve, 350));
     const learning = manager.querySelector('.mn-learn-embedded');
@@ -620,9 +643,13 @@ try {
       throw new Error('Esc 应只关闭学习卡，并聚焦原管理页的学习按钮');
     }
     manager.querySelector('[data-topic=""]').click();
+    manager.querySelector('[data-topic-multi]').click();
     const select = manager.querySelector('[data-select-all]');
+    manager.querySelector('.mn-topic-item input').click();
+    if (!select.indeterminate || select.checked) throw new Error('部分勾选未展示半选态');
     select.click();
-    if (manager.querySelector('[data-link]').disabled || !manager.querySelector('[data-unlink]').disabled) throw new Error('批量操作范围异常');
+    if (!select.checked || manager.querySelector('[data-link]').disabled || manager.querySelector('[data-unlink]')) throw new Error('批量操作范围异常');
+    manager.querySelector('[data-topic-multi]').click();
     manager.querySelector('.mn-topic-question').click();
     const editor = document.querySelector('.mn-topic-editor');
     if (!editor.querySelector('[data-add-topic]') || editor.querySelector('[data-causes]')) throw new Error('单题编辑混入逐次错因');
@@ -859,7 +886,11 @@ try {
     const manager = document.querySelector('.mn-topic-manager');
     if (!manager || ids.length !== 2) throw new Error('父子笔记或管理页未就绪');
     manager.querySelector('[data-topic="英语/语法"]').click();
-    manager.querySelector('[data-topic-rename]').click();
+    manager.querySelector('[data-topic-menu]').click();
+    await new Promise(resolve => setTimeout(resolve, 160));
+    const rename = [...document.querySelectorAll('.menu-item')].find(item => item.textContent.includes('重命名或移动'));
+    if (!rename) throw new Error('更多菜单缺少重命名或移动');
+    rename.click();
     const editor = document.querySelector('.mn-topic-path');
     editor.querySelector('input').value = '英语/语法-新';
     editor.querySelector('[data-save]').click();
@@ -976,6 +1007,7 @@ try {
     "knowledge-learning-review-light.png",
     "knowledge-learning-receipt-light.png",
     "notebook-light.png",
+    "topic-manager-light.png",
     "notebook-answer-light.png",
     "review-light.png",
     "review-dark.png",
