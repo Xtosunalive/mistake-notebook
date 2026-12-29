@@ -23,7 +23,7 @@ const smokeScript = readFileSync(join(root, "tests/obsidian-ui-smoke.mjs"), "utf
 // 界面文案来源包含设置页与示例正文：示例会被原样贴进导入框并出现在预览表格里。
 const topicManager = readFileSync(join(sourceRoot, "ui/topic-manager.ts"), "utf8");
 const topicEditor = readFileSync(join(sourceRoot, "ui/topic-editor.ts"), "utf8");
-const library = ["question-library", "library-answers", "library-topics", "topic-suggestions", "question-editor", "topic-connection"].map(name => readFileSync(join(sourceRoot, "ui", name + ".ts"), "utf8")).join("\n");
+const library = ["question-library", "library-answers", "library-search", "library-topics", "topic-suggestions", "question-editor", "topic-connection"].map(name => readFileSync(join(sourceRoot, "ui", name + ".ts"), "utf8")).join("\n");
 const uiSource = [view, components, modals, analysisCards, topicManager, topicEditor, library].join("\n");
 const uiTextSource = [uiSource, settings, settingsTab].join("\n");
 
@@ -561,7 +561,7 @@ test("今日复习合并错题队列，只保留主入口和文件契约", () =>
   assert.match(view, /taskRow\(\{\s*className: "mn-bank-row"/, "待复习列表应复用共享 taskRow 组件");
   assert.match(allCss, /\.mn-root \.mn-task-index,[\s\S]*?\.mn-modal \.mn-task-index \{[^}]*min-width: 20px[^}]*white-space: nowrap/, "待办任务行左侧应只显示题号数字");
   assert.match(allCss, /\.mn-task-src \{[^}]*order: 3[^}]*margin-left: 24px/, "待办任务行来源需要缩进到正文下方");
-  assert.match(allCss, /\.mn-task-due \{[^}]*padding: 0/, "待办到期应降为纯文字，不保留胶囊内边距");
+  assert.doesNotMatch(allCss + home + analysisCards, /mn-task-due|mn-analysis-tag-chip/, "题干行不应夹带到期状态或知识点标签");
   assert.match(allCss, /\.mn-root button\.mn-button\.mn-nav-import \{[^}]*height: var\(--mn-control-height-sm\)/, "主导航导入主按钮需要与工具图标同高");
   assert.match(allCss, /\.mn-root button\.mn-button\.mn-nav-import\.is-active \{[^}]*background: var\(--mn-surface-alt\)/, "导入页激活时导入按钮应降为次级态");
   assert.match(view, /mn-nav-import"\)\) \{[\s\S]*?mn-primary[\s\S]*?mn-subtle/, "导入页激活时需要切换导入按钮的主次态");
@@ -839,7 +839,7 @@ test("UI/UX 第二步：题库一列、筛选与入口收口", () => {
   assert.match(library, /data-lib-submit/);
   assert.match(library, /data-search-clear/);
   assert.doesNotMatch(library, /data-annotate|更多操作/, "旧逐题标注与更多菜单应移除");
-  assert.match(library, /filterPopover\(\{[\s\S]*?id: "mn-lib-filter"/, "题库搜索应收进筛选弹层");
+  assert.match(library, /filterPopover\(\{[\s\S]*?id: "mn-lib-filter"[\s\S]*?showQuery: false/, "题库搜索不应在筛选弹层内重复出现");
   assert.match(topicEditor, /class ManualTopicModal/, "缺少批量手动标注弹窗");
   const manualBlock = topicEditor.slice(topicEditor.indexOf("class ManualTopicModal"));
   assert.doesNotMatch(manualBlock, /data-add-topic|TopicPicker|新建知识点/, "手动标注弹窗不应再新建知识点");
@@ -973,7 +973,7 @@ test("知识点学习 K01–K08：共享学习卡、四入口、换题语义、�
   assert.match(domain, /export function notePreview\(markdown: string, limit = 120\)/, "摘要上限 120 字");
   assert.match(learning, /getLeaf\("tab"\)\.openFile/, "打开原文要在独立工作区标签");
   assert.match(learning, /new ConfirmActionModal\(\s*this\.app,\s*"新建知识点笔记？"/, "新建笔记必须确认");
-  assert.match(learning, /snapshot\.message \|\| "还没有知识点笔记。"/, "任何来处缺笔记都可经确认新建");
+  assert.match(learning, /noteState === "missing"[\s\S]*?data-learn-note-create><span>知识点笔记<\/span>[\s\S]*?>新建</, "缺少笔记时显示整行新建入口");
   assert.match(learning, /这篇笔记还没写内容/, "纯模板空态");
   assert.match(learning, /笔记读取失败，请重试/, "读失败不当成不存在");
   assert.match(store, /async createTopicNote\(path: string, content: string\): Promise<TFile> \{[\s\S]*?return this\.serialize\(async \(\) => \{/, "新建笔记必须走串行队列");

@@ -97,8 +97,7 @@
   .mn-card-toolbar,
   .mn-notebook-toolbar,
   .mn-policy-bar,
-  .mn-judge-row,
-  .mn-bank-row {
+  .mn-judge-row {
     align-items: stretch;
   }
 
@@ -106,8 +105,7 @@
   .mn-session-actions,
   .mn-notebook-toolbar,
   .mn-policy-bar,
-  .mn-judge-row,
-  .mn-bank-row {
+  .mn-judge-row {
     flex-direction: column;
   }
 

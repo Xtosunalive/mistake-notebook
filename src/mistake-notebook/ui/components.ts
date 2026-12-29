@@ -254,7 +254,6 @@ export interface TaskRowOptions {
   attrs?: string;
   leading: string;
   title: string;
-  pills?: string;
   meta?: string;
   actions?: string;
 }
@@ -267,7 +266,7 @@ export function taskRow(options: TaskRowOptions): string {
   const attrs = options.attrs ? ` ${options.attrs}` : "";
   const actions = options.actions && tag !== "button" ? `<div class="mn-task-actions">${options.actions}</div>` : "";
   const meta = options.meta ? `<${textTag} class="mn-task-src">${options.meta}</${textTag}>` : "";
-  return `<${tag} class="${classes}"${attrs}>${options.leading}<${textTag} class="mn-task-text"><${textTag} class="mn-task-title-line">${options.title}${options.pills || ""}</${textTag}></${textTag}>${actions}${meta}</${tag}>`;
+  return `<${tag} class="${classes}"${attrs}>${options.leading}<${textTag} class="mn-task-text"><${textTag} class="mn-task-title-line">${options.title}</${textTag}></${textTag}>${actions}${meta}</${tag}>`;
 }
 
 export function bindCollapsibleCards(root: ParentNode, collapsed?: Set<string>, onChange?: () => void): void {

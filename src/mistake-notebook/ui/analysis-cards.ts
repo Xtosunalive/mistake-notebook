@@ -61,7 +61,7 @@ function priorityRow({ card, question }: QueueRow): string {
     attrs: `data-analysis-item="${escapeHtml(card.qid)}" aria-label="开始作答：${title}"`,
     leading: "",
     title: `<strong>${title}</strong>`,
-    pills: tag ? `<span class="mn-analysis-tag-chip" title="${escapeHtml(tag)}">${escapeHtml(topicName(tag))}</span>` : "",
+    meta: tag ? escapeHtml(topicName(tag)) : "未分类",
   });
 }
 

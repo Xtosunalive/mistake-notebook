@@ -80,19 +80,6 @@
   color: var(--mn-muted);
 }
 
-.mn-learn-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  color: var(--mn-muted);
-  font-size: var(--mn-font-xs);
-  font-variant-numeric: tabular-nums;
-}
-
-.mn-learn-warn {
-  color: var(--mn-warning);
-}
-
 .mn-learn-stem {
   margin: 0;
   color: var(--mn-text);
@@ -126,10 +113,6 @@
 .mn-learn-label {
   color: var(--mn-muted);
   font-size: var(--mn-font-xs);
-}
-
-.mn-learn-muted {
-  color: var(--mn-muted);
 }
 
 .mn-learn-explain p,
@@ -250,13 +233,6 @@
   padding: 0 4px 12px;
 }
 
-.mn-learn-unfold {
-  display: grid;
-  gap: 10px;
-  padding-top: 10px;
-  border-top: var(--mn-line-dotted);
-}
-
 .mn-learn-note-path {
   color: var(--mn-muted);
   font-family: var(--mn-font-mono);
@@ -264,7 +240,7 @@
   overflow-wrap: anywhere;
 }
 
-.mn-modal .mn-learn button.mn-link-button {
+.mn-modal.mn-learn button.mn-link-button {
   justify-self: start;
 }
 
@@ -280,7 +256,10 @@
   line-height: 1.5;
 }
 
-.mn-learn-head .mn-app-modal-title:focus-visible,
+.mn-learn-head .mn-app-modal-title:focus {
+  outline: none;
+}
+
 .mn-learn .mn-app-modal-body:focus-visible {
   outline: var(--mn-focus-ring);
   outline-offset: var(--mn-focus-ring-offset);

@@ -1399,7 +1399,6 @@ export class MistakeNotebookView extends ItemView {
   /** 今日复习：操作行开始复习 + 下划线状态页签 + 筛选弹层（知识点树与题干搜索）+ 待复习列表。 */
   private renderHome(): void {
     if (!this.bodyEl) return;
-    const today = todayString();
     const index = queueIndex(this.state);
     const counts = queueCounts(this.state, index);
     const statusTabs: Array<{ key: QueueFilter; label: string; count: number }> = [
@@ -1581,14 +1580,13 @@ export class MistakeNotebookView extends ItemView {
         const links = index.links.get(card.qid) || [];
         const link = links[0];
         const paper = index.papers.get(link?.paper_id);
-        const overdue = card.in_notebook ? Math.max(0, diffDays(today, card.schedule.due_date)) : 0;
+        const source = [...topics(question.tags), paper?.title || "暂无关联卷子"].join("，");
         return taskRow({
           className: "mn-bank-row",
           leading: `<span class="mn-task-index">${question.question_no}</span>`,
           title: `<button class="mn-question-link" type="button" data-question-detail="${card.qid}" data-question-link-count="${links.length}">${escapeHtml(questionDisplayTitle(question.stem))}</button>`,
-          pills: overdue ? `<span class="mn-task-due is-overdue">逾期 ${overdue} 天</span>` : "",
           actions: `${iconButton({ icon: "history", label: "作答记录", size: "sm", attrs: `data-history="${card.qid}"` })}${iconButton({ icon: "notebook-pen", label: "去错题本", size: "sm", attrs: `data-go-notebook="${link?.paper_id || ""}|${card.qid}"` })}`,
-          meta: `${escapeHtml(paper?.title || "暂无关联卷子")}，到期 ${escapeHtml(card.schedule.due_date)}`,
+          meta: escapeHtml(source),
         });
       }).join("") + pagerHtml("data-home-page", slice) : listEmpty;
       this.bind("[data-home-page]", "click", (_element, event) => {
@@ -2121,7 +2119,7 @@ export class MistakeNotebookView extends ItemView {
       practice: items => this.startReviewSubset(items),
       collapsed: this.collapsedCards,
       history: qid => this.openHistory(qid),
-      learn: (question, attempt, tag) => this.openLearning({ source: "detail", question, attempt, tag }),
+      learn: (question, attempt, tag) => this.openLearning({ source: "detail", inlineFeedback: true, question, attempt, tag }),
       answer: async (question, paperId, answer) => {
         if (folder !== this.store.dataFolder || !this.rootEl || this.question(question.qid) !== question) throw new Error("题库已更新，请重新打开");
         const result = gradeAnswer(question, answer);

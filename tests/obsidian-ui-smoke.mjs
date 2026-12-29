@@ -225,7 +225,9 @@ try {
   evaluate(`(() => {
     const root = ${ACTIVE_ROOT};
     const count = () => root.querySelectorAll('.mn-bank-row').length;
-    const total = count();
+    const visibleRows = count();
+    const total = Number(root.querySelector('[data-bank-tab="review"] .mn-text-seg-count').textContent);
+    if (!visibleRows || total < visibleRows) throw new Error('待复习总数与当前页不符');
     const anchor = () => root.querySelector('[data-filter-anchor="mn-home-filter"]');
     anchor().querySelector('[data-filter-toggle]').click();
     const pop = anchor().querySelector('[data-filter-pop]');
@@ -247,13 +249,13 @@ try {
     if (!query) throw new Error('筛选弹层缺少搜题目输入框');
     query.value = '__no_match__';
     query.dispatchEvent(new InputEvent('input', { isComposing: true }));
-    if (count() !== total) throw new Error('组词期间提前更新列表');
+    if (count() !== visibleRows) throw new Error('组词期间提前更新列表');
     query.dispatchEvent(new Event('compositionend'));
     if (count() || !root.querySelector('[data-home-primary]').disabled) throw new Error('搜索无结果仍可开练');
     const clear = root.querySelector('[data-home-search-clear]');
     if (!clear) throw new Error('搜索无结果缺少清空筛选入口');
     clear.click();
-    if (count() !== total || !root.querySelector('[data-home-primary]').textContent.includes('（' + total + ' 题）')) {
+    if (count() !== visibleRows || !root.querySelector('[data-home-primary]').textContent.includes('（' + total + ' 题）')) {
       throw new Error('清空搜索未恢复列表或开练题数有误');
     }
     if (anchor().querySelector('[data-query]').value !== '') throw new Error('清空搜索未清掉题干关键词');
@@ -314,7 +316,13 @@ try {
     if (!root.querySelector('.mn-review-session [data-session-next]')) throw new Error('K06 底层会话不在原题提交态');
     return 'PASS';
   })()`);
-  await new Promise((resolve) => setTimeout(resolve, 200));
+  evaluate(`(async () => {
+    const card = document.querySelector('.mn-learn');
+    const start = Date.now();
+    while (card.querySelector('.mn-learn-notes')?.textContent.includes('正在读取') && Date.now() - start < 3000) await new Promise(done => setTimeout(done, 80));
+    if (!card.querySelector('[data-learn-note-create]') || card.textContent.includes('语义实体')) throw new Error('K07 无笔记时未提供简洁的新建入口');
+    return 'PASS';
+  })()`);
   evaluate(`(()=>{const card=document.querySelector('.mn-learn');const reveal=card?.querySelector('[data-learn-related]');if(reveal){if(!card.querySelector('#mn-learn-compare-list'))throw new Error('K03 看对照后没有展示相关题列表');if(reveal.getAttribute('aria-expanded')!=='true')throw new Error('K03 看对照后 aria-expanded 未更新')}return 'PASS'})()`);
   await new Promise((resolve) => setTimeout(resolve, 200));
   evaluate(`(()=>{if(document.activeElement?.id!=='mn-learn-title')throw new Error('K06 打开学习卡后焦点未落在标题，实际为 '+(document.activeElement?.className||document.activeElement?.tagName));return 'PASS'})()`);
@@ -588,6 +596,7 @@ try {
     if (manager.querySelector('[data-topic-menu]')) throw new Error('管理页不应再留更多操作菜单');
     const pagerText = manager.querySelector('.mn-topic-pager .mn-pager')?.textContent || '';
     if (!/每页 [0-9]+ 条/.test(pagerText)) throw new Error('知识点管理缺少自适应分页条：' + pagerText);
+    manager.querySelector('[data-topic-rename]').focus();
     manager.querySelector('[data-topic-learn]').click();
     await new Promise((resolve) => setTimeout(resolve, 350));
     const learning = manager.querySelector('.mn-learn-embedded');
@@ -686,6 +695,9 @@ try {
     input.value = 'Japanese';
     input.dispatchEvent(new Event('input', { bubbles: true }));
     if (rowCount() !== 1 || notebookCount() !== 0) throw new Error('搜索结果与错题角标不同步');
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    if (!input.getClientRects().length || input.value !== 'Japanese' || find('[data-filter-count]').textContent.trim()) throw new Error('搜索词失焦后不可见或混入筛选计数');
+    input.focus();
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     if (input.value || input.getClientRects().length || rowCount() !== 3) throw new Error('Esc 未清空收起搜索');
     click('[data-filter-toggle]');
@@ -694,6 +706,7 @@ try {
     click('[data-lib-point="英语/词汇"]');
     if (find('[data-lib-filter=all] .mn-pop-count').textContent !== '2' || notebookCount() !== 0 || rowCount()) throw new Error('状态计数没有应用知识点');
     click('[data-filter-done]');
+    if (document.activeElement !== find('[data-filter-toggle]') || find('[data-filter-count]').textContent.trim() !== '2') throw new Error('完成筛选未恢复焦点或筛选数不对');
     click('[data-library-view=notebook]');
     if (!find('.mn-empty') || !find('[data-lib-reset]')) throw new Error('错题空态不能清除筛选');
     click('[data-lib-reset]');
@@ -729,7 +742,8 @@ try {
     click('[data-lib-learn]');
     await new Promise(done => setTimeout(done, 220));
     const card = document.querySelector('.mn-learn');
-    if (!card?.querySelector('.mn-learn-anchor')?.textContent.includes('has lived')) throw new Error('错题反馈未接入学习卡');
+    const feedback = card?.querySelector('.mn-learn-anchor')?.textContent;
+    if (!feedback?.includes('has lived') || !feedback.includes('这次答对') || card.querySelector('[data-learn-return]').textContent !== '继续作答') throw new Error('错题反馈未以本次作答接入学习卡');
     card.querySelector('[data-learn-return]').click();
     await new Promise(done => setTimeout(done, 350));
     click('[data-library-view=list]');
@@ -807,6 +821,7 @@ try {
   // 分析页的图形也要在深色下自洽：泳道点、柱图与文字都不能靠浅色底才成立。
   openTab("review");
   assertRuntime("学习分析深色");
+  screenshot('review-dark.png', 'dark');
   openTab("notebook");
   screenshot("notebook-dark.png", "dark");
 
@@ -890,7 +905,7 @@ try {
       }
     };
     const tag = '练习/同一考点';
-    const ids = view.state.cards.filter(card => !['archived', 'mastered'].includes(card.status)).slice(0, 4).map(card => card.qid);
+    const ids = view.state.cards.filter(card => !['archived', 'mastered'].includes(card.status)).map(card => card.qid);
     if (ids.length < 4) throw new Error('加练夹具不足');
     await view.store.updateKnowledge({kind: 'add', path: tag, qids: ids});
     view.startReviewSubset(ids.slice(0, 2).map(qid => ({ qid, paperId: view.state.paper_links.find(link => link.qid === qid).paper_id })));
@@ -915,16 +930,24 @@ try {
     if (JSON.stringify(view.reviewSession) !== original || view.state.attempts.length !== attempts + 1 || view.state.attempts.at(-1).qid !== candidate || view.state.rounds.length !== rounds) throw new Error('加练未独立记一次作答，或原轮次被改动');
     root.querySelector(learn).click();
     const jump = async () => {
-      document.querySelector('.mn-learn [data-learn-detail="' + ids[0] + '"]').click();
+      document.querySelector('.mn-learn [data-learn-detail="' + candidate + '"]').click();
       await waitFor(() => document.querySelector('.mn-question-detail [data-detail-jump]'), '缺少关联卷子');
       document.querySelector('.mn-question-detail [data-detail-jump]').click();
       await waitFor(() => !document.querySelector('.mn-question-detail'), '详情弹窗没有关闭');
     };
     document.querySelector('.mn-learn [data-learn-related]').click();
     await new Promise(done => setTimeout(done, 200));
-    if (!document.querySelector('.mn-learn [data-learn-detail]')) {
-      throw new Error('相关题列表未展开：' + document.querySelector('.mn-learn')?.textContent);
-    }
+    if (document.querySelector('.mn-learn [data-learn-compare-toggle="' + ids[0] + '"],.mn-learn [data-learn-detail]')) throw new Error('对照重复展示当前题或未展开先出现详情按钮');
+    const rows = () => document.querySelectorAll('.mn-learn [data-learn-compare-toggle]').length;
+    const more = () => document.querySelector('.mn-learn [data-learn-more]');
+    if (rows() !== 3 || !more()) throw new Error('对照应先显示三题');
+    more().click();
+    if (rows() !== ids.length - 1 || document.activeElement !== more()) throw new Error('对照展开后数量或焦点不对');
+    more().click();
+    if (rows() !== 3) throw new Error('对照未收起');
+    more().click();
+    document.querySelector('.mn-learn [data-learn-compare-toggle="' + candidate + '"]').click();
+    if (!document.querySelector('[data-learn-compare-detail]')?.textContent.includes('当时的作答（答错）')) throw new Error('对照未展示当时判定');
     const write = view.preferences.write;
     try {
       view.preferences.write = () => false;
@@ -934,7 +957,7 @@ try {
       view.preferences.write = write;
     }
     await jump();
-    await waitFor(() => !document.querySelector('.mn-learn') && root.querySelector('[data-notebook-qid="' + ids[0] + '"]'), '跳原卷后被遮挡或未定位');
+    await waitFor(() => !document.querySelector('.mn-learn') && root.querySelector('[data-notebook-qid="' + candidate + '"]'), '跳原卷后被遮挡或未定位');
     if (!document.querySelector('.notice-container')?.textContent.includes('今日复习') || JSON.stringify(view.pausedSession) !== original) throw new Error('未提示恢复路径或暂停进度错误');
     root.querySelector('[data-tab=home]').click();
     root.querySelector('[data-home-resume]').click();
@@ -955,6 +978,7 @@ try {
     "notebook-light.png",
     "notebook-answer-light.png",
     "review-light.png",
+    "review-dark.png",
     "vault-light.png",
     "history-modal-light.png",
     "notebook-dark.png",

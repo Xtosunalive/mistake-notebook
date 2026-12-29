@@ -6,6 +6,7 @@ import type { NotebookState, Paper, Question } from "../types";
 import { escapeHtml, questionDisplayTitle } from "../utils";
 import { actionButton, appliedFilterTags, collapsibleCard, emptyState, filterPopover, iconButton, searchBox } from "./components";
 import { LibraryAnswers, type AnswerActions } from "./library-answers";
+import { bindLibrarySearch } from "./library-search";
 import { ConfirmActionModal } from "./modals";
 import { ManualTopicModal, TopicPicker, type SaveKnowledge } from "./topic-editor";
 import { TopicSuggestions } from "./topic-suggestions";
@@ -125,7 +126,6 @@ export class QuestionLibrary {
       const tags: Array<{ kind: string; label: string }> = [];
       if (this.filter !== "all") tags.push({ kind: "filter", label: filters[this.filter] });
       if (this.path) tags.push({ kind: "point", label: this.path === UNCLASSIFIED ? UNCLASSIFIED : this.path.split("/").join(" / ") });
-      if (this.query.trim()) tags.push({ kind: "search", label: "搜：" + this.query.trim() });
       return tags;
     };
 
@@ -162,8 +162,6 @@ export class QuestionLibrary {
       </div>`;
     top.querySelector<HTMLButtonElement>("[data-new-question]").onclick = () => actions.edit();
     const bar = top.querySelector<HTMLElement>(".mn-library-bar");
-    const searchToggle = top.querySelector<HTMLButtonElement>("[data-search-toggle]");
-    const searchClear = top.querySelector<HTMLButtonElement>("[data-search-clear]");
     const appliedEl = top.querySelector<HTMLElement>("[data-applied]")!;
     const scopeButton = top.querySelector<HTMLButtonElement>("[data-scope]")!;
     actions.hydrate(top);
@@ -175,14 +173,15 @@ export class QuestionLibrary {
     const toggle = anchor?.querySelector<HTMLButtonElement>("[data-filter-toggle]");
     const popSearch = anchor?.querySelector<HTMLInputElement>("[data-filter-search]");
     const popList = anchor?.querySelector<HTMLElement>("[data-filter-list]");
-    const queryInput = top.querySelector<HTMLInputElement>("[data-lib-query]");
     const results = panel.querySelector<HTMLElement>("[data-results]");
-    if (!anchor || !pop || !toggle || !popSearch || !popList || !queryInput || !results) return;
+    if (!anchor || !pop || !toggle || !popSearch || !popList || !results) return;
     const selected = new Set<string>();
-    const setSearchOpen = (open: boolean) => {
-      bar.classList.toggle("search-open", open);
-      searchToggle.setAttribute("aria-expanded", String(open));
-    };
+    const syncSearch = bindLibrarySearch(bar, value => {
+      this.query = value;
+      this.pageState.page = 0;
+      selected.clear();
+      draw();
+    });
     const resetFilters = () => {
       this.filter = "all";
       this.path = "";
@@ -203,7 +202,7 @@ export class QuestionLibrary {
     const renderApplied = () => {
       const tags = appliedTags();
       bar.classList.toggle("has-tags", tags.length > 0);
-      if (queryInput.value !== this.query) queryInput.value = this.query;
+      syncSearch(this.query);
       const countEl = toggle.querySelector<HTMLElement>("[data-filter-count]");
       if (countEl) countEl.textContent = tags.length ? ` ${tags.length}` : "";
       toggle.classList.toggle("has-count", tags.length > 0);
@@ -216,7 +215,6 @@ export class QuestionLibrary {
       const kind = button.dataset.libClear;
       if (kind === "filter") this.filter = "all";
       else if (kind === "point") this.path = "";
-      else this.query = "";
       this.pageState.page = 0;
       draw();
     });
@@ -230,7 +228,7 @@ export class QuestionLibrary {
       const visible = new Set(rows.map(question => question.qid));
       for (const qid of selected) if (!visible.has(qid)) selected.delete(qid);
       renderApplied();
-      const hasFilter = appliedTags().length > 0;
+      const hasFilter = appliedTags().length > 0 || Boolean(this.query.trim());
       const head = notebookView ? `<div class="mn-notebook-head mn-library-notebook-head"><span class="mn-page-meta">${escapeHtml(scopeLabel)} ${mistakes.length} 题</span>
         ${mistakes.length ? actionButton({ label: `练这些错题（${mistakes.length} 题）`, variant: "primary", attrs: "data-notebook-practice" }) : ""}</div>` : "";
       if (!rows.length) {
@@ -396,7 +394,10 @@ export class QuestionLibrary {
     });
     pop.addEventListener("click", event => {
       const target = event.target as HTMLElement;
-      if (target.closest("[data-filter-done]")) setPopOpen(false);
+      if (target.closest("[data-filter-done]")) {
+        setPopOpen(false);
+        toggle.focus();
+      }
       if (target.closest("[data-manage-topics]")) {
         setPopOpen(false);
         actions.manage();
@@ -437,46 +438,6 @@ export class QuestionLibrary {
         popList.querySelector<HTMLElement>(`[data-lib-point="${CSS.escape(this.path)}"]`)?.focus({ preventScroll: true });
       }
     });
-    queryInput.addEventListener("input", event => {
-      if ((event as InputEvent).isComposing) return;
-      this.query = queryInput.value;
-      this.pageState.page = 0;
-      selected.clear();
-      draw();
-    });
-    queryInput.addEventListener("compositionend", () => {
-      this.query = queryInput.value;
-      this.pageState.page = 0;
-      selected.clear();
-      draw();
-    });
-    searchToggle.onclick = () => {
-      setPopOpen(false);
-      setSearchOpen(true);
-      queryInput.focus();
-    };
-    searchClear.onclick = () => {
-      this.query = "";
-      this.pageState.page = 0;
-      setSearchOpen(false);
-      draw();
-      searchToggle.focus();
-    };
-    queryInput.addEventListener("keydown", event => {
-      if (event.isComposing) return;
-      if (event.key === "Escape" || event.key === "Enter") {
-        event.preventDefault();
-        event.stopPropagation();
-        if (event.key === "Escape") searchClear.click();
-        else queryInput.blur();
-      }
-    });
-    queryInput.onblur = event => {
-      if (event.relatedTarget !== searchClear) setSearchOpen(false);
-    };
-    searchClear.onblur = event => {
-      if (event.relatedTarget !== queryInput) setSearchOpen(false);
-    };
 
     top.querySelectorAll<HTMLElement>("[data-library-view]").forEach(button => button.onclick = () => {
       const next = button.dataset.libraryView as QuestionLibrary["view"];

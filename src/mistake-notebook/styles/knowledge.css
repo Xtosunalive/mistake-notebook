@@ -224,6 +224,18 @@
   min-width: 0;
 }
 
+.mn-topic-question > :is(span, small) {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mn-topic-question > small {
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+}
+
 .mn-topic-selected {
   margin-right: auto;
 }
