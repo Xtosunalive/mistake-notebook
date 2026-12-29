@@ -8,6 +8,13 @@
 - Muse「错题本」Space 2026-12-29 优化清单进入插件同步：搜题扩展到题干、选项、答案、解析、错因、知识点与卷子；AI 分类运行中可取消；导入粘贴切步不丢草稿；设置取消回退；确认操作执行中防误关，失败保留上下文并支持重试；列表筛选计数、排序与三态已复核。
 - 原卷清理会先写删除恢复登记；原卷恢复到登记路径后，可在数据文件页人工确认按条恢复，冲突不覆盖。
 
+## [2.8.0](https://github.com/Xtosunalive/mistake-notebook/compare/v2.7.1...v2.8.0) (2026-12-29)
+
+
+### Features
+
+* 补齐删除恢复登记与后悔药 ([#88](https://github.com/Xtosunalive/mistake-notebook/issues/88)) ([ceceea5](https://github.com/Xtosunalive/mistake-notebook/commit/ceceea5c85f0cd4d034435185f74375832198a93793b4e08a40c15ffeafa751f))
+
 ## [2.7.1](https://github.com/Xtosunalive/mistake-notebook/compare/v2.7.0...v2.7.1) (2026-12-29)
 
 
