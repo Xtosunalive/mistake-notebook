@@ -1,6 +1,6 @@
 # 错题本（Obsidian 插件）
 
-面向 Obsidian 的英语错题本插件（`mistake-notebook`）。基于 Obsidian TypeScript、esbuild、主视图 / 命令 / 设置页能力构建；业务层采用四步流程、题卷分离、自动判分、艾宾浩斯扩张间隔调度（答对后 5 / 10 / 20 天逐次拉长，封顶 60 天）和按区间查看的学习分析。
+错题本（`mistake-notebook`）是一款独立的 Obsidian 插件，用于导入英语试卷、自动判分、整理错题和按区间查看学习分析。试卷与错题本分开保存，答对后按 5 / 10 / 20 天的间隔逐步延长复习周期，最长 60 天。
 
 ## 主流程
 
@@ -34,7 +34,7 @@
 
 ## 数据真源
 
-默认数据目录：`.mistake-notebook/english-srs/`
+默认数据目录：`.mistake-notebook/english-srs/`。已设置自定义目录时沿用该目录，启动时不会从其他插件目录复制或合并数据。
 
 - `papers.json`：卷子元数据与导入指纹 `import_key`
 - `questions.json` 保存按 `stem_key` 去重的题目和知识点标签
@@ -121,7 +121,7 @@ src/mistake-notebook/
 - UI 继续使用 Obsidian `ItemView`、原生 DOM 模板与 TypeScript；当前没有引入 React、Tailwind 或 CSS-in-JS，避免让换主题连带改写业务逻辑。
 - `tokens.css` 优先读取 Obsidian 与 ANKS 所使用 Still 主题的字体、圆角、控件高度、表格密度和动效变量；未启用 Still 时使用内置回退值。
 - 不复制 ANKS 的主题文件，也不固定 Still 的 accent 色。插件只引用宿主变量，因此会跟随不同 Vault 的 Obsidian 明暗主题和强调色。
-- 根 `styles.css` 是构建产物，只含当前错题本的 `.mn-*` 样式；日常修改请编辑 `src/mistake-notebook/styles/`。旧 `.jd-*` 仪表盘样式不再进入本插件构建。
+- 根 `styles.css` 是构建产物，只含错题本的 `.mn-*` 样式；日常修改请编辑 `src/mistake-notebook/styles/`。
 - 按钮类选择器统一写成 `.mn-root button.mn-*` / `.mn-modal button.mn-*`，以压过 Obsidian 宿主 `button:not(.clickable-icon)` 的默认灰底、固定高度与悬停态；`tests/ui-hygiene.mjs` 会拦截裸写的单类选择器。
 - `tests/ui-baseline/` 保存浅色、深色和 `1024px` 窄宽截图基线，供人工对照。
 - `domain/`、`adapters/` 与 Vault 数据契约不因 UI 整理而改变。

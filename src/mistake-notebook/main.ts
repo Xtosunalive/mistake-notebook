@@ -1,6 +1,6 @@
 import { Notice, Plugin, TFile, WorkspaceLeaf } from "obsidian";
 import { MistakeNotebookStore } from "./adapters/store";
-import { DEFAULT_DATA_FOLDER, DEFAULT_SETTINGS, LEGACY_DATA_FOLDER, VIEW_TYPE_MISTAKE_NOTEBOOK, normalizeThemePreset, setCurrentThemePreset } from "./settings";
+import { DEFAULT_SETTINGS, VIEW_TYPE_MISTAKE_NOTEBOOK, normalizeThemePreset, setCurrentThemePreset } from "./settings";
 import { MistakeNotebookSettingTab } from "./settings-tab";
 import type { MistakeNotebookSettings } from "./types";
 import { ConfirmActionModal } from "./ui/modals";
@@ -72,38 +72,9 @@ export default class MistakeNotebookPlugin extends Plugin {
 
   async loadSettings(): Promise<void> {
     const saved = (await this.loadData()) || {};
-    const usesLegacyDataFolder = saved.dataFolder === LEGACY_DATA_FOLDER;
-    this.settings = Object.assign({}, DEFAULT_SETTINGS, saved, usesLegacyDataFolder ? { dataFolder: DEFAULT_DATA_FOLDER } : {});
+    this.settings = { ...DEFAULT_SETTINGS, ...saved };
     // 旧数据可能缺 themePreset 或存了非法值，加载时统一校验回落。
     this.settings.themePreset = setCurrentThemePreset(this.settings.themePreset);
-    if (usesLegacyDataFolder) {
-      await this.migrateLegacyDataFolder();
-      await this.saveData(this.settings);
-    }
-  }
-
-  private async migrateLegacyDataFolder(): Promise<void> {
-    const adapter = this.app.vault.adapter;
-    if (!(await adapter.exists(LEGACY_DATA_FOLDER))) return;
-
-    let current = "";
-    for (const part of DEFAULT_DATA_FOLDER.split("/").filter(Boolean)) {
-      current = current ? `${current}/${part}` : part;
-      if (!(await adapter.exists(current))) await adapter.mkdir(current);
-    }
-
-    const legacyFiles = await adapter.list(LEGACY_DATA_FOLDER);
-    for (const sourcePath of legacyFiles.files) {
-      const fileName = sourcePath.slice(`${LEGACY_DATA_FOLDER}/`.length);
-      const targetPath = `${DEFAULT_DATA_FOLDER}/${fileName}`;
-      const source = await adapter.read(sourcePath);
-      if (await adapter.exists(targetPath)) {
-        const target = await adapter.read(targetPath);
-        const normalizedTarget = target.trim();
-        if (normalizedTarget && normalizedTarget !== "[]" && normalizedTarget !== "{}") continue;
-      }
-      await adapter.write(targetPath, source);
-    }
   }
 
   async updateSettings(next: MistakeNotebookSettings): Promise<void> {

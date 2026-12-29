@@ -10,7 +10,6 @@ const pluginId = "mistake-notebook";
 const pluginDir = join(root, "obsidian-sample-vault/.obsidian/plugins", pluginId);
 const paperDir = join(root, "obsidian-sample-vault/04-项目/英语/试卷");
 const dataDir = join(root, "obsidian-sample-vault/.mistake-notebook/english-srs");
-const legacyDataDir = join(root, "obsidian-sample-vault/.j-dashboard/english-srs");
 const topicNoteDir = join(root, "obsidian-sample-vault/知识点");
 const fixturePaperDir = join(root, "tests/fixtures/markdown");
 const shots = join(root, "tests/ui-baseline");
@@ -31,18 +30,15 @@ evaluate(`(() => {
 mkdirSync(shots, { recursive: true });
 mkdirSync(paperDir, { recursive: true });
 mkdirSync(dataDir, { recursive: true });
-mkdirSync(legacyDataDir, { recursive: true });
 
 // 视觉冒烟使用示例数据，但不能把示例状态永久写回用户正在查看的仓库。
 // 先快照试卷目录和数据目录，在正常结束、报错和收到中断信号时恢复。
 const backupRoot = mkdtempSync(join(tmpdir(), "mistake-notebook-smoke-"));
 const backupPaperDir = join(backupRoot, "papers");
 const backupDataDir = join(backupRoot, "data");
-const backupLegacyDataDir = join(backupRoot, "legacy-data");
 const backupTopicNoteDir = join(backupRoot, "topic-notes");
 cpSync(paperDir, backupPaperDir, { recursive: true });
 cpSync(dataDir, backupDataDir, { recursive: true });
-cpSync(legacyDataDir, backupLegacyDataDir, { recursive: true });
 if (existsSync(topicNoteDir)) cpSync(topicNoteDir, backupTopicNoteDir, { recursive: true });
 let restored = false;
 
@@ -51,10 +47,8 @@ function restoreVault() {
   restored = true;
   rmSync(paperDir, { recursive: true, force: true });
   rmSync(dataDir, { recursive: true, force: true });
-  rmSync(legacyDataDir, { recursive: true, force: true });
   cpSync(backupPaperDir, paperDir, { recursive: true });
   cpSync(backupDataDir, dataDir, { recursive: true });
-  cpSync(backupLegacyDataDir, legacyDataDir, { recursive: true });
   if (existsSync(backupTopicNoteDir)) {
     rmSync(topicNoteDir, { recursive: true, force: true });
     cpSync(backupTopicNoteDir, topicNoteDir, { recursive: true });
@@ -181,7 +175,6 @@ try {
   }
   // 每次冒烟都从固定样例数据起跑：判分会改状态，不重置就会陆续把卡片刷成已掌握，门禁随之失效。
   syncDir(join(root, "tests/fixtures/english-srs"), dataDir);
-  syncDir(join(root, "tests/fixtures/english-srs"), legacyDataDir);
   syncDir(fixturePaperDir, paperDir);
   reloadView();
   evaluate(`(()=>{document.querySelectorAll('.mn-learn').forEach(card=>card.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})));return 'PASS'})()`);

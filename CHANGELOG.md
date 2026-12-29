@@ -46,12 +46,12 @@
 
 ### ⚠ BREAKING CHANGES
 
-* rebrand completely to mistake-notebook and remove legacy jidashboard files ([#5](https://github.com/Xtosunalive/mistake-notebook/issues/5))
+* 统一使用独立插件标识 mistake-notebook 并删除旧文件 ([#5](https://github.com/Xtosunalive/mistake-notebook/issues/5))
 
 ### Features
 
 * adapt paths, atomic writes, parsing and desktop styles for Windows ([#1](https://github.com/Xtosunalive/mistake-notebook/issues/1)) ([055cef8](https://github.com/Xtosunalive/mistake-notebook/commit/055cef86c84bdcdc95eaef71244bf2277e8b5012e1899e23ed199cfbb156bddf))
-* rebrand completely to mistake-notebook and remove legacy jidashboard files ([#5](https://github.com/Xtosunalive/mistake-notebook/issues/5)) ([2556feb](https://github.com/Xtosunalive/mistake-notebook/commit/2556febbede5fafb401221cfe548e0e41f3b374bb859cc74e6f2192e376dfc2b))
+* 统一使用独立插件标识 mistake-notebook 并删除旧文件 ([#5](https://github.com/Xtosunalive/mistake-notebook/issues/5)) ([2556feb](https://github.com/Xtosunalive/mistake-notebook/commit/2556febbede5fafb401221cfe548e0e41f3b374bb859cc74e6f2192e376dfc2b))
 * 复习作答回路键盘化并保留提交后选项标对错 ([#9](https://github.com/Xtosunalive/mistake-notebook/issues/9)) ([2881097](https://github.com/Xtosunalive/mistake-notebook/commit/288109737220000f1255b6ff40c50874e3b26fbfb82e6ec49268ad9a0c0fb356))
 * 适配 Windows 端路径、写盘、文本解析与桌面样式 ([#1](https://github.com/Xtosunalive/mistake-notebook/issues/1)) ([0e29861](https://github.com/Xtosunalive/mistake-notebook/commit/0e29861fe628b6edcbb302debb8f70ebda17c13528463f655d6845ebe60904f2))
 
