@@ -1,4 +1,5 @@
 import type { Card, NotebookState, PaperLink, Question } from "../types";
+import { matchesQuestionSearch } from "./question-search";
 import { belongsTo, topics } from "./knowledge";
 
 export type QueueFilter = "review" | "scheduled" | "leech" | "mastered" | "archived";
@@ -84,9 +85,6 @@ export function filterQueueRows(
   state: NotebookState, filter: QueueFilter, tag: string, query: string, index = queueIndex(state),
 ): QueueRow[] {
   const needle = query.trim().toLowerCase();
-  const causesFor = (qid: string) => state.attempts
-    .filter(attempt => attempt.qid === qid)
-    .flatMap(attempt => state.knowledge.causes[attempt.attempt_id] ?? []);
   return index.rows.filter(({ card, question }) => {
     if ((filter === "archived") !== (card.status === "archived")) return false;
     if ((filter === "mastered") !== (card.status === "mastered")) return false;
@@ -94,15 +92,13 @@ export function filterQueueRows(
     if (filter === "leech" && !card.is_leech) return false;
     if (tag !== "all" && !question.tags.includes(tag)) return false;
     if (!needle) return true;
-    return [
-      question.title,
-      question.stem,
-      ...question.options,
-      question.answer,
-      question.explain,
-      ...topics(question.tags),
-      ...causesFor(question.qid),
-    ].some(text => text.toLowerCase().includes(needle));
+    const questionLinks = index.links.get(question.qid) || [];
+    return matchesQuestionSearch(state, question, needle, {
+      paperTitles: questionLinks
+        .map(link => index.papers.get(link.paper_id)?.title)
+        .filter((title): title is string => Boolean(title)),
+      numbers: questionLinks.map(link => `第 ${link.order} 题`),
+    });
   });
 }
 

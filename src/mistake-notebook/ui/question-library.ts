@@ -2,6 +2,7 @@ import { App, FuzzySuggestModal, Notice } from "obsidian";
 import type { TopicAnalysis } from "../adapters/topic-analysis";
 import { belongsTo, catalog, topicBranches, topics, UNCLASSIFIED } from "../domain/knowledge";
 import { tagQueueItems, type ReviewSessionItem } from "../domain/review-queue";
+import { matchesQuestionSearch } from "../domain/question-search";
 import type { NotebookState, Paper, PracticePackage, Question } from "../types";
 import { batchResultMessage, runBatch } from "./batch";
 import { escapeHtml, questionDisplayTitle } from "../utils";
@@ -113,10 +114,10 @@ export class QuestionLibrary {
     const pointMatched = (question: Question) => !this.path
       || (this.path === UNCLASSIFIED ? !topics(question.tags).length : question.tags.some(tag => belongsTo(tag, this.path)));
     const searchMatched = (question: Question) => {
-      const key = this.query.trim().toLowerCase();
-      if (!key) return true;
-      return [question.title, question.stem, ...question.options, question.answer, question.explain, numberFor(question), ...topics(question.tags), ...questionPapers.get(question.qid)]
-        .some(text => text.toLowerCase().includes(key));
+      return matchesQuestionSearch(state, question, this.query, {
+        paperTitles: questionPapers.get(question.qid) ?? [],
+        numbers: [numberFor(question)],
+      });
     };
     const filterMatched = (question: Question, key: Filter) => key === "all" ? true
       : key === "missing" ? !topics(question.tags).length
@@ -144,7 +145,7 @@ export class QuestionLibrary {
           placeholder: "输入搜条件或知识点…",
           searchLabel: "搜索筛选条件",
           queryLabel: "搜题目",
-          queryPlaceholder: "搜题干、选项、答案、解析、卷子名…",
+          queryPlaceholder: "搜题干、选项、答案、解析、错因、卷子名…",
           queryAriaLabel: "搜索题库",
           queryValue: this.query,
           count: appliedTags().length,
@@ -156,7 +157,7 @@ export class QuestionLibrary {
         <div class="mn-applied-tags" data-applied></div>
         <div class="mn-library-search-wrap">
           ${iconButton({ label: "搜索题库", icon: "search", attrs: "data-search-toggle aria-expanded=\"false\"" })}
-          ${searchBox({ attrs: "data-lib-query", value: this.query, placeholder: "搜题干、选项、答案、解析、卷子名…", ariaLabel: "搜索题库", className: "mn-library-search" })}
+          ${searchBox({ attrs: "data-lib-query", value: this.query, placeholder: "搜题干、选项、答案、解析、错因、卷子名…", ariaLabel: "搜索题库", className: "mn-library-search" })}
           ${iconButton({ label: "清空搜索", icon: "x", attrs: "data-search-clear" })}
         </div>
         <div class="mn-text-seg mn-library-view-seg" role="group" aria-label="题库看法">
