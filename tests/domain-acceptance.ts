@@ -318,6 +318,23 @@ test("指标、错误分布与 Markdown 双向链接", () => {
   const structuredPaperMd = generatePaperMarkdown(state, structuredPaper, structuredPaperTemplate);
   const structuredNotebookMd = generateNotebookMarkdown(state, structuredPaper, structuredNotebookTemplate);
   const manualNotebookMd = generateNotebookMarkdown(state, manualPaper, structuredNotebookTemplate);
+  const fixedAt = "2026-12-24T10:00:00.000Z";
+  const timestampedNotebookTemplate = structuredNotebookTemplate.replace(
+    "leech_count: {{leech_count}}",
+    "leech_count: {{leech_count}}\nupdated_at: {{updated_at}}",
+  );
+  assert.equal(
+    generatePaperMarkdown(state, structuredPaper, structuredPaperTemplate, fixedAt),
+    generatePaperMarkdown(state, structuredPaper, structuredPaperTemplate, fixedAt),
+    "原卷快照必须由调用方控制生成时间",
+  );
+  assert.equal(
+    generateNotebookMarkdown(state, structuredPaper, structuredNotebookTemplate, fixedAt),
+    generateNotebookMarkdown(state, structuredPaper, structuredNotebookTemplate, fixedAt),
+    "随卷错题本快照必须由调用方控制生成时间",
+  );
+  assert.ok(generatePaperMarkdown(state, structuredPaper, structuredPaperTemplate, fixedAt).includes(fixedAt));
+  assert.ok(generateNotebookMarkdown(state, structuredPaper, timestampedNotebookTemplate, fixedAt).includes(fixedAt));
   assert.ok(structuredPaperMd.includes("paper_id: p1"));
   assert.ok(structuredPaperMd.includes("question_count: 1"));
   assert.ok(structuredPaperMd.includes("mistake-notebook-question"));

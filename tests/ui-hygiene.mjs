@@ -851,6 +851,10 @@ test("导入撤销有显式入口、危险确认和审计保护", () => {
   assert.match(importUndo, /attempts_kept/, "必须明示保留作答范围");
   assert.match(transaction, /"import_registry"/, "导入登记必须纳入事务恢复");
   assert.match(transaction, /导入撤销登记/, "保存回执必须写明导入登记范围");
+  assert.match(transaction, /generated_at\?: string/, "导入登记必须携带同一生成时间");
+  assert.match(store, /generatePaperMarkdown\(this\.state, paper, template, pending\.generatedAt\)/, "原卷落盘必须复用导入生成时间");
+  assert.match(store, /generateNotebookMarkdown\(\s*this\.state,\s*paper,\s*template,\s*updatedAt,?\s*\)/, "随卷错题本落盘必须复用导入生成时间");
+  assert.match(store, /generated_at: timestamp/, "撤销登记和文件渲染必须共用生成时间");
   assert.match(store, /async listImportUndos\(\)/, "缺少撤销列表");
   assert.match(store, /async undoImport\(record: ImportUndoRecord\)/, "缺少显式撤销入口");
   assert.match(store, /planImportUndo\(this\.state, current, files\)/, "撤销前必须核对真身与文件");

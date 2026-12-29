@@ -135,6 +135,7 @@ function paperTemplateVars(
   paper: Paper,
   links: PaperLink[],
   activeCount: number,
+  updatedAt = nowIso(),
 ): Record<string, string> {
   const paperLink = `[[${withoutMd(paper.path)}|原卷]]`;
   const notebookLink = `[[${withoutMd(paper.nb_path)}|随卷错题本]]`;
@@ -152,7 +153,7 @@ function paperTemplateVars(
     wrong_count: String(activeCount),
     source_hash: paper.import_key || "",
     mistake_notebook_source: "true",
-    updated_at: nowIso(),
+    updated_at: updatedAt,
   };
 }
 
@@ -334,6 +335,7 @@ export function generatePaperMarkdown(
   state: NotebookState,
   paper: Paper,
   template: string = DEFAULT_PAPER_TEMPLATE,
+  updatedAt = nowIso(),
 ): string {
   const questions = questionMap(state);
   const cards = cardMap(state);
@@ -348,7 +350,7 @@ export function generatePaperMarkdown(
     blocks.push(paperQuestionBlock(paper, question, link, cards.get(link.qid), structured, sourceStructured));
   }
   const content = fillTemplate(stripTemplateGuides(template), {
-    ...paperTemplateVars(paper, links, activeCount),
+    ...paperTemplateVars(paper, links, activeCount, updatedAt),
     questions: blocks.length ? blocks.join("\n\n") : "本卷暂无题目。",
   });
   return `${content.trimEnd()}\n`;
@@ -358,6 +360,7 @@ export function generateNotebookMarkdown(
   state: NotebookState,
   paper: Paper,
   template: string = DEFAULT_NOTEBOOK_TEMPLATE,
+  updatedAt = nowIso(),
 ): string {
   const questions = questionMap(state);
   const cards = cardMap(state);
@@ -414,7 +417,7 @@ export function generateNotebookMarkdown(
   );
   const links = paperLinks(state, paper.id);
   const content = fillTemplate(stripTemplateGuides(template), {
-    ...paperTemplateVars(paper, links, active.length),
+    ...paperTemplateVars(paper, links, active.length, updatedAt),
     active_count: String(active.length),
     cleared_count: String(structured ? scheduled.length : cleared.length),
     mastered_count: String(mastered.length),

@@ -19,7 +19,8 @@ export interface PendingSave {
   append?: Append;
   notebooks: string[];
   source?: { paperId: string; original: string | null };
-  extra?: { name: ExtraTable; before: string; text: string };
+  extra?: { name: ExtraTable; before: string; text: string; generated_at?: string };
+  generatedAt?: string;
 }
 
 export type SaveStatus = "saved" | "recovering";
@@ -99,7 +100,14 @@ export class VaultTransaction {
     before: NotebookState, after: NotebookState, notebooks: string[], source?: PendingSave["source"],
     extra?: PendingSave["extra"],
   ): Promise<PendingSave> {
-    const pending: PendingSave = { writes: {}, before: {}, notebooks, source, extra };
+    const pending: PendingSave = {
+      writes: {},
+      before: {},
+      notebooks,
+      source,
+      extra,
+      generatedAt: extra?.generated_at,
+    };
     for (const key of tables) {
       if (before[key] === after[key]) continue;
       const text = JSON.stringify(after[key], null, 2);
