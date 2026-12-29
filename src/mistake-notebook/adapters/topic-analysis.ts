@@ -7,6 +7,7 @@ import { analyzeTopics, askModel, readConnection } from "./topic-model";
 
 interface AnalysisJob {
   running: boolean;
+  cancelled: boolean;
   saved: number;
   suggestions: Suggestion[];
   error?: string;
@@ -41,9 +42,9 @@ export class TopicAnalysis {
     const pending = state.questions.filter(q => ids.has(q.qid) && !topics(q.tags).length);
     if (!pending.length) return;
     const folder = this.store.dataFolder;
-    const job: AnalysisJob = { running: true, saved: 0, suggestions: [] };
+    const job: AnalysisJob = { running: true, cancelled: false, saved: 0, suggestions: [] };
     this.jobs.set(paperId, job);
-    const active = () => this.jobs.get(paperId) === job && this.store.dataFolder === folder
+    const active = () => this.jobs.get(paperId) === job && !job.cancelled && this.store.dataFolder === folder
       && JSON.stringify(readConnection(this.app)) === JSON.stringify(connection)
       && this.store.snapshot.papers.some(paper => paper.id === paperId);
     try {
@@ -62,6 +63,7 @@ export class TopicAnalysis {
       job.error = error.message || "自动整理失败，请重试";
     } finally {
       job.running = false;
+      if (job.cancelled) return;
       if (this.jobs.get(paperId) === job && this.store.dataFolder === folder) {
         const pending = this.store.snapshot.questions.filter(q => ids.has(q.qid) && !topics(q.tags).length);
         const review = this.status(paperId, pending).suggestions.length;
@@ -74,5 +76,13 @@ export class TopicAnalysis {
         this.notify(paperId, job.error || result.join("，") || "本卷已全部分类");
       }
     }
+  }
+
+  cancel(paperId: string): void {
+    const job = this.jobs.get(paperId);
+    if (!job?.running || job.cancelled) return;
+    job.cancelled = true;
+    job.running = false;
+    this.jobs.delete(paperId);
   }
 }

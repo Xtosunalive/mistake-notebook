@@ -266,28 +266,72 @@ export class QuestionHistoryModal extends AppModal {
 }
 
 export class ConfirmActionModal extends AppModal {
+  private busy = false;
+
   constructor(
     app: App,
     private title: string,
     private detail: string,
     private confirmLabel: string,
-    private onConfirm: () => void,
+    private onConfirm: () => void | Promise<void>,
     private destructive = false,
   ) {
     super(app, { size: "sm", className: "mn-confirm-modal" });
   }
 
   onOpen(): void {
+    const confirmText = escapeHtml(this.confirmLabel);
     this.setFrame({
       header: `<h2 class="mn-app-modal-title">${escapeHtml(this.title)}</h2>`,
-      body: `<p class="mn-confirm-detail">${escapeHtml(this.detail)}</p>`,
-      footer: `<div class="mn-modal-actions">${actionButton({ label: "取消", variant: "subtle", attrs: "data-cancel" })}${actionButton({ label: escapeHtml(this.confirmLabel), variant: this.destructive ? "danger" : "primary", attrs: "data-confirm" })}</div>`,
+      body: `<p class="mn-confirm-detail">${escapeHtml(this.detail)}</p><p class="mn-confirm-status" data-confirm-status role="status" aria-live="polite" hidden></p>`,
+      footer: `<div class="mn-modal-actions">${actionButton({ label: "取消", variant: "subtle", attrs: "data-cancel" })}${actionButton({ label: confirmText, variant: this.destructive ? "danger" : "primary", attrs: "data-confirm" })}</div>`,
     });
     this.contentEl.querySelector("[data-cancel]")?.addEventListener("click", () => this.close());
     this.contentEl.querySelector("[data-confirm]")?.addEventListener("click", () => {
-      this.close();
-      this.onConfirm();
+      void this.execute();
     });
+  }
+
+  close(): void {
+    if (this.busy) return;
+    super.close();
+  }
+
+  private async execute(): Promise<void> {
+    if (this.busy) return;
+    this.busy = true;
+    const status = this.contentEl.querySelector<HTMLElement>("[data-confirm-status]");
+    const cancelButton = this.contentEl.querySelector<HTMLButtonElement>("[data-cancel]");
+    const confirmButton = this.contentEl.querySelector<HTMLButtonElement>("[data-confirm]");
+    const confirmText = confirmButton?.querySelector<HTMLElement>("span:last-child");
+    const failed = (error: unknown) => {
+      this.busy = false;
+      this.contentEl.setAttribute("aria-busy", "false");
+      cancelButton?.removeAttribute("disabled");
+      confirmButton?.removeAttribute("disabled");
+      if (confirmText) confirmText.textContent = this.confirmLabel;
+      if (status) {
+        status.classList.add("is-error");
+        status.textContent = `执行失败：${error instanceof Error ? error.message : String(error)}，可直接重试或取消。`;
+        status.hidden = false;
+      }
+    };
+    this.contentEl.setAttribute("aria-busy", "true");
+    cancelButton?.setAttribute("disabled", "");
+    confirmButton?.setAttribute("disabled", "");
+    if (confirmText) confirmText.textContent = "正在执行…";
+    if (status) {
+      status.classList.remove("is-error");
+      status.textContent = "正在执行，请勿关闭弹窗。";
+      status.hidden = false;
+    }
+    try {
+      await this.onConfirm();
+      this.busy = false;
+      super.close();
+    } catch (error) {
+      failed(error);
+    }
   }
 }
 

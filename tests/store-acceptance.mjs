@@ -780,6 +780,26 @@ test("导入后分批分析，明确答案自动入库，保留人工改标和�
   assert.equal(snapshot.attempts.length, 1);
 });
 
+test("后台自动整理可取消且不写入部分结果", async () => {
+  const { store, open, paper, analysis, notices } = await aiFixture();
+  let resume;
+  const wait = new Promise(resolve => { resume = resolve; });
+  setResponder(async request => {
+    await wait;
+    return modelResponse(request, () => ({ tags: ["英语/语法"], confident: true }));
+  });
+  const task = analysis.start(paper.id);
+  assert.ok(analysis.status(paper.id, []).running);
+  analysis.cancel(paper.id);
+  assert.equal(analysis.status(paper.id, []), null);
+  resume();
+  await task;
+  assert.equal(store.snapshot.questions.some(question => question.tags.includes("英语/语法")), false);
+  const { snapshot } = await open();
+  assert.equal(snapshot.questions.some(question => question.tags.includes("英语/语法")), false);
+  assert.equal(notices.length, 0);
+});
+
 test("自动整理分别提示需要核对的建议和未返回分类的题目", async () => {
   const { paper, analysis, notices } = await aiFixture();
   setResponder(req => modelResponse(req, index => ({ tags: index === 0 ? ["语法"] : [], confident: false })));

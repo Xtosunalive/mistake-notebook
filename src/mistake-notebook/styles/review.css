@@ -50,6 +50,18 @@
   flex-wrap: wrap;
 }
 
+.mn-vault-summary {
+  margin: 0 0 10px;
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+  line-height: 1.6;
+}
+
+.mn-vault-summary strong {
+  color: var(--mn-text);
+  font-weight: 600;
+}
+
 .mn-vault-modes {
   display: flex;
   flex-wrap: wrap;

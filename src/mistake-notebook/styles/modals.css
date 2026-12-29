@@ -346,6 +346,21 @@
   line-height: 1.7;
 }
 
+.mn-confirm-status {
+  margin: 10px 0 0;
+  color: var(--mn-accent-secondary);
+  font-size: var(--mn-font-xs);
+  line-height: 1.6;
+}
+
+.mn-confirm-status.is-error {
+  color: var(--mn-danger);
+}
+
+.mn-confirm-status[hidden] {
+  display: none;
+}
+
 .mn-modal-actions {
   justify-content: flex-end;
 }
