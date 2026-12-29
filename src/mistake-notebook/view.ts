@@ -1467,7 +1467,7 @@ export class MistakeNotebookView extends ItemView {
             placeholder: "输入搜知识点…",
             searchLabel: "搜索知识点",
             queryLabel: "搜题目",
-            queryPlaceholder: "搜题干、选项、答案、解析、错因…",
+            queryPlaceholder: "搜题干、选项、答案、解析、错因、卷子名…",
             queryAriaLabel: "搜索题目",
             queryValue: this.bankQuery,
             count: initialTags,

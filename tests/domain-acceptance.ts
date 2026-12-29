@@ -52,6 +52,7 @@ import {
   parseBackup,
   planBackupImport,
 } from "../src/mistake-notebook/domain/backup";
+import { matchesQuestionSearch, questionSearchFields } from "../src/mistake-notebook/domain/question-search";
 import { topicPaperRows } from "../src/mistake-notebook/ui/topic-papers";
 
 let passed = 0;
@@ -765,6 +766,11 @@ test("首页队列口径：默认列表、状态筛选、标签/搜索交集与�
   assert.deepEqual(filterQueueRows(state, "review", "all", "search-answer").map((row) => row.card.qid), ["q2"], "队列搜索覆盖答案");
   assert.deepEqual(filterQueueRows(state, "review", "all", "search-explain").map((row) => row.card.qid), ["q2"], "队列搜索覆盖解析");
   assert.deepEqual(filterQueueRows(state, "review", "all", "search-cause").map((row) => row.card.qid), ["q1"], "队列搜索覆盖关联错因");
+  assert.deepEqual(filterQueueRows(state, "review", "all", "卷一").map((row) => row.card.qid), ["q1", "q3"], "队列搜索覆盖卷子名");
+  assert.deepEqual(filterQueueRows(state, "mastered", "all", "第 3 题").map((row) => row.card.qid), ["q4"], "队列搜索覆盖卷内题号");
+  assert.equal(matchesQuestionSearch(state, state.questions[0], ""), true);
+  assert.equal(matchesQuestionSearch(state, state.questions[0], "SEARCH-CAUSE"), true, "搜索不区分大小写");
+  assert.ok(questionSearchFields(state, state.questions[0]).includes("1"), "搜索字段必须包含全局题号");
 
   assert.deepEqual(tagQueueItems(state, "语法/时态").map((item) => item.qid), ["q1", "q3"]);
   assert.deepEqual(priorityQueueItems(state, "leech", today).map((item) => item.qid), ["q1"]);

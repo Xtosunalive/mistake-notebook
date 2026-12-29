@@ -13,6 +13,7 @@ const businessCss = [...css.entries()].filter(([file]) => file !== "tokens.css")
 const allCss = [...css.values()].join("\n");
 const view = readFileSync(join(sourceRoot, "view.ts"), "utf8");
 const domainReviewQueue = readFileSync(join(sourceRoot, "domain/review-queue.ts"), "utf8");
+const domainQuestionSearch = readFileSync(join(sourceRoot, "domain/question-search.ts"), "utf8");
 const analysisCards = readFileSync(join(sourceRoot, "ui/analysis-cards.ts"), "utf8");
 const components = readFileSync(join(sourceRoot, "ui/components.ts"), "utf8");
 const modals = readFileSync(join(sourceRoot, "ui/modals.ts"), "utf8");
@@ -431,14 +432,13 @@ test("学习分析只保留成效、诊断与行动，复盘错题库只放错�
   assert.match(home, /key: "review"[\s\S]*key: "scheduled"[\s\S]*key: "leech"[\s\S]*key: "mastered"[\s\S]*key: "archived"/, "今日复习状态页签顺序应为待复习、巩固中、多次答错、已掌握、已归档");
   assert.match(home, /collapsibleCard\(\{\s*id: "home-bank",\s*title: `\$\{activeTab\.label\}/, "今日复习待复习列表应使用统一可折叠卡片标头");
 
-  assert.match(domainReviewQueue, /question\.title,/);
-  assert.match(domainReviewQueue, /\.\.\.question\.options,/);
-  assert.match(domainReviewQueue, /question\.answer,/);
-  assert.match(domainReviewQueue, /question\.explain,/);
-  assert.match(domainReviewQueue, /\.\.\.causesFor\(question\.qid\),/);
-  assert.match(library, /question\.title, question\.stem, \.\.\.question\.options, question\.answer, question\.explain/);
-  assert.match(view, /搜题干、选项、答案、解析、错因…/);
-  assert.match(library, /搜题干、选项、答案、解析、卷子名…/);
+  assert.match(domainQuestionSearch, /question\.title,/);
+  assert.match(domainQuestionSearch, /\.\.\.question\.options,/);
+  assert.match(domainQuestionSearch, /question\.answer,/);
+  assert.match(domainQuestionSearch, /question\.explain,/);
+  assert.match(domainQuestionSearch, /\.\.\.causes,/);
+  assert.match(view, /搜题干、选项、答案、解析、错因、卷子名…/);
+  assert.match(library, /搜题干、选项、答案、解析、错因、卷子名…/);
 
   // 脉冲与行动卡片的样式必须在样式目录里落地，不允许只写结构。
   assert.match(allCss, /\.mn-analysis-action-card/, "下一步复习卡片缺少样式");
@@ -805,6 +805,17 @@ test("首页入口一致与直达练习：默认待复习、搜索、设置收�
   assert.match(view, /开始新练习？[\s\S]*将结束当前复习，保留已提交的作答/, "已有会话时切换练习范围缺少确认");
   assert.match(analysisCards, /actions\.practice\(tagQueueItems\(state, analysisTagPractice\)/, "薄弱知识点未按标签子集开练");
   assert.match(analysisCards, /actions\.practice\(priorityQueueItems\(state, this\.bucket, today\)/, "优先处理分组未按子集开练");
+});
+
+test("题库与复盘库搜索共用同一全字段口径", () => {
+  assert.match(domainQuestionSearch, /export function matchesQuestionSearch/, "缺少共享搜索判定");
+  assert.match(domainQuestionSearch, /question\.stem[\s\S]*question\.options[\s\S]*question\.answer[\s\S]*question\.explain/, "共享搜索必须覆盖题目本体字段");
+  assert.match(domainQuestionSearch, /topics\(question\.tags\)/, "共享搜索必须覆盖知识点");
+  assert.match(domainQuestionSearch, /knowledge\.causes/, "共享搜索必须覆盖错因");
+  assert.match(domainReviewQueue, /matchesQuestionSearch\(state, question, needle/, "复盘库必须走共享搜索");
+  assert.match(library, /matchesQuestionSearch\(state, question, this\.query/, "题库必须走共享搜索");
+  assert.doesNotMatch(domainReviewQueue, /question\.answer[\s\S]*question\.explain[\s\S]*topics\(question\.tags\)[\s\S]*causesFor/, "复盘库不得保留独立搜索字段数组");
+  assert.doesNotMatch(library, /question\.answer[\s\S]*question\.explain[\s\S]*topics\(question\.tags\)[\s\S]*questionPapers\.get\(question\.qid\)\][\s\S]*some\(text/, "题库不得保留独立搜索字段数组");
 });
 
 test("复习卡归档可恢复，队列与持久化保持同一状态口径", () => {
