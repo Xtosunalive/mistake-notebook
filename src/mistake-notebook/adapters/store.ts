@@ -75,6 +75,8 @@ import { planImport } from "../domain/import-plan";
 import {
   schedulePractice,
   applyManualMastered,
+  applyArchived,
+  restoreArchived,
   currentRoundStats,
   scanDueCards,
 } from "../domain/scheduler";
@@ -1263,6 +1265,22 @@ export class MistakeNotebookStore {
       if (!card) throw new Error("找不到复习记录，请刷新后重试");
       if (card.status === "mastered") return;
       applyManualMastered(card, nowIso());
+      await this.persist({ ...this.state, cards }, [qid]);
+    });
+  }
+
+  /** 归档/恢复只改 cards.json 现有字段；恢复状态由当前日期和剩余次数现算。 */
+  async setCardArchived(qid: string, archived: boolean, expectedRevision?: number): Promise<void> {
+    return this.serialize(async () => {
+      if (expectedRevision !== undefined && expectedRevision !== this.workflowRevision) {
+        throw new Error("题目刚被其他操作更新，请刷新后重新操作");
+      }
+      const cards = this.state.cards.map(entry => entry.qid === qid ? structuredClone(entry) : entry);
+      const card = cards.find(entry => entry.qid === qid);
+      if (!card) throw new Error("找不到复习记录，请刷新后重试");
+      if (archived ? card.status === "archived" : card.status !== "archived") return;
+      if (archived) applyArchived(card, nowIso());
+      else restoreArchived(card, todayString(), nowIso());
       await this.persist({ ...this.state, cards }, [qid]);
     });
   }

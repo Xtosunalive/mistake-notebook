@@ -19,6 +19,8 @@ import {
   applyCorrect,
   applyManualMastered,
   applyWrong,
+  applyArchived,
+  restoreArchived,
   consolidationIntervalDays,
   consolidationLadder,
   createWrongCard,
@@ -408,6 +410,34 @@ test("逾期未扫的卡片补扫回待做，归档卡片不再重现", () => {
   assert.equal(scanDueCards([c.card], addDays(today, 30)).length, 0);
 });
 
+test("复习卡归档保留计划，恢复按到期日现算回原集合", () => {
+  const config = { ...DEFAULT_REVIEW_CONFIG, right_repeat_count: 2 };
+  const card = createWrongCard("q1", "A", config, today).card;
+  applyCorrect(card, "B", config, today);
+  const schedule = structuredClone(card.schedule);
+
+  applyArchived(card, "2026-12-24T10:00:00.000Z");
+  assert.equal(card.status, "archived");
+  assert.equal(card.in_notebook, false);
+  assert.equal(card.archived_at, "2026-12-24T10:00:00.000Z");
+  assert.deepEqual(card.schedule, schedule);
+
+  restoreArchived(card, addDays(today, 4));
+  assert.equal(card.status, "scheduled");
+  assert.equal(card.in_notebook, false);
+
+  applyArchived(card);
+  restoreArchived(card, addDays(today, 5));
+  assert.equal(card.status, "due");
+  assert.equal(card.in_notebook, true);
+
+  applyArchived(card);
+  card.schedule.remaining_appearances = 0;
+  restoreArchived(card, addDays(today, 30));
+  assert.equal(card.status, "mastered");
+  assert.equal(card.in_notebook, false);
+});
+
 test("首次答错按策略生成 x 天出现 x 次", () => {
   const config = { ...DEFAULT_REVIEW_CONFIG, wrong_delay_days: 1, wrong_repeat_count: 3 };
   const c = createWrongCard("q1", "A", config, today, "2026-12-24T10:00:00.000Z");
@@ -675,12 +705,14 @@ test("首页队列口径：默认列表、状态筛选、标签/搜索交集与�
     { qid: "q3", question_no: 3, title: "t3", type: "fill_blank", stem: "过去完成时 by then", stem_key: "k3", options: [], answer: "had done", explain: "", tags: ["语法/时态"] },
     { qid: "q4", question_no: 4, title: "t4", type: "fill_blank", stem: "已经掌握的题", stem_key: "k4", options: [], answer: "x", explain: "", tags: ["语法/时态"] },
     { qid: "q5", question_no: 5, title: "t5", type: "fill_blank", stem: "没有关联卷子的题", stem_key: "k5", options: [], answer: "x", explain: "", tags: ["语法/时态"] },
+    { qid: "q6", question_no: 6, title: "t6", type: "fill_blank", stem: "已归档的题", stem_key: "k6", options: [], answer: "x", explain: "", tags: ["语法/时态"] },
   ];
   state.paper_links = [
     { paper_id: "p1", qid: "q1", order: 1, local_block_id: "b1" },
     { paper_id: "p2", qid: "q2", order: 1, local_block_id: "b2" },
     { paper_id: "p1", qid: "q3", order: 2, local_block_id: "b3" },
     { paper_id: "p1", qid: "q4", order: 3, local_block_id: "b4" },
+    { paper_id: "p1", qid: "q6", order: 4, local_block_id: "b6" },
   ];
   const makeCard = (qid: string, status: "due" | "scheduled" | "mastered", dueDate: string, lapses: number, inNotebook: boolean, isLeech = false) => ({
     qid,
@@ -699,6 +731,7 @@ test("首页队列口径：默认列表、状态筛选、标签/搜索交集与�
     makeCard("q3", "due", addDays(today, 1), 0, true),
     makeCard("q4", "mastered", addDays(today, 5), 0, false),
     makeCard("q5", "due", today, 0, true),
+    { ...makeCard("q6", "mastered", addDays(today, 3), 0, false), status: "archived", archived_at: today },
   ];
   state.attempts.push({ ...attemptOf("q1", `${today}T10:00:00.000Z`, false, ["语法/时态"]), attempt_id: "search-attempt" });
   state.knowledge.causes["search-attempt"] = ["search-cause"];
@@ -706,7 +739,7 @@ test("首页队列口径：默认列表、状态筛选、标签/搜索交集与�
   const queue = buildReviewQueue(state);
   assert.deepEqual(queue.map((item) => item.qid), ["q1", "q2", "q3"], "队列排除已掌握与无关联卷子的卡片");
   assert.deepEqual(queue.map((item) => item.paperId), ["p1", "p2", "p1"]);
-  assert.deepEqual(queueCounts(state), { review: 3, scheduled: 1, leech: 1, mastered: 1 });
+  assert.deepEqual(queueCounts(state), { review: 3, scheduled: 1, leech: 1, mastered: 1, archived: 1 });
 
   state.paper_links.push({ paper_id: "p2", qid: "q1", order: 4, local_block_id: "b5" });
   const index = queueIndex(state);
@@ -718,6 +751,7 @@ test("首页队列口径：默认列表、状态筛选、标签/搜索交集与�
   assert.deepEqual(filterQueueRows(state, "scheduled", "all", "").map((row) => row.card.qid), ["q2"]);
   assert.deepEqual(filterQueueRows(state, "leech", "all", "").map((row) => row.card.qid), ["q1"]);
   assert.deepEqual(filterQueueRows(state, "mastered", "all", "").map((row) => row.card.qid), ["q4"]);
+  assert.deepEqual(filterQueueRows(state, "archived", "all", "").map((row) => row.card.qid), ["q6"]);
   assert.deepEqual(filterQueueRows(state, "review", "语法/时态", "完成").map((row) => row.card.qid), ["q1", "q3"]);
   assert.deepEqual(filterQueueRows(state, "review", "all", "passive").map((row) => row.card.qid), ["q2"], "题干搜索不区分大小写");
   assert.deepEqual(filterQueueRows(state, "review", "all", "search-option").map((row) => row.card.qid), ["q2"], "队列搜索覆盖选项");

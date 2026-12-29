@@ -235,6 +235,13 @@
   padding-right: 78px;
 }
 
+.mn-task-row:has([data-card-archive]),
+.mn-task-row:has([data-card-restore]),
+.mn-root button.mn-task-row:has([data-card-archive]),
+.mn-root button.mn-task-row:has([data-card-restore]) {
+  padding-right: 126px;
+}
+
 .mn-root .mn-task-actions button.mn-link-button.mn-icon-link {
   width: var(--mn-icon-button-size);
   height: var(--mn-icon-button-size);
@@ -1389,6 +1396,11 @@
   gap: 20px;
   min-width: 0;
   border-bottom: var(--mn-line);
+}
+
+.mn-home .mn-text-seg {
+  flex-wrap: wrap;
+  gap: 2px 14px;
 }
 
 .mn-root button.mn-text-seg-btn {

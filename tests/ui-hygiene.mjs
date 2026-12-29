@@ -426,8 +426,8 @@ test("学习分析只保留成效、诊断与行动，复盘错题库只放错�
   const home = view.slice(homeStart, view.indexOf("private setImportStep"));
   assert.doesNotMatch(home, /本轮概览|最近轮次|轮次完成记录/, "今日复习回潮了轮次/概览，应放到学习分析");
   assert.doesNotMatch(home, /mn-policy-fields/, "复习策略属于学习分析，不应留在今日复习");
-  assert.match(home, /mn-text-seg[\s\S]*data-bank-tab="\$\{tab\.key\}"/, "今日复习应用下划线页签切换四状态");
-  assert.match(home, /key: "review"[\s\S]*key: "scheduled"[\s\S]*key: "leech"[\s\S]*key: "mastered"/, "今日复习状态页签顺序应为待复习、巩固中、多次答错、已掌握");
+  assert.match(home, /mn-text-seg[\s\S]*data-bank-tab="\$\{tab\.key\}"/, "今日复习应用下划线页签切换状态");
+  assert.match(home, /key: "review"[\s\S]*key: "scheduled"[\s\S]*key: "leech"[\s\S]*key: "mastered"[\s\S]*key: "archived"/, "今日复习状态页签顺序应为待复习、巩固中、多次答错、已掌握、已归档");
   assert.match(home, /collapsibleCard\(\{\s*id: "home-bank",\s*title: `\$\{activeTab\.label\}/, "今日复习待复习列表应使用统一可折叠卡片标头");
 
   assert.match(domainReviewQueue, /question\.title,/);
@@ -784,8 +784,15 @@ test("首页入口一致与直达练习：默认待复习、搜索、设置收�
   assert.match(home, /开始复习（\$\{startCount\} 题）/, "首页主按钮必须标明当前题数");
   assert.match(home, /filterPopover\(\{/, "首页题干搜索应收在筛选弹层里");
   assert.match(home, /data-home-search-clear/, "筛选无结果缺少清空入口");
-  assert.match(home, /待复习[\s\S]*巩固中[\s\S]*多次答错[\s\S]*已掌握/, "首页状态页签文案未统一为短名词");
-
+  assert.match(home, /待复习[\s\S]*巩固中[\s\S]*多次答错[\s\S]*已掌握[\s\S]*已归档/, "首页状态页签文案未统一为短名词");
+  assert.match(home, /data-card-archive/, "今日复习缺少复习卡归档入口");
+  assert.match(home, /data-card-restore/, "已归档列表缺少恢复入口");
+  assert.match(view, /private async setCardArchived\(qid: string, archived: boolean\)/, "归档与恢复必须走同一入口");
+  assert.match(view, /await this\.store\.setCardArchived\(qid, archived, revision\)/, "归档恢复需要携带页面版本");
+  assert.match(modalTs, /onToggleArchive\?:/, "题目详情缺少归档恢复回调");
+  assert.match(modalTs, /data-detail-archive[\s\S]*data-detail-restore/, "题目详情缺少归档与恢复动作");
+  assert.match(library, /toggleArchive: \(qid: string, archived: boolean\) => void/, "题库列表缺少归档恢复契约");
+  assert.match(library, /data-card-archive[\s\S]*data-card-restore/, "题库列表缺少归档与恢复入口");
   assert.doesNotMatch(view, /data-tab="vault"/, "数据文件不得继续占用顶栏");
   assert.match(settingsTab, /打开数据文件/, "插件设置页缺少数据文件入口");
   assert.match(main, /async openDataFiles\(\): Promise<void>/, "插件缺少打开数据文件的方法");
@@ -797,6 +804,14 @@ test("首页入口一致与直达练习：默认待复习、搜索、设置收�
   assert.match(view, /开始新练习？[\s\S]*将结束当前复习，保留已提交的作答/, "已有会话时切换练习范围缺少确认");
   assert.match(analysisCards, /actions\.practice\(tagQueueItems\(state, analysisTagPractice\)/, "薄弱知识点未按标签子集开练");
   assert.match(analysisCards, /actions\.practice\(priorityQueueItems\(state, this\.bucket, today\)/, "优先处理分组未按子集开练");
+});
+
+test("复习卡归档可恢复，队列与持久化保持同一状态口径", () => {
+  const store = readFileSync(join(sourceRoot, "adapters/store.ts"), "utf8");
+  const scheduler = readFileSync(join(sourceRoot, "domain/scheduler.ts"), "utf8");
+  assert.match(scheduler, /export function applyArchived\(card: Card, timestamp = nowIso\(\)\): void/, "缺少可恢复归档状态迁移");
+  assert.match(scheduler, /export function restoreArchived\(card: Card, date: string, timestamp = nowIso\(\)\): void/, "缺少按日期现算的恢复状态迁移");
+  assert.match(store, /async setCardArchived\(qid: string, archived: boolean, expectedRevision\?: number\): Promise<void> \{[\s\S]*?expectedRevision !== this\.workflowRevision[\s\S]*?await this\.persist\(\{ \.\.\.this\.state, cards \}, \[qid\]\)/, "归档恢复需要并发版本守卫并持久化同步随卷错题本");
 });
 
 test("会话控制与完成闭环：跳过、暂停续播、完成汇总与手动已掌握", () => {

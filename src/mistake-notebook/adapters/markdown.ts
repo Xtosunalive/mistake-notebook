@@ -370,7 +370,10 @@ export function generateNotebookMarkdown(
   const active = linked.filter((entry) => entry.card?.in_notebook);
   const scheduled = linked.filter((entry) => entry.card?.status === "scheduled");
   const mastered = linked.filter((entry) => entry.card?.status === "mastered");
-  const cleared = structured ? scheduled : linked.filter((entry) => entry.card && !entry.card.in_notebook);
+  const archived = linked.filter((entry) => entry.card?.status === "archived");
+  const cleared = structured
+    ? [...scheduled, ...archived]
+    : linked.filter((entry) => entry.card && !entry.card.in_notebook);
   const attemptCount = new Map<string, number>();
   for (const attempt of state.attempts) attemptCount.set(attempt.qid, (attemptCount.get(attempt.qid) || 0) + 1);
   const activeBlocks = active.map(({ link, question, card }) =>

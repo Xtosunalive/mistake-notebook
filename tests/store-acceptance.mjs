@@ -7,6 +7,7 @@ const bundle = await build({
   stdin: {
     contents: `
       export { MistakeNotebookStore } from "./src/mistake-notebook/adapters/store";
+      export { todayString } from "./src/mistake-notebook/utils";
       export { reconcileNotebookState } from "./src/mistake-notebook/domain/reconciliation";
       export { planKnowledgeChangeNotes } from "./src/mistake-notebook/domain/knowledge-learning";
       export { TopicAnalysis } from "./src/mistake-notebook/adapters/topic-analysis";
@@ -44,7 +45,7 @@ const bundle = await build({
 });
 
 const source = Buffer.from(bundle.outputFiles[0].contents).toString("base64");
-const { MistakeNotebookStore, TFile, TopicAnalysis, completionUrl, saveConnection, setResponder, planKnowledgeChangeNotes } = await import("data:text/javascript;base64," + source);
+const { MistakeNotebookStore, TFile, TopicAnalysis, completionUrl, saveConnection, setResponder, planKnowledgeChangeNotes, todayString } = await import("data:text/javascript;base64," + source);
 
 const question = {
   order: 1, type: "fill_blank", stem: "I ___ here.", answer: "am", student_answer: "is",
@@ -516,6 +517,32 @@ test("导入按题库标答判分，本批重复错题只记一次", async () =>
   assert.equal(result.reused, 1);
   assert.equal(result.attempts, 1);
   assert.equal(store.snapshot.attempts.at(-1).is_correct, false);
+});
+
+test("复习卡归档可恢复，恢复集合按日期现算且不同步覆盖作答", async () => {
+  const { store, paper, adapter } = await withOneMistake();
+  const qid = store.snapshot.questions[0].qid;
+  const attemptsBefore = store.snapshot.attempts.length;
+  const revision = store.stateRevision;
+
+  await store.setCardArchived(qid, true, revision);
+  assert.equal(store.snapshot.cards[0].status, "archived");
+  assert.equal(store.snapshot.cards[0].in_notebook, false);
+  assert.notEqual(store.snapshot.cards[0].archived_at, null);
+  assert.equal(store.lastSaveReceipt?.status, "saved");
+  assert.match(store.lastSaveMessage || "", /写入 复习卡；同步 1 篇随卷错题本/);
+  assert.match(await adapter.read(paper.nb_path), /已归档/);
+  assert.equal(store.snapshot.attempts.length, attemptsBefore);
+
+  await assert.rejects(store.setCardArchived(qid, false, revision), /刚被其他操作更新/);
+  await store.setCardArchived(qid, false);
+  const restored = store.snapshot.cards[0];
+  const dueToday = restored.schedule.due_date <= todayString();
+  assert.equal(restored.status, dueToday ? "due" : "scheduled");
+  assert.equal(restored.in_notebook, dueToday);
+  assert.equal(store.snapshot.cards[0].archived_at, null);
+  assert.equal(store.snapshot.attempts.length, attemptsBefore);
+  assert.equal(store.snapshot.daily_log[Object.keys(store.snapshot.daily_log)[0]].attempts, attemptsBefore);
 });
 
 test("知识点笔记用稳定 ID 新建、跟随外部移动并支持显式认领", async () => {

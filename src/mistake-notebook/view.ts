@@ -1423,6 +1423,7 @@ export class MistakeNotebookView extends ItemView {
       { key: "scheduled", label: "巩固中", count: counts.scheduled },
       { key: "leech", label: "多次答错", count: counts.leech },
       { key: "mastered", label: "已掌握", count: counts.mastered },
+      { key: "archived", label: "已归档", count: counts.archived },
     ];
     const activeTab = statusTabs.find(tab => tab.key === this.bankStatus) || statusTabs[0];
     const queueQuestions = index.rows.map(row => row.question);
@@ -1581,17 +1582,17 @@ export class MistakeNotebookView extends ItemView {
     const updateList = () => {
       this.bankQuery = queryInput.value;
       const rows = baseRows().filter(({ question }) => pointMatches(question));
-      queueItems = this.bankStatus === "mastered" ? [] : itemsForRows(this.state, rows, index);
+      queueItems = this.bankStatus === "mastered" || this.bankStatus === "archived" ? [] : itemsForRows(this.state, rows, index);
       const startCount = queueItems.length;
       start.disabled = startCount === 0;
-      start.hidden = this.bankStatus === "mastered";
+      start.hidden = this.bankStatus === "mastered" || this.bankStatus === "archived";
       start.querySelector("span:last-child").textContent = startCount ? `开始复习（${startCount} 题）` : "开始复习";
       if (headCount) headCount.textContent = `${rows.length} 题`;
       renderApplied();
       const narrowed = Boolean(this.bankQuery.trim()) || this.bankTag !== "all";
       const listEmpty = narrowed
         ? emptyState("没有匹配的错题", "", actionButton({ label: "清空筛选", variant: "subtle", size: "sm", attrs: "data-home-search-clear" }))
-        : `<div class="mn-side-empty mn-padded">${this.bankStatus === "mastered" ? "还没有已掌握的题。" : "没有符合条件的题目。"}</div>`;
+        : `<div class="mn-side-empty mn-padded">${this.bankStatus === "mastered" ? "还没有已掌握的题。" : this.bankStatus === "archived" ? "还没有已归档的题。" : "没有符合条件的题目。"}</div>`;
       const slice = paginate(rows, this.homePager, list, { row: 75, rowNarrow: 98, reserve: 56 });
       list.innerHTML = rows.length ? slice.items.map(({ card, question }) => {
         const links = index.links.get(card.qid) || [];
@@ -1602,7 +1603,7 @@ export class MistakeNotebookView extends ItemView {
           className: "mn-bank-row",
           leading: `<span class="mn-task-index">${question.question_no}</span>`,
           title: `<button class="mn-question-link" type="button" data-question-detail="${card.qid}" data-question-link-count="${links.length}">${escapeHtml(questionDisplayTitle(question.stem))}</button>`,
-          actions: `${iconButton({ icon: "history", label: "作答记录", size: "sm", attrs: `data-history="${card.qid}"` })}${iconButton({ icon: "notebook-pen", label: "去错题本", size: "sm", attrs: `data-go-notebook="${link?.paper_id || ""}|${card.qid}"` })}`,
+          actions: `${iconButton({ icon: "history", label: "作答记录", size: "sm", attrs: `data-history="${card.qid}"` })}${iconButton({ icon: "notebook-pen", label: "去错题本", size: "sm", attrs: `data-go-notebook="${link?.paper_id || ""}|${card.qid}"` })}${iconButton({ icon: card.status === "archived" ? "archive-restore" : "archive", label: card.status === "archived" ? "恢复复习卡" : "归档复习卡", size: "sm", attrs: card.status === "archived" ? `data-card-restore="${card.qid}"` : `data-card-archive="${card.qid}"` })}`,
           meta: escapeHtml(source),
         });
       }).join("") + pagerHtml("data-home-page", slice) : listEmpty;
@@ -1628,6 +1629,12 @@ export class MistakeNotebookView extends ItemView {
       this.bind("[data-history]", "click", (element) => {
         const qid = element.dataset.history || "";
         this.openHistory(qid);
+      });
+      this.bind("[data-card-archive]", "click", (element) => {
+        void this.setCardArchived(element.dataset.cardArchive || "", true);
+      });
+      this.bind("[data-card-restore]", "click", (element) => {
+        void this.setCardArchived(element.dataset.cardRestore || "", false);
       });
       this.hydrateIcons(list);
     };
@@ -1655,6 +1662,18 @@ export class MistakeNotebookView extends ItemView {
     new QuestionHistoryModal(this.app, this.state, qid,
       (paperId, questionId) => this.jumpToNotebook(paperId, questionId),
       attemptId => this.editTopics(qid, attemptId)).open();
+  }
+
+  private async setCardArchived(qid: string, archived: boolean): Promise<void> {
+    if (!qid) return;
+    const revision = this.store.stateRevision;
+    await this.run(async () => {
+      await this.store.setCardArchived(qid, archived, revision);
+      const receipt = this.store.lastSaveReceipt?.status === "saved"
+        ? `；已保存：${this.store.lastSaveMessage}`
+        : "";
+      new Notice(`${archived ? "已归档，可在「已归档」恢复" : "已恢复复习卡"}${receipt}`, 6000);
+    });
   }
 
   private knowledgeSaver() {
@@ -1723,6 +1742,9 @@ export class MistakeNotebookView extends ItemView {
           closeLearning?.();
           this.startReviewSubset([item]);
         }
+      },
+      onToggleArchive: (questionId, archived) => {
+        void this.setCardArchived(questionId, archived);
       },
     }).open();
   }
@@ -2135,6 +2157,7 @@ export class MistakeNotebookView extends ItemView {
       manage: () => this.manageTopics(),
       save: this.knowledgeSaver(),
       detail: (id, paperId) => this.openQuestionDetail(id, paperId),
+      toggleArchive: (id, archived) => { void this.setCardArchived(id, archived); },
       practice: items => this.startReviewSubset(items),
       createPracticePack: (scope, items) => this.store.createPracticePackage(scope, items, folder),
       openPracticePacks: () => new PracticePicker(this.app, this.store, () => {

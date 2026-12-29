@@ -117,6 +117,28 @@ export function applyManualMastered(card: Card, timestamp = nowIso()): JudgeTran
   };
 }
 
+/** 归档是可恢复的移出视线：保留计划字段，不伪造作答，也不改动题目与历史记录。 */
+export function applyArchived(card: Card, timestamp = nowIso()): void {
+  card.in_notebook = false;
+  card.status = "archived";
+  card.archived_at = timestamp;
+}
+
+/** 恢复按归档前留下的计划现算：到期回待复习，未到期回巩固，无剩余次数回已掌握。 */
+export function restoreArchived(card: Card, date: string, timestamp = nowIso()): void {
+  if (card.status !== "archived") return;
+  card.archived_at = null;
+  if (card.schedule.remaining_appearances > 0) {
+    const due = diffDays(date, card.schedule.due_date) >= 0;
+    card.status = due ? "due" : "scheduled";
+    card.in_notebook = due;
+    return;
+  }
+  card.status = "mastered";
+  card.in_notebook = false;
+  card.mastered_at = card.mastered_at || timestamp;
+}
+
 export function createWrongCard(
   qid: string,
   studentAnswer: string,
@@ -160,6 +182,9 @@ export function schedulePractice(cards: Card[], qid: string, correct: boolean, a
       card.schedule.last_attempt_at = timestamp;
       card.schedule.last_result = true;
       return { dueAfter: null, actionTaken: "练习答对，保持已掌握" };
+    }
+    if (card.status === "archived") {
+      restoreArchived(card, date, timestamp);
     }
     return applyCorrect(card, answer, config, date, timestamp);
   }

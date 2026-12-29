@@ -24,6 +24,7 @@ interface LibraryActions extends AnswerActions {
   save: SaveKnowledge;
   edit: (question?: Question) => void;
   detail: (qid: string, paperId?: string) => void;
+  toggleArchive: (qid: string, archived: boolean) => void;
   practice: (items: ReviewSessionItem[]) => void;
   choosePaper: (id: string) => void;
   createPracticePack: (scope: string, items: ReviewSessionItem[]) => Promise<PracticePackage>;
@@ -283,11 +284,17 @@ export class QuestionLibrary {
           const index = start + offset;
           const number = numberFor(question);
           const context = contextFor(question);
+          const card = state.cards.find(entry => entry.qid === question.qid);
+          const archived = card?.status === "archived";
           return `<div class="mn-library-row" data-row="${index}" data-notebook-qid="${escapeHtml(question.qid)}">
             <input type="checkbox" aria-label="选择${number}" ${selected.has(question.qid) ? "checked" : ""}>
             <div><button class="mn-question-link" type="button" data-detail>${escapeHtml(questionDisplayTitle(question.stem))}</button>
             <div class="mn-library-info"><span>${number}</span><span>${escapeHtml(context)}</span></div></div>
-            ${iconButton({ label: "编辑题目", icon: "pencil", attrs: "data-edit" })}</div>`;
+            <span class="mn-library-actions">${iconButton({ label: "编辑题目", icon: "pencil", attrs: "data-edit" })}${card ? iconButton({
+              label: archived ? "恢复复习卡" : "归档复习卡",
+              icon: archived ? "archive-restore" : "archive",
+              attrs: archived ? `data-card-restore="${question.qid}"` : `data-card-archive="${question.qid}"`,
+            }) : ""}</span></div>`;
         }).join("") + pagerHtml("data-lib-page", slice),
       });
       const practicePoint = due.length ? actionButton({ label: `练这个知识点待复习（${due.length} 题）`, variant: "primary", attrs: "data-practice-point" }) : "";
@@ -355,6 +362,8 @@ export class QuestionLibrary {
         const question = rows[Number(row.dataset.row)];
         if (!question) return;
         if (target.closest("[data-edit]")) actions.edit(question);
+        if (target.closest("[data-card-archive]")) actions.toggleArchive(question.qid, true);
+        if (target.closest("[data-card-restore]")) actions.toggleArchive(question.qid, false);
         if (target.closest("[data-detail]")) actions.detail(question.qid, byPaper ? paper?.id : undefined);
         if (target.matches('input[type="checkbox"]')) {
           if (selected.has(question.qid)) selected.delete(question.qid);

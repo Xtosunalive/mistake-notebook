@@ -1,7 +1,7 @@
 import type { Card, NotebookState, PaperLink, Question } from "../types";
 import { belongsTo, topics } from "./knowledge";
 
-export type QueueFilter = "review" | "scheduled" | "leech" | "mastered";
+export type QueueFilter = "review" | "scheduled" | "leech" | "mastered" | "archived";
 export type PriorityBucket = "leech" | "returned";
 
 export interface ReviewSessionItem {
@@ -19,6 +19,7 @@ export interface QueueCounts {
   scheduled: number;
   leech: number;
   mastered: number;
+  archived: number;
 }
 
 /** 每次渲染按同一份快照构建，保留跨卷题的原始挂载顺序。 */
@@ -34,7 +35,7 @@ export function queueIndex(state: NotebookState) {
   const rows: QueueRow[] = [];
   for (const card of state.cards) {
     const question = questions.get(card.qid);
-    if (question && (card.status === "mastered" || (isOpenCard(card) && links.has(card.qid)))) {
+    if (question && (card.status === "mastered" || card.status === "archived" || (isOpenCard(card) && links.has(card.qid)))) {
       rows.push({ question, card });
     }
   }
@@ -65,10 +66,11 @@ export function buildReviewQueue(state: NotebookState): ReviewSessionItem[] {
 }
 
 export function queueCounts(state: NotebookState, index = queueIndex(state)): QueueCounts {
-  const counts = { review: 0, scheduled: 0, leech: 0, mastered: 0 };
+  const counts = { review: 0, scheduled: 0, leech: 0, mastered: 0, archived: 0 };
   for (const { card } of index.rows) {
-    if (card.status === "mastered") {
-      counts.mastered += 1;
+    if (card.status === "mastered" || card.status === "archived") {
+      if (card.status === "archived") counts.archived += 1;
+      else counts.mastered += 1;
       continue;
     }
     counts.review += 1;
@@ -86,6 +88,7 @@ export function filterQueueRows(
     .filter(attempt => attempt.qid === qid)
     .flatMap(attempt => state.knowledge.causes[attempt.attempt_id] ?? []);
   return index.rows.filter(({ card, question }) => {
+    if ((filter === "archived") !== (card.status === "archived")) return false;
     if ((filter === "mastered") !== (card.status === "mastered")) return false;
     if (filter === "scheduled" && (card.status !== "scheduled" || card.in_notebook)) return false;
     if (filter === "leech" && !card.is_leech) return false;
