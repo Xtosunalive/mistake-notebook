@@ -30,6 +30,7 @@ import type { AnswerTrendChart } from "./ui/analysis-chart";
 import { MistakeNotebookStore } from "./adapters/store";
 import { displayAnswer, questionHeading } from "./adapters/markdown";
 import { planImport } from "./domain/import-plan";
+import type { ImportUndoPlan, ImportUndoRecord } from "./domain/import-undo";
 import { choiceKey, choiceOptions, gradeAnswer } from "./domain/grading";
 import { attemptsForQuestion } from "./domain/review";
 import { parseBatchInput } from "./domain/parser";
@@ -85,6 +86,7 @@ type VaultMode =
   | "reconcile"
   | "backup"
   | "deleted"
+  | "imported"
   | "papers"
   | "knowledge"
   | "questions"
@@ -126,6 +128,7 @@ export class MistakeNotebookView extends ItemView {
   private importSourcePath = "";
   private importSourceText?: string;
   private importDirty = false;
+  private importUndo: (ImportUndoRecord & { plan: ImportUndoPlan }) | null = null;
   private importTimer: number | null = null;
   private importFormat: "text" | "json" = "text";
   private importStep: 1 | 2 | 3 = 1;
@@ -306,7 +309,7 @@ export class MistakeNotebookView extends ItemView {
   private dataFingerprint = "";
 
   private async dataFolderFingerprint(): Promise<string> {
-    const names = ["questions.json", "knowledge.json", "paper_links.json", "cards.json", "papers.json", "config.json", "daily_log.json", "attempts.jsonl", "rounds.jsonl", "deletion_registry.json"];
+    const names = ["questions.json", "knowledge.json", "paper_links.json", "cards.json", "papers.json", "config.json", "daily_log.json", "attempts.jsonl", "rounds.jsonl", "deletion_registry.json", "import_registry.json"];
     const parts = await Promise.all(
       names.map(async (name) => {
         try {
@@ -2065,6 +2068,7 @@ export class MistakeNotebookView extends ItemView {
           })}
         </div>
         <aside class="mn-stack">
+          ${this.importUndoHtml()}
           ${collapsibleCard({
             id: "import-papers",
             title: "已导入卷子",
@@ -2129,7 +2133,10 @@ export class MistakeNotebookView extends ItemView {
       const latest = parseBatchInput(this.importText);
       if (!latest.items.length || latest.error) return;
       void this.run(async () => {
-        const result = await this.store.importPaper(this.importTitle, latest.items, this.importSourcePath, this.importSourcePath ? this.importSourceText : undefined);
+        const result = await this.store.importPaper(this.importTitle, latest.items, this.importSourcePath,
+          this.importSourcePath ? this.importSourceText : undefined, this.pluginVersion);
+        const undo = (await this.store.listImportUndos()).at(-1);
+        this.importUndo = undo || null;
         this.library.scopeId = result.paper.id;
         this.library.view = "list";
         this.library.open();
@@ -2142,8 +2149,25 @@ export class MistakeNotebookView extends ItemView {
         this.importFormat = "text";
         this.importDirty = false;
         this.activeTab = "notebook";
-        new Notice(`导入完成：新增 ${result.added} 题${result.reused ? `，已有 ${result.reused} 题` : ""}${result.skipped ? `，跳过 ${result.skipped} 道重复题` : ""}`);
+        new Notice(`导入完成：新增 ${result.added} 题${result.reused ? `，已有 ${result.reused} 题` : ""}${result.skipped ? `，跳过 ${result.skipped} 道重复题` : ""}；可在导入页撤销登记，作答历史保留`);
       });
+    });
+    this.bindOne("#mn-import-undo", "click", () => {
+      const record = this.importUndo;
+      if (!record) return;
+      const plan = record.plan;
+      new ConfirmActionModal(
+        this.app,
+        `撤销「${record.paper.title}」导入？`,
+        `将移除 ${plan.links} 条关联、${plan.questions} 道新增题，回退 ${plan.cards} 条复习计划和 ${plan.causes} 条错因。保留 ${plan.attempts_kept} 条作答；作答历史只增不覆写。不覆盖导入后已变化的文件。`,
+        "撤销导入",
+        () => this.store.undoImport(record).then(async () => {
+          this.importUndo = null;
+          new Notice("已撤销导入登记；作答历史保留");
+          await this.reload();
+        }),
+        true,
+      ).open();
     });
     this.bind("[data-open-paper]", "click", (element) => this.jumpToNotebook(element.dataset.openPaper || ""));
     this.renderScanError();
@@ -2316,6 +2340,48 @@ export class MistakeNotebookView extends ItemView {
     return { path: this.store.path(selected.file), body: JSON.stringify(selected.value, null, 2) };
   }
 
+  private importUndoHtml(): string {
+    const record = this.importUndo;
+    if (!record) return "";
+    const plan = record.plan;
+    const sourceLabel = plan.source.action === "restore"
+      ? "恢复导入前原卷"
+      : plan.source.action === "remove"
+        ? "删除插件新建原卷"
+        : "保留原卷";
+    const notebookLabel = plan.notebook.action === "remove" ? "删除插件生成错题本" : "保留错题本文件";
+    return collapsibleCard({
+      id: "import-undo",
+      title: "最近导入撤销",
+      className: "mn-side-card",
+      body: `<div class="mn-import-notice">
+          <strong>${escapeHtml(record.paper.title)}</strong><br>
+          将移除 ${plan.links} 条关联、${plan.questions} 道新增题，回退 ${plan.cards} 条复习计划和 ${plan.causes} 条错因。<br>
+          保留 ${plan.attempts_kept} 条导入作答；${escapeHtml(sourceLabel)}；${escapeHtml(notebookLabel)}。
+        </div>
+        <div class="mn-import-actions">${actionButton({
+          label: "撤销本次导入",
+          variant: "subtle",
+          size: "sm",
+          attrs: `id="mn-import-undo"${plan.valid ? "" : " disabled"}`,
+        })}</div>`,
+    });
+  }
+
+  private importUndoRecordsHtml(records: Array<ImportUndoRecord & { plan: ImportUndoPlan }>, error: string): string {
+    if (error) {
+      return `<div class="mn-reconcile-issue"><strong>登记读取失败</strong><p>${escapeHtml(error)}</p>${actionButton({ label: "重新读取", size: "sm", attrs: 'id="mn-import-retry"' })}</div>`;
+    }
+    const rows = [...records].reverse().map((record) => {
+      const plan = record.plan;
+      const sourceLabel = plan.source.action === "restore" ? "恢复原卷" : plan.source.action === "remove" ? "删除新建原卷" : "保留原卷";
+      const notebookLabel = plan.notebook.action === "remove" ? "删除错题本" : "保留错题本";
+      const scope = `移除 ${plan.links} 条关联、${plan.questions} 道新增题，回退 ${plan.cards} 条复习计划和 ${plan.causes} 条错因；保留 ${plan.attempts_kept} 条作答；${sourceLabel}；${notebookLabel}`;
+      return `<div class="mn-deletion-item"><strong>${escapeHtml(record.paper.title)}</strong><span>${escapeHtml(record.paper.path)}</span><small>导入于 ${escapeHtml(formatTime(record.created_at))}${record.source_version ? `；插件 ${escapeHtml(record.source_version)}` : ""}；${escapeHtml(scope)}</small>${plan.valid ? actionButton({ label: "撤销导入", size: "sm", attrs: `data-import-undo="${escapeHtml(record.import_id)}|${escapeHtml(record.created_at)}"` }) : `<small>${escapeHtml(record.plan.error)}</small>`}</div>`;
+    });
+    return `<div class="mn-deletion-list">${rows.join("") || '<div class="mn-reconcile-ok">没有可撤销的导入记录。</div>'}</div>`;
+  }
+
   private reconciliationHtml(report: ReconciliationReport): string {
     const counts = report.counts.map(({ key, label, value, expected }) => `
       <div class="mn-reconcile-count" data-count="${escapeHtml(key)}">
@@ -2375,7 +2441,7 @@ export class MistakeNotebookView extends ItemView {
 
   private async renderVaultContent(token: number): Promise<void> {
     if (!this.bodyEl) return;
-    const modes: Array<[VaultMode, string]> = [["reconcile", "对账"], ["backup", "备份"], ["deleted", "删除恢复"], ["paper_links", "卷子与题目"], ["questions", "题目"], ["knowledge", "知识点与错因"], ["cards", "复习计划"], ["attempts", "作答记录"], ["daily_log", "每日统计"], ["papers", "卷子"], ["config", "复习设置"], ["rounds", "复习记录"], ["notebook", "错题本 .md"], ["paper", "原卷 .md"]];
+    const modes: Array<[VaultMode, string]> = [["reconcile", "对账"], ["backup", "备份"], ["deleted", "删除恢复"], ["imported", "导入撤销"], ["paper_links", "卷子与题目"], ["questions", "题目"], ["knowledge", "知识点与错因"], ["cards", "复习计划"], ["attempts", "作答记录"], ["daily_log", "每日统计"], ["papers", "卷子"], ["config", "复习设置"], ["rounds", "复习记录"], ["notebook", "错题本 .md"], ["paper", "原卷 .md"]];
     let report: ReconciliationReport | null = null;
     if (this.vaultMode === "reconcile") {
       try {
@@ -2397,6 +2463,15 @@ export class MistakeNotebookView extends ItemView {
         deletedError = error instanceof Error ? error.message : String(error);
       }
     }
+    let importUndos: Array<ImportUndoRecord & { plan: ImportUndoPlan }> = [];
+    let importUndoError = "";
+    if (this.vaultMode === "imported") {
+      try {
+        importUndos = await this.store.listImportUndos();
+      } catch (error) {
+        importUndoError = error instanceof Error ? error.message : String(error);
+      }
+    }
     if (!this.bodyEl || token !== this.vaultRenderToken || this.activeTab !== "vault") return;
     const content = report
       ? { path: "纯现算，不落库", body: "" }
@@ -2407,7 +2482,12 @@ export class MistakeNotebookView extends ItemView {
               path: this.store.path("deletion_registry.json"),
               body: deletedError || JSON.stringify({ format_version: 1, records: deletedPapers.map(({ plan, ...record }) => record) }, null, 2),
             }
-        : await this.vaultContent();
+        : this.vaultMode === "imported"
+          ? {
+              path: this.store.path("import_registry.json"),
+              body: importUndoError || JSON.stringify({ format_version: 1, records: importUndos.map(({ plan, ...record }) => record) }, null, 2),
+            }
+          : await this.vaultContent();
     if (!this.bodyEl || token !== this.vaultRenderToken || this.activeTab !== "vault") return;
     const paper = this.state.papers.find((item) => item.id === this.vaultPaperId) || this.state.papers[0];
     const needsPaper = this.vaultMode === "paper" || this.vaultMode === "notebook";
@@ -2437,6 +2517,7 @@ export class MistakeNotebookView extends ItemView {
         case "reconcile": return report ? `只读对账，${report.issues.length} 类差异` : "只读对账";
         case "backup": return `${this.state.papers.length} 份卷子，${this.state.questions.length} 道题目，${this.state.attempts.length} 条作答`;
         case "deleted": return `${deletedPapers.length} 份删除登记，${deletedPapers.reduce((total, item) => total + item.questions.length, 0)} 道题`;
+        case "imported": return `${importUndos.length} 份导入登记，${importUndos.reduce((total, item) => total + item.attempt_ids.length, 0)} 条保留作答`;
       }
     })();
     const backupRange = (() => {
@@ -2457,6 +2538,7 @@ export class MistakeNotebookView extends ItemView {
         case "reconcile": return report ? formatTime(report.generatedAt) : "—";
         case "backup": return "导出时现算，导入显示备份时间";
         case "deleted": return deletedPapers.length ? dateRange(deletedPapers.map(item => item.deleted_at)) : "—";
+        case "imported": return importUndos.length ? dateRange(importUndos.map(item => item.created_at)) : "—";
         case "questions":
         case "paper_links":
         case "config": return "当前快照，无记录时间";
@@ -2475,7 +2557,7 @@ export class MistakeNotebookView extends ItemView {
         className: "mn-vault-paper-dropdown",
         searchable: true,
         align: "right",
-      }) : ""}</div><p class="mn-vault-summary" role="status" data-vault-summary><strong>备份范围：</strong>${escapeHtml(backupScope)}<br><strong>时间范围：</strong>${escapeHtml(backupRange)}</p>${report ? this.reconciliationHtml(report) : this.vaultMode === "backup" ? '<div data-backup-panel></div>' : this.vaultMode === "deleted" ? this.deletedRecoveryHtml(deletedPapers, deletedError) : `<div class="mn-code-path"><code>${escapeHtml(content.path)}</code><div class="mn-button-row">${content.markdownPath ? linkButton({ label: "在 Obsidian 打开", attrs: 'id="mn-vault-open"' }) : ""}${linkButton({ label: "复制备份", attrs: 'id="mn-vault-copy"' })}</div></div><pre class="mn-code"><code>${escapeHtml(content.body || "（空文件）")}</code></pre>`}`,
+      }) : ""}</div><p class="mn-vault-summary" role="status" data-vault-summary><strong>备份范围：</strong>${escapeHtml(backupScope)}<br><strong>时间范围：</strong>${escapeHtml(backupRange)}</p>${report ? this.reconciliationHtml(report) : this.vaultMode === "backup" ? '<div data-backup-panel></div>' : this.vaultMode === "deleted" ? this.deletedRecoveryHtml(deletedPapers, deletedError) : this.vaultMode === "imported" ? this.importUndoRecordsHtml(importUndos, importUndoError) : `<div class="mn-code-path"><code>${escapeHtml(content.path)}</code><div class="mn-button-row">${content.markdownPath ? linkButton({ label: "在 Obsidian 打开", attrs: 'id="mn-vault-open"' }) : ""}${linkButton({ label: "复制备份", attrs: 'id="mn-vault-copy"' })}</div></div><pre class="mn-code"><code>${escapeHtml(content.body || "（空文件）")}</code></pre>`}`,
     });
     this.bind("[data-vault-mode]", "click", (element) => {
       this.vaultMode = element.dataset.vaultMode as VaultMode;
@@ -2504,6 +2586,27 @@ export class MistakeNotebookView extends ItemView {
     });
     this.bindOne("#mn-vault-reconcile", "click", () => this.renderVault());
     this.bindOne("#mn-deletion-retry", "click", () => this.renderVault());
+    this.bindOne("#mn-import-retry", "click", () => this.renderVault());
+    this.bind("[data-import-undo]", "click", (element) => {
+      const [importId, createdAt] = (element.dataset.importUndo || "").split("|");
+      const record = importUndos.find(item => item.import_id === importId && item.created_at === createdAt);
+      if (!record) {
+        new Notice("导入登记已变化，请重新读取");
+        return;
+      }
+      const plan = record.plan;
+      new ConfirmActionModal(
+        this.app,
+        `撤销「${record.paper.title}」导入？`,
+        `将移除 ${plan.links} 条关联、${plan.questions} 道新增题，回退 ${plan.cards} 条复习计划和 ${plan.causes} 条错因。保留 ${plan.attempts_kept} 条作答；作答历史只增不覆写。不覆盖导入后已变化的文件。`,
+        "撤销导入",
+        () => this.store.undoImport(record).then(async (result) => {
+          new Notice(`已撤销 ${result.papers} 份卷子、${result.paper_links} 条关联、${result.questions} 道新增题；保留 ${result.attempts_kept} 条作答`);
+          await this.reload();
+        }),
+        true,
+      ).open();
+    });
     this.bind("[data-deleted-restore]", "click", (element) => {
       const [paperId, deletedAt] = (element.dataset.deletedRestore || "").split("|");
       const record = deletedPapers.find(item => item.paper.id === paperId && item.deleted_at === deletedAt);

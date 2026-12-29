@@ -4,7 +4,7 @@ import { hash16, stripBom } from "../utils";
 
 const tables = ["questions", "paper_links", "cards", "papers", "config", "daily_log", "knowledge"] as const;
 type Table = typeof tables[number];
-const EXTRA_TABLES = ["practice_packages", "deletion_registry"] as const;
+const EXTRA_TABLES = ["practice_packages", "deletion_registry", "import_registry"] as const;
 type ExtraTable = typeof EXTRA_TABLES[number];
 interface Append {
   name: "attempts" | "rounds";
@@ -45,6 +45,7 @@ const TABLE_LABELS: Record<Table, string> = {
 const EXTRA_TABLE_LABELS: Record<ExtraTable, string> = {
   practice_packages: "重练包清单",
   deletion_registry: "删除恢复登记",
+  import_registry: "导入撤销登记",
 };
 
 export function saveReceipt(pending: PendingSave, status: SaveStatus): SaveReceipt {

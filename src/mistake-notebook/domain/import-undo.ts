@@ -1,0 +1,327 @@
+import type { Attempt, Card, NotebookState, Paper, PaperLink } from "../types";
+import { stripBom } from "../utils";
+
+export const IMPORT_REGISTRY_FORMAT_VERSION = 1;
+
+export interface ImportUndoRecord {
+  format_version: number;
+  import_id: string;
+  created_at: string;
+  source_version: string;
+  paper: Paper;
+  paper_links: PaperLink[];
+  new_question_ids: string[];
+  affected_question_ids: string[];
+  attempt_ids: string[];
+  before_cards: Card[];
+  before_causes: Record<string, string[]>;
+  after_cards: Card[];
+  after_causes: Record<string, string[]>;
+  after_attempts: Attempt[];
+  source_path: string;
+  source_before: string | null;
+  source_after: string;
+  notebook_path: string;
+  notebook_after: string;
+}
+
+export interface ImportRegistry {
+  format_version: number;
+  records: ImportUndoRecord[];
+}
+
+export interface ImportRegistryParse {
+  records: ImportUndoRecord[];
+  errors: string[];
+}
+
+export type ImportFileAction = "keep" | "restore" | "remove";
+
+export interface ImportUndoFilePlan {
+  action: ImportFileAction;
+  valid: boolean;
+  message: string;
+}
+
+export interface ImportUndoPlan {
+  valid: boolean;
+  ready: boolean;
+  error: string;
+  messages: string[];
+  papers: number;
+  links: number;
+  questions: number;
+  cards: number;
+  causes: number;
+  attempts_kept: number;
+  source: ImportUndoFilePlan;
+  notebook: ImportUndoFilePlan;
+}
+
+function sameJson(left: unknown, right: unknown): boolean {
+  return JSON.stringify(left) === JSON.stringify(right);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function nonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+function isPaper(value: unknown): value is Paper {
+  if (!isRecord(value)) return false;
+  return nonEmptyString(value.id) && nonEmptyString(value.title) && nonEmptyString(value.path)
+    && nonEmptyString(value.nb_path) && nonEmptyString(value.created_at);
+}
+
+function isPaperLink(value: unknown): value is PaperLink {
+  if (!isRecord(value)) return false;
+  return nonEmptyString(value.paper_id) && nonEmptyString(value.qid) && Number.isInteger(value.order)
+    && nonEmptyString(value.local_block_id);
+}
+
+function isCard(value: unknown): value is Card {
+  if (!isRecord(value)) return false;
+  return nonEmptyString(value.qid) && nonEmptyString(value.status) && typeof value.in_notebook === "boolean"
+    && typeof value.is_leech === "boolean" && typeof value.last_student_answer === "string"
+    && isRecord(value.schedule) && (value.cleared_at === null || value.cleared_at === undefined)
+    && (value.mastered_at === null || value.mastered_at === undefined)
+    && (value.archived_at === null || value.archived_at === undefined);
+}
+
+function isAttempt(value: unknown): value is Attempt {
+  if (!isRecord(value)) return false;
+  return nonEmptyString(value.attempt_id) && nonEmptyString(value.qid) && nonEmptyString(value.timestamp)
+    && nonEmptyString(value.scene) && nonEmptyString(value.judge_mode) && nonEmptyString(value.paper_id)
+    && nonEmptyString(value.source_ref) && typeof value.student_answer === "string"
+    && typeof value.is_correct === "boolean" && typeof value.action_taken === "string"
+    && (value.due_after === null || nonEmptyString(value.due_after)) && Array.isArray(value.tags);
+}
+
+function isCauses(value: unknown): value is Record<string, string[]> {
+  if (!isRecord(value)) return false;
+  return Object.values(value).every(rows => Array.isArray(rows) && rows.every(row => typeof row === "string"));
+}
+
+export function createImportUndoRecord(
+  before: NotebookState,
+  after: NotebookState,
+  options: {
+    paper: Paper;
+    newQuestionIds: string[];
+    affectedQuestionIds: string[];
+    attempts: Attempt[];
+    sourcePath: string;
+    sourceBefore: string | null;
+    sourceAfter: string;
+    notebookAfter: string;
+    createdAt: string;
+    sourceVersion: string;
+    importId: string;
+  },
+): ImportUndoRecord {
+  const qids = new Set(options.affectedQuestionIds);
+  const attemptIds = new Set(options.attempts.map(item => item.attempt_id));
+  return {
+    format_version: IMPORT_REGISTRY_FORMAT_VERSION,
+    import_id: options.importId,
+    created_at: options.createdAt,
+    source_version: options.sourceVersion,
+    paper: structuredClone(options.paper),
+    paper_links: structuredClone(after.paper_links.filter(link => link.paper_id === options.paper.id)),
+    new_question_ids: [...options.newQuestionIds],
+    affected_question_ids: [...qids],
+    attempt_ids: [...attemptIds],
+    before_cards: structuredClone(before.cards.filter(card => qids.has(card.qid))),
+    before_causes: Object.fromEntries(Object.entries(before.knowledge.causes)
+      .filter(([attemptId]) => attemptIds.has(attemptId))),
+    after_cards: structuredClone(after.cards.filter(card => qids.has(card.qid))),
+    after_causes: Object.fromEntries(Object.entries(after.knowledge.causes)
+      .filter(([attemptId]) => attemptIds.has(attemptId))),
+    after_attempts: structuredClone(options.attempts),
+    source_path: options.sourcePath,
+    source_before: options.sourceBefore === null ? null : options.sourceBefore,
+    source_after: options.sourceAfter,
+    notebook_path: options.paper.nb_path,
+    notebook_after: options.notebookAfter,
+  };
+}
+
+export function parseImportRegistry(raw: string): ImportRegistryParse {
+  const text = stripBom(raw).trim();
+  if (!text) return { records: [], errors: [] };
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch (error) {
+    return { records: [], errors: [`import_registry.json 解析失败：${error instanceof Error ? error.message : String(error)}`] };
+  }
+  if (!isRecord(value) || value.format_version !== IMPORT_REGISTRY_FORMAT_VERSION || !Array.isArray(value.records)) {
+    return { records: [], errors: ["import_registry.json 是较新或无效格式，插件不会覆盖它"] };
+  }
+  const records: ImportUndoRecord[] = [];
+  const errors: string[] = [];
+  value.records.forEach((entry, index) => {
+    if (!isRecord(entry) || entry.format_version !== IMPORT_REGISTRY_FORMAT_VERSION
+      || !nonEmptyString(entry.import_id) || !nonEmptyString(entry.created_at) || typeof entry.source_version !== "string"
+      || !isPaper(entry.paper) || !Array.isArray(entry.paper_links) || !entry.paper_links.every(isPaperLink)
+      || !Array.isArray(entry.new_question_ids) || !entry.new_question_ids.every(nonEmptyString)
+      || !Array.isArray(entry.affected_question_ids) || !entry.affected_question_ids.every(nonEmptyString)
+      || !Array.isArray(entry.attempt_ids) || !entry.attempt_ids.every(nonEmptyString)
+      || !Array.isArray(entry.before_cards) || !entry.before_cards.every(isCard)
+      || !isCauses(entry.before_causes)
+      || !Array.isArray(entry.after_cards) || !entry.after_cards.every(isCard)
+      || !isCauses(entry.after_causes)
+      || !Array.isArray(entry.after_attempts) || !entry.after_attempts.every(isAttempt)
+      || !nonEmptyString(entry.source_path) || (entry.source_before !== null && typeof entry.source_before !== "string")
+      || typeof entry.source_after !== "string" || !nonEmptyString(entry.notebook_path)
+      || typeof entry.notebook_after !== "string") {
+      errors.push(`import_registry.json 第 ${index + 1} 条记录无效，已跳过`);
+      return;
+    }
+    records.push(entry as unknown as ImportUndoRecord);
+  });
+  return { records, errors };
+}
+
+export function serializeImportRegistryText(records: ImportUndoRecord[]): string {
+  const registry: ImportRegistry = { format_version: IMPORT_REGISTRY_FORMAT_VERSION, records };
+  return JSON.stringify(registry, null, 2) + "\n";
+}
+
+function filePlan(
+  action: ImportFileAction,
+  valid: boolean,
+  message: string,
+): ImportUndoFilePlan {
+  return { action, valid, message };
+}
+
+export function planImportUndo(
+  state: NotebookState,
+  record: ImportUndoRecord,
+  files: { source: string | null; notebook: string | null },
+): ImportUndoPlan {
+  const messages: string[] = [];
+  const paper = state.papers.find(item => item.id === record.paper.id);
+  if (!paper) messages.push("要撤销的卷子不在题库中");
+  else if (!sameJson(paper, record.paper)) messages.push("卷子登记已变化，不能按旧快照撤销");
+
+  const currentLinks = state.paper_links.filter(link => link.paper_id === record.paper.id);
+  if (!sameJson(currentLinks, record.paper_links)) messages.push("卷题关联已变化，请刷新后重新操作");
+
+  const cardConflicts: string[] = [];
+  const causeConflicts: string[] = [];
+  const attemptConflicts: string[] = [];
+  let cards = 0;
+  let causes = 0;
+
+  for (const afterCard of record.after_cards) {
+    const current = state.cards.find(item => item.qid === afterCard.qid);
+    if (!current || !sameJson(current, afterCard)) {
+      cardConflicts.push(afterCard.qid);
+      continue;
+    }
+    cards += 1;
+  }
+  if (state.cards.some(card => record.before_cards.some(item => item.qid === card.qid)
+    && !record.after_cards.some(item => item.qid === card.qid))) {
+    cardConflicts.push("新增卡片");
+  }
+
+  for (const [attemptId, afterCauses] of Object.entries(record.after_causes)) {
+    const current = state.knowledge.causes[attemptId];
+    if (!current || !sameJson(current, afterCauses)) causeConflicts.push(attemptId);
+    else causes += 1;
+  }
+  for (const [attemptId, beforeCauses] of Object.entries(record.before_causes)) {
+    if (!(attemptId in record.after_causes)) {
+      const current = state.knowledge.causes[attemptId];
+      if (!current || !sameJson(current, beforeCauses)) causeConflicts.push(attemptId);
+      else causes += 1;
+    }
+  }
+
+  const attemptsById = new Map(state.attempts.map(item => [item.attempt_id, item]));
+  for (const attempt of record.after_attempts) {
+    const current = attemptsById.get(attempt.attempt_id);
+    if (!current || !sameJson(current, attempt)) attemptConflicts.push(attempt.attempt_id);
+  }
+
+  const sourceMatchesBefore = files.source === record.source_before;
+  const sourceMatchesAfter = files.source === record.source_after;
+  const sourceAction: ImportFileAction = files.source === null
+    ? "keep"
+    : sourceMatchesBefore
+      ? "keep"
+      : sourceMatchesAfter
+        ? record.source_before === null ? "remove" : "restore"
+        : record.source_before === null
+          ? "restore"
+          : "keep";
+  const source = filePlan(
+    sourceAction,
+    sourceAction === "keep" || sourceMatchesAfter,
+    sourceAction === "keep" && !sourceMatchesBefore && !sourceMatchesAfter ? "原卷已被修改" : "",
+  );
+  const notebookMatchesAfter = files.notebook === record.notebook_after;
+  const notebookAction: ImportFileAction = files.notebook === null || !notebookMatchesAfter
+    ? "keep"
+    : "remove";
+  const notebook = filePlan(
+    notebookAction,
+    files.notebook === null || notebookMatchesAfter,
+    !files.notebook || notebookMatchesAfter ? "" : "随卷错题本已被修改",
+  );
+  if (!source.valid) messages.push(source.message);
+  if (!notebook.valid) messages.push(notebook.message);
+  if (cardConflicts.length) messages.push(`${cardConflicts.length} 条复习计划在导入后已变化`);
+  if (causeConflicts.length) messages.push(`${causeConflicts.length} 条错因在导入后已变化`);
+  if (attemptConflicts.length) messages.push(`${attemptConflicts.length} 条导入作答已变化`);
+
+  const valid = !messages.length;
+  return {
+    valid,
+    ready: Boolean(paper),
+    error: valid ? "" : messages.join("；") || "撤销预检未通过",
+    messages,
+    papers: paper ? 1 : 0,
+    links: currentLinks.length,
+    questions: record.new_question_ids.length,
+    cards,
+    causes,
+    attempts_kept: record.after_attempts.length,
+    source,
+    notebook,
+  };
+}
+
+export function applyImportUndo(
+  state: NotebookState,
+  record: ImportUndoRecord,
+  plan = planImportUndo(state, record, { source: null, notebook: null }),
+): NotebookState {
+  if (!plan.valid) throw new Error(plan.error || "撤销预检未通过");
+  const affected = new Set(record.affected_question_ids);
+  const next: NotebookState = structuredClone(state);
+  next.papers = next.papers.filter(item => item.id !== record.paper.id);
+  next.paper_links = next.paper_links.filter(link => link.paper_id !== record.paper.id);
+  next.cards = next.cards.filter(card => !affected.has(card.qid));
+  for (const card of record.before_cards) next.cards.push(structuredClone(card));
+  next.cards = next.cards.filter((card, index, rows) =>
+    rows.findIndex(item => item.qid === card.qid) === index);
+
+  for (const qid of record.new_question_ids) {
+    const hasOtherLink = next.paper_links.some(link => link.qid === qid);
+    if (!hasOtherLink) next.questions = next.questions.filter(item => item.qid !== qid);
+  }
+
+  next.knowledge = { ...next.knowledge, causes: { ...next.knowledge.causes } };
+  for (const attemptId of Object.keys(record.after_causes)) delete next.knowledge.causes[attemptId];
+  for (const [attemptId, values] of Object.entries(record.before_causes)) {
+    next.knowledge.causes[attemptId] = structuredClone(values);
+  }
+  return next;
+}

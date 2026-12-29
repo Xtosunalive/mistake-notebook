@@ -564,6 +564,61 @@ test("导入按题库标答判分，本批重复错题只记一次", async () =>
   assert.equal(store.snapshot.attempts.at(-1).is_correct, false);
 });
 
+test("导入撤销保留作答，回滚派生状态并保护修改文件", async () => {
+  const { adapter, files, open, store, paper } = await withOneMistake();
+  const qid = store.snapshot.questions[0].qid;
+  const cardBefore = structuredClone(store.snapshot.cards[0]);
+  const attemptsBefore = store.snapshot.attempts.length;
+  const second = await store.importPaper("撤销卷", [{
+    ...question, order: 2, tags: ["语法", "错因/粗心"],
+  }]);
+  assert.equal(second.reused, 1);
+  const listed = await store.listImportUndos();
+  assert.equal(listed.length, 2);
+  const record = listed.at(-1);
+  assert.equal(record.plan.valid, true, record.plan.error);
+  assert.equal(record.plan.source.action, "remove");
+  assert.equal(record.plan.notebook.action, "remove");
+  assert.equal(record.plan.questions, 0);
+  assert.equal(record.plan.attempts_kept, 1);
+
+  const changedCards = [structuredClone(store.snapshot.cards[0])];
+  changedCards[0].status = "mastered";
+  await adapter.write(store.path("cards.json"), JSON.stringify(changedCards, null, 2) + "\n");
+  const conflicted = (await open());
+  const conflictedList = await conflicted.listImportUndos();
+  assert.equal(conflictedList.at(-1).plan.valid, false);
+  await assert.rejects(conflicted.undoImport(conflictedList.at(-1)), /复习计划/);
+  assert.equal(await adapter.exists(record.source_path), true);
+  assert.equal(await adapter.exists(record.notebook_path), true);
+
+  const importedCard = conflictedList.at(-1).after_cards.find(card => card.qid === qid);
+  await adapter.write(store.path("cards.json"), JSON.stringify([importedCard], null, 2) + "\n");
+  const ready = await open();
+  const readyList = await ready.listImportUndos();
+  assert.equal(readyList.at(-1).plan.valid, true, readyList.at(-1).plan.error);
+  const result = await ready.undoImport(readyList.at(-1));
+  assert.equal(result.papers, 1);
+  assert.equal(result.questions, 0);
+  assert.equal(result.paper_links, 1);
+  assert.equal(result.attempts_kept, 1);
+  const undone = await open();
+  assert.equal(undone.snapshot.papers.some(item => item.id === second.paper.id), false);
+  assert.equal(undone.snapshot.paper_links.some(link => link.paper_id === second.paper.id), false);
+  assert.deepEqual(undone.snapshot.questions.map(item => item.qid), [qid], "共用题不能被撤销删除");
+  assert.deepEqual(undone.snapshot.cards, [cardBefore]);
+  assert.equal(undone.snapshot.attempts.length, attemptsBefore + 1);
+  assert.equal(undone.snapshot.attempts.at(-1).paper_id, second.paper.id);
+  const remainingImports = JSON.parse(await adapter.read(store.path("import_registry.json"))).records;
+  assert.equal(remainingImports.some(item => item.import_id === record.import_id), false);
+  assert.equal(await adapter.exists(record.source_path), false);
+  assert.equal(await adapter.exists(record.notebook_path), false);
+  assert.ok(await adapter.exists(paper.path));
+
+  await adapter.write(store.path("import_registry.json"), "{broken");
+  await assert.rejects(undone.importPaper("再导入", [question]), /导入撤销登记无法更新/);
+});
+
 test("复习卡归档可恢复，恢复集合按日期现算且不同步覆盖作答", async () => {
   const { store, paper, adapter } = await withOneMistake();
   const qid = store.snapshot.questions[0].qid;
