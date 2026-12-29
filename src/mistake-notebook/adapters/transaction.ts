@@ -19,6 +19,50 @@ export interface PendingSave {
   source?: { paperId: string; original: string | null };
 }
 
+export type SaveStatus = "saved" | "recovering";
+
+export interface SaveReceipt {
+  status: SaveStatus;
+  changedTables: string[];
+  appendName?: "attempts" | "rounds";
+  appendedRecords: number;
+  notebooks: number;
+  source: boolean;
+}
+
+const TABLE_LABELS: Record<Table, string> = {
+  questions: "题目",
+  paper_links: "卷题关联",
+  cards: "复习卡",
+  papers: "卷子",
+  config: "复习设置",
+  daily_log: "每日统计",
+  knowledge: "知识点",
+};
+
+export function saveReceipt(pending: PendingSave, status: SaveStatus): SaveReceipt {
+  return {
+    status,
+    changedTables: Object.keys(pending.writes).map(key => TABLE_LABELS[key as Table]),
+    appendName: pending.append?.name,
+    appendedRecords: pending.append
+      ? pending.append.text.split(/\r\n?|\n/).filter(line => line.trim()).length
+      : 0,
+    notebooks: pending.notebooks.length,
+    source: Boolean(pending.source),
+  };
+}
+
+export function describeSaveReceipt(receipt: SaveReceipt): string {
+  const parts: string[] = [];
+  if (receipt.changedTables.length) parts.push(`写入 ${receipt.changedTables.join("、")}`);
+  if (receipt.appendName === "attempts") parts.push(`追加 ${receipt.appendedRecords} 条作答`);
+  if (receipt.appendName === "rounds") parts.push(`追加 ${receipt.appendedRecords} 条轮次`);
+  if (receipt.notebooks) parts.push(`同步 ${receipt.notebooks} 篇随卷错题本`);
+  if (receipt.source) parts.push("同步原卷");
+  return parts.length ? parts.join("；") : "写入登记数据";
+}
+
 export async function writeAtomic(adapter: DataAdapter, path: string, text: string): Promise<void> {
   const temporary = path + ".tmp";
   await adapter.write(temporary, text);
@@ -86,6 +130,7 @@ export class VaultTransaction {
       throw new Error(path + " 已被其他操作修改，请核对后恢复");
     }
     if (suffix.length < entry.text.length) await this.adapter.append(path, entry.text.slice(suffix.length));
+    this.appendComplete = true;
   }
 
   async recover(): Promise<PendingSave | null> {
@@ -114,5 +159,9 @@ export class VaultTransaction {
 
   clear(): Promise<void> {
     return this.adapter.remove(this.journal);
+  }
+
+  get appendCommitted(): boolean {
+    return this.appendComplete;
   }
 }

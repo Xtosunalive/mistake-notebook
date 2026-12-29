@@ -1,7 +1,20 @@
 import { App, TAbstractFile, TFile, normalizePath } from "obsidian";
-import { VaultTransaction, writeAtomic, type PendingSave } from "./transaction";
+import {
+  VaultTransaction,
+  describeSaveReceipt,
+  saveReceipt,
+  writeAtomic,
+  type PendingSave,
+  type SaveReceipt,
+} from "./transaction";
 import { writePracticeFiles } from "./practice-files";
 import { checkedMarks, checkPracticePackages, practiceEntries, type PaperMark } from "../domain/practice-package";
+import {
+  reconcileNotebookState,
+  type FileStatus,
+  type ReconciliationInput,
+  type ReconciliationReport,
+} from "../domain/reconciliation";
 import type { ReviewSessionItem } from "../domain/review-queue";
 import { draftId, isPaperDraft, movedPath, reconnectPapers } from "./paper-source";
 import { DEFAULT_REVIEW_CONFIG } from "../settings";
@@ -111,6 +124,7 @@ export class MistakeNotebookStore {
   private workflowRevision = 0;
   private operationQueue: Promise<unknown> = Promise.resolve();
   private loadedFolder = "";
+  private currentSaveReceipt: SaveReceipt | null = null;
 
   constructor(app: App, getSettings: () => MistakeNotebookSettings, private notify: (message: string) => void = console.warn) {
     this.app = app;
@@ -124,6 +138,16 @@ export class MistakeNotebookStore {
   /** 业务数据版本；知识点登记表的自动修复不算，避免误杀已打开的学习卡。 */
   get stateRevision(): number {
     return this.workflowRevision;
+  }
+
+  get lastSaveMessage(): string | null {
+    if (!this.currentSaveReceipt) return null;
+    const scope = describeSaveReceipt(this.currentSaveReceipt);
+    return this.currentSaveReceipt.status === "saved" ? scope : `保存未完成：${scope}；刷新后将继续`;
+  }
+
+  get lastSaveReceipt(): SaveReceipt | null {
+    return this.currentSaveReceipt;
   }
 
   get themePreset(): string {
@@ -447,9 +471,69 @@ export class MistakeNotebookStore {
     try {
       await transaction.writeTables(pending);
       await this.finishSave(transaction, pending);
+      this.currentSaveReceipt = saveReceipt(pending, "saved");
     } catch (error) {
-      this.notify("操作已记录，刷新时将继续同步，请勿重复提交。" + String(error));
+      const committed = !pending.append || transaction.appendCommitted;
+      this.currentSaveReceipt = saveReceipt(pending, "recovering");
+      if (!committed) {
+        throw new Error(`本次未入账，已停止保存并保留检查信息：${String(error)}`);
+      }
+      this.notify(`保存未完成：${describeSaveReceipt(this.currentSaveReceipt)}。刷新后将继续同步，请勿重复提交。${String(error)}`);
     }
+  }
+
+  async reconcile(): Promise<ReconciliationReport> {
+    return this.serialize(async () => {
+      let practicePackages: PracticePackage[] = [];
+      let practiceError: string | undefined;
+      try {
+        practicePackages = await this.readPracticePackages();
+      } catch (error) {
+        practiceError = error instanceof Error ? error.message : String(error);
+      }
+
+      const fileStatus = async (key: "path" | "nb_path"): Promise<FileStatus[]> =>
+        Promise.all(this.state.papers.map(async paper => ({
+          id: paper.id,
+          path: paper[key],
+          exists: await this.app.vault.adapter.exists(paper[key]),
+        })));
+      const paperFiles = await fileStatus("path");
+      const notebookFiles = await fileStatus("nb_path");
+
+      let scannedNotes: ReconciliationInput["scannedNotes"] = [];
+      let noteReconciliation: ReconciliationInput["noteReconciliation"] = {
+        knowledge: this.state.knowledge,
+        linked: [],
+        missing: [],
+        unclaimed: [],
+        orphans: [],
+        conflicts: [],
+        drift: [],
+      };
+      let knowledgeError: string | undefined;
+      try {
+        const scan = await this.scanKnowledgeNotes();
+        scannedNotes = scan.scanned;
+        noteReconciliation = scan.reconciliation;
+      } catch (error) {
+        knowledgeError = error instanceof Error ? error.message : String(error);
+      }
+
+      return reconcileNotebookState({
+        state: this.state,
+        config: this.state.config,
+        practicePackages,
+        paperFiles,
+        notebookFiles,
+        scannedNotes,
+        noteReconciliation,
+        knowledgeError,
+        practiceError,
+        pendingSave: await this.app.vault.adapter.exists(this.path("pending-save.json")),
+        generatedAt: nowIso(),
+      });
+    });
   }
 
   private async finishSave(transaction: VaultTransaction, pending: PendingSave): Promise<void> {
@@ -1128,8 +1212,12 @@ export class MistakeNotebookStore {
     isCorrect: boolean,
     studentAnswer: string,
     judgeMode: JudgeMode,
+    expectedRevision?: number,
   ): Promise<Attempt> {
     return this.serialize(async () => {
+      if (expectedRevision !== undefined && expectedRevision !== this.workflowRevision) {
+        throw new Error("题目刚被其他操作更新，请刷新后重新作答");
+      }
       const paper = this.state.papers.find(entry => entry.id === paperId);
       const link = this.state.paper_links.find(entry => entry.paper_id === paperId && entry.qid === qid);
       const question = this.state.questions.find(entry => entry.qid === qid);
@@ -1165,8 +1253,11 @@ export class MistakeNotebookStore {
   }
 
   /** 手动标记已掌握：只改 cards.json 现有字段并同步随卷错题本，不写 attempts / daily_log / rounds。 */
-  async markMastered(qid: string): Promise<void> {
+  async markMastered(qid: string, expectedRevision?: number): Promise<void> {
     return this.serialize(async () => {
+      if (expectedRevision !== undefined && expectedRevision !== this.workflowRevision) {
+        throw new Error("题目刚被其他操作更新，请刷新后重新操作");
+      }
       const cards = this.state.cards.map(entry => entry.qid === qid ? structuredClone(entry) : entry);
       const card = cards.find(entry => entry.qid === qid);
       if (!card) throw new Error("找不到复习记录，请刷新后重试");

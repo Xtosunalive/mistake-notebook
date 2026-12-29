@@ -490,6 +490,17 @@ test("AI 整理只展示当前操作，核对时禁止空选保存", () => {
   assert.match(dialog, /this\.drafts\[this\.mode\] = raw\.value/);
   assert.match(dialog, /preview\.disabled = !raw\.value\.trim\(\)/);
   assert.match(dialog, /submit\.disabled = count === 0/);
+  assert.match(dialog, /已排除 \$\{sameCurrent\.length\} 条与现分类相同的建议/);
+  assert.match(dialog, /JSON\.stringify\(entry\.tags\) !== currentKey\(entry\)/);
+});
+
+test("数据文件页提供只读对账入口", () => {
+  assert.match(view, /type VaultMode =\s*\| "reconcile"/);
+  assert.match(view, /\["reconcile", "对账"\]/);
+  assert.match(view, /private reconciliationHtml\(report: ReconciliationReport\)/);
+  assert.match(view, /结果纯现算，不落库/);
+  assert.match(view, /store\.reconcile\(\)/);
+  assert.match(allCss, /\.mn-reconcile-counts \{/);
 });
 
 test("界面和模板使用用户能理解的名称", () => {
@@ -849,9 +860,9 @@ test("会话控制与完成闭环：跳过、暂停续播、完成汇总与手�
 
   // S4 手动已掌握走独立写盘，不伪造 Attempt / 判分流水。
   assert.match(view, /new ConfirmActionModal\(\s*this\.app,\s*"标记为已掌握？"/, "手动已掌握需要确认弹窗");
-  assert.match(view, /await this\.store\.markMastered\(currentItem\.qid\);/, "确认后需要调用 markMastered");
-  assert.match(store, /async markMastered\(qid: string\): Promise<void> \{[\s\S]*?applyManualMastered\(card, nowIso\(\)\)[\s\S]*?await this\.persist\(\{ \.\.\.this\.state, cards \}, \[qid\]\)/, "markMastered 需要只改卡片并持久化同步随卷错题本");
-  const masterStart = store.indexOf("async markMastered(qid: string): Promise<void> {");
+  assert.match(view, /await this\.store\.markMastered\(currentItem\.qid, this\.reviewActionRevision\);/, "确认后需要携带页面版本调用 markMastered");
+  assert.match(store, /async markMastered\(qid: string, expectedRevision\?: number\): Promise<void> \{[\s\S]*?expectedRevision !== this\.workflowRevision[\s\S]*?applyManualMastered\(card, nowIso\(\)\)[\s\S]*?await this\.persist\(\{ \.\.\.this\.state, cards \}, \[qid\]\)/, "markMastered 需要并发版本守卫并持久化同步随卷错题本");
+  const masterStart = store.indexOf("async markMastered(qid: string, expectedRevision?: number): Promise<void> {");
   const masterEnd = store.indexOf("async completeRound(): Promise<RoundLog | null> {");
   const master = store.slice(masterStart, masterEnd);
   assert.doesNotMatch(master, /attempts|daily_log|rounds\.jsonl|judge\(/, "手动已掌握不得写判分与轮次流水");

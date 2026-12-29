@@ -38,6 +38,7 @@ import {
   rangeStats,
 } from "./domain/analysis";
 import type { DayPoint, RangeStats } from "./domain/analysis";
+import type { ReconciliationReport } from "./domain/reconciliation";
 import { liveStatus } from "./domain/scheduler";
 import {
   buildReviewQueue,
@@ -79,6 +80,7 @@ import {
 } from "./utils";
 
 type VaultMode =
+  | "reconcile"
   | "papers"
   | "knowledge"
   | "questions"
@@ -123,6 +125,7 @@ export class MistakeNotebookView extends ItemView {
   private importTimer: number | null = null;
   private importFormat: "text" | "json" = "text";
   private importStep: 1 | 2 | 3 = 1;
+  private reviewActionRevision = 0;
   private scanError = "";
   private pulseQid = "";
   private bankStatus: QueueFilter = "review";
@@ -1095,6 +1098,7 @@ export class MistakeNotebookView extends ItemView {
       this.renderHome();
       return;
     }
+    this.reviewActionRevision = this.store.stateRevision;
     const answer = this.reviewSession.drafts[question.qid] || "";
     const submitted = this.reviewSession.submitted;
     const result = this.reviewSession.result;
@@ -1214,7 +1218,7 @@ export class MistakeNotebookView extends ItemView {
     if (!session || !item || session.submitted) return Promise.resolve();
     const previousAnswer = this.card(item.qid)?.last_student_answer || "";
     return this.run(async () => {
-      const attempt = await this.store.judge(item.qid, item.paperId, isCorrect, answer, judgeMode);
+      const attempt = await this.store.judge(item.qid, item.paperId, isCorrect, answer, judgeMode, this.reviewActionRevision);
       session.attemptId = attempt.attempt_id;
       session.submitted = true;
       session.result = isCorrect;
@@ -1223,6 +1227,9 @@ export class MistakeNotebookView extends ItemView {
       session.outcomes[item.qid] = isCorrect ? "correct" : "wrong";
       delete session.drafts[item.qid];
       this.persistActiveSession();
+      if (this.store.lastSaveReceipt?.status === "saved") {
+        new Notice(`已保存：${this.store.lastSaveMessage}`, 5000);
+      }
     }).finally(() => this.scrollReviewActionsIntoView());
   }
 
@@ -1280,10 +1287,13 @@ export class MistakeNotebookView extends ItemView {
           const currentSession = this.reviewSession;
           const currentItem = this.currentReviewSessionItem();
           if (!currentSession || !currentItem || currentSession.submitted) return;
-          await this.store.markMastered(currentItem.qid);
+          await this.store.markMastered(currentItem.qid, this.reviewActionRevision);
           currentSession.outcomes[currentItem.qid] = "mastered";
           delete currentSession.drafts[currentItem.qid];
           this.persistActiveSession();
+          if (this.store.lastSaveReceipt?.status === "saved") {
+            new Notice(`已保存：${this.store.lastSaveMessage}`, 5000);
+          }
           if (currentSession.index + 1 >= currentSession.items.length) {
             await this.commitFinishedSession(currentSession);
           } else {
@@ -2273,6 +2283,38 @@ export class MistakeNotebookView extends ItemView {
     return { path: this.store.path(selected.file), body: JSON.stringify(selected.value, null, 2) };
   }
 
+  private reconciliationHtml(report: ReconciliationReport): string {
+    const counts = report.counts.map(({ key, label, value, expected }) => `
+      <div class="mn-reconcile-count" data-count="${escapeHtml(key)}">
+        <span>${escapeHtml(label)}</span>
+        <strong>${value}</strong>
+        ${expected === undefined ? "" : `<small>有效 ${expected}</small>`}
+      </div>`).join("");
+    const issueHtml = report.issues.length
+      ? report.issues.map(item => `
+        <div class="mn-reconcile-issue">
+          <strong>${escapeHtml(item.label)}：${item.count}</strong>
+          <p>${escapeHtml(item.detail.join("；"))}</p>
+        </div>`).join("")
+      : '<div class="mn-reconcile-ok">各项对账一致。</div>';
+    return `
+      <div class="mn-reconcile" role="status" aria-live="polite">
+        <div class="mn-reconcile-head">
+          <span class="mn-plain-status">${report.healthy ? "对账一致" : "需要检查"}</span>
+          <span>对账时间：${escapeHtml(formatTime(report.generatedAt))}；结果纯现算，不落库。</span>
+          ${actionButton({ label: "重新对账", size: "sm", attrs: 'id="mn-vault-reconcile"' })}
+        </div>
+        ${report.pendingSave ? '<div class="mn-reconcile-issue"><strong>存在未完成保存</strong><p>请先刷新完成 pending-save.json，再解读其他差额。</p></div>' : ""}
+        <div class="mn-reconcile-counts">${counts}</div>
+        <div class="mn-reconcile-summary">
+          <span>重练包：${report.practice.packs} 包 / ${report.practice.items} 题；已回填 ${report.practice.recorded}，待回填 ${report.practice.pending}，失效 ${report.practice.invalid}。</span>
+          <span>知识点笔记：登记 ${report.knowledge.registeredNotes}，扫描 ${report.knowledge.scannedNotes}，已关联 ${report.knowledge.linkedNotes}，冲突 ${report.knowledge.conflicts}。</span>
+        </div>
+        ${issueHtml}
+      </div>
+    `;
+  }
+
   private renderVault(): void {
     if (!this.bodyEl) return;
     this.ensurePaperSelection();
@@ -2283,8 +2325,20 @@ export class MistakeNotebookView extends ItemView {
 
   private async renderVaultContent(token: number): Promise<void> {
     if (!this.bodyEl) return;
-    const modes: Array<[VaultMode, string]> = [["paper_links", "卷子与题目"], ["questions", "题目"], ["knowledge", "知识点与错因"], ["cards", "复习计划"], ["attempts", "作答记录"], ["daily_log", "每日统计"], ["papers", "卷子"], ["config", "复习设置"], ["rounds", "复习记录"], ["notebook", "错题本 .md"], ["paper", "原卷 .md"]];
-    const content = await this.vaultContent();
+    const modes: Array<[VaultMode, string]> = [["reconcile", "对账"], ["paper_links", "卷子与题目"], ["questions", "题目"], ["knowledge", "知识点与错因"], ["cards", "复习计划"], ["attempts", "作答记录"], ["daily_log", "每日统计"], ["papers", "卷子"], ["config", "复习设置"], ["rounds", "复习记录"], ["notebook", "错题本 .md"], ["paper", "原卷 .md"]];
+    let report: ReconciliationReport | null = null;
+    if (this.vaultMode === "reconcile") {
+      try {
+        report = await this.store.reconcile();
+      } catch (error) {
+        if (!this.bodyEl || token !== this.vaultRenderToken || this.activeTab !== "vault") return;
+        this.bodyEl.innerHTML = `<div class="mn-empty"><strong>对账失败</strong><p>${escapeHtml(error instanceof Error ? error.message : String(error))}</p>${actionButton({ label: "重试", attrs: 'id="mn-vault-reconcile"' })}</div>`;
+        this.bindOne("#mn-vault-reconcile", "click", () => this.renderVault());
+        return;
+      }
+    }
+    if (!this.bodyEl || token !== this.vaultRenderToken || this.activeTab !== "vault") return;
+    const content = report ? { path: "纯现算，不落库", body: "" } : await this.vaultContent();
     if (!this.bodyEl || token !== this.vaultRenderToken || this.activeTab !== "vault") return;
     const paper = this.state.papers.find((item) => item.id === this.vaultPaperId) || this.state.papers[0];
     const needsPaper = this.vaultMode === "paper" || this.vaultMode === "notebook";
@@ -2311,6 +2365,7 @@ export class MistakeNotebookView extends ItemView {
         case "rounds": return `${this.state.rounds.length} 轮复习`;
         case "notebook": return paper ? `「${paper.title}」随卷错题本，${this.state.paper_links.filter(link => link.paper_id === paper.id).length} 道关联题` : "随卷错题本预览";
         case "paper": return paper ? `「${paper.title}」原卷，${this.state.paper_links.filter(link => link.paper_id === paper.id).length} 道关联题` : "原卷预览";
+        case "reconcile": return report ? `只读对账，${report.issues.length} 类差异` : "只读对账";
       }
     })();
     const backupRange = (() => {
@@ -2328,6 +2383,7 @@ export class MistakeNotebookView extends ItemView {
         case "knowledge": return dateRange((this.state.knowledge.topics ?? []).map(item => item.created_at));
         case "notebook":
         case "paper": return paper ? dateRange([paper.created_at]) : "—";
+        case "reconcile": return report ? formatTime(report.generatedAt) : "—";
         case "questions":
         case "paper_links":
         case "config": return "当前快照，无记录时间";
@@ -2346,7 +2402,7 @@ export class MistakeNotebookView extends ItemView {
         className: "mn-vault-paper-dropdown",
         searchable: true,
         align: "right",
-      }) : ""}</div><p class="mn-vault-summary" role="status" data-vault-summary><strong>备份范围：</strong>${escapeHtml(backupScope)}<br><strong>时间范围：</strong>${escapeHtml(backupRange)}</p><div class="mn-code-path"><code>${escapeHtml(content.path)}</code><div class="mn-button-row">${content.markdownPath ? linkButton({ label: "在 Obsidian 打开", attrs: 'id="mn-vault-open"' }) : ""}${linkButton({ label: "复制备份", attrs: 'id="mn-vault-copy"' })}</div></div><pre class="mn-code"><code>${escapeHtml(content.body || "（空文件）")}</code></pre>`,
+      }) : ""}</div><p class="mn-vault-summary" role="status" data-vault-summary><strong>备份范围：</strong>${escapeHtml(backupScope)}<br><strong>时间范围：</strong>${escapeHtml(backupRange)}</p>${report ? this.reconciliationHtml(report) : `<div class="mn-code-path"><code>${escapeHtml(content.path)}</code><div class="mn-button-row">${content.markdownPath ? linkButton({ label: "在 Obsidian 打开", attrs: 'id="mn-vault-open"' }) : ""}${linkButton({ label: "复制备份", attrs: 'id="mn-vault-copy"' })}</div></div><pre class="mn-code"><code>${escapeHtml(content.body || "（空文件）")}</code></pre>`}`,
     });
     this.bind("[data-vault-mode]", "click", (element) => {
       this.vaultMode = element.dataset.vaultMode as VaultMode;
@@ -2373,6 +2429,7 @@ export class MistakeNotebookView extends ItemView {
       this.vaultPaperId = value;
       this.renderVault();
     });
+    this.bindOne("#mn-vault-reconcile", "click", () => this.renderVault());
     this.bindOne("#mn-vault-open", "click", () => {
       if (content.markdownPath) void this.openMarkdown(content.markdownPath);
     });

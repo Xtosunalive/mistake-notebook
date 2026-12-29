@@ -140,18 +140,22 @@ export class TopicSuggestions extends AppModal {
   private preview(entries: Suggestion[]): void {
     const review = this.mode === "review";
     const total = review ? this.questions.length : this.missing.length;
-    if (!entries.length) throw new Error("AI 未给出建议，请手动标注或重新分析");
-    const missing = total - entries.length;
+    const currentKey = (entry: Suggestion) => JSON.stringify(entry.question.tags);
+    const sameCurrent = entries.filter(entry => JSON.stringify(entry.tags) === currentKey(entry));
+    const actionable = entries.filter(entry => JSON.stringify(entry.tags) !== currentKey(entry));
+    if (!actionable.length) throw new Error(`AI 未给出新建议：${sameCurrent.length} 条与现分类相同，请手动标注或重新分析`);
+    const missing = total - actionable.length - sameCurrent.length;
     const note = review ? "保存后，关联卷子中的分类也会更新。" : "";
     this.setFrame({
-      header: `<h2 class="mn-app-modal-title">核对知识点（${entries.length} 题）</h2>`,
+      header: `<h2 class="mn-app-modal-title">核对知识点（${actionable.length} 题）</h2>`,
       body: `<div class="mn-topic-hint mn-suggestion-summary" role="status">
+          ${sameCurrent.length ? `已排除 ${sameCurrent.length} 条与现分类相同的建议。` : ""}
           ${missing ? `另有 ${missing} 题没有建议。` : "所有题目都有建议。"}
           ${note}${note ? " " : ""}多个知识点用逗号分隔。
         </div>
         <fieldset class="mn-suggestion-list">
           <legend class="mn-visually-hidden">选择要保存的知识点建议</legend>
-          ${entries.map(({ question, tags }) => {
+          ${actionable.map(({ question, tags }) => {
             const number = this.number(question);
             const current = topics(question.tags).join("、") || "未分类";
             return `<div class="mn-suggestion-row">
@@ -181,7 +185,7 @@ export class TopicSuggestions extends AppModal {
       const selected = Array.from(this.contentEl.querySelectorAll(".mn-suggestion-row")).flatMap((row, index) => {
         if (!row.querySelector<HTMLInputElement>('input[type="checkbox"]').checked) return [];
         const tags = row.querySelector<HTMLInputElement>('input[type="text"]').value.split(/[,，]/);
-        return [{ question: entries[index].question, tags }];
+        return [{ question: actionable[index].question, tags }];
       });
       if (!selected.length) return;
       submit.disabled = true;
