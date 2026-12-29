@@ -21,7 +21,7 @@
     "spaced-repetition",
     "english-learning"
   ],
-  "author": "J.Y.Li",
+  "author": "xtosun",
   "license": "UNLICENSED",
   "devDependencies": {
     "@types/node": "^20.14.0",

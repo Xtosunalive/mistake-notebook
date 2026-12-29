@@ -12,6 +12,7 @@ const css = new Map(cssFiles.map((file) => [file, readFileSync(join(stylesRoot, 
 const businessCss = [...css.entries()].filter(([file]) => file !== "tokens.css").map(([, body]) => body).join("\n");
 const allCss = [...css.values()].join("\n");
 const view = readFileSync(join(sourceRoot, "view.ts"), "utf8");
+const domainReviewQueue = readFileSync(join(sourceRoot, "domain/review-queue.ts"), "utf8");
 const analysisCards = readFileSync(join(sourceRoot, "ui/analysis-cards.ts"), "utf8");
 const components = readFileSync(join(sourceRoot, "ui/components.ts"), "utf8");
 const modals = readFileSync(join(sourceRoot, "ui/modals.ts"), "utf8");
@@ -231,6 +232,24 @@ test("导入草稿覆盖、清空和离开都有守卫", () => {
   assert.match(modals, /class ConfirmActionModal/);
 });
 
+test("确认框执行中防关闭，失败保留上下文", () => {
+  const learning = readFileSync(join(sourceRoot, "ui/knowledge-learning.ts"), "utf8");
+  assert.match(modals, /private busy = false;/);
+  assert.match(modals, /close\(\): void \{\s*if \(this\.busy\) return;/);
+  assert.match(modals, /await this\.onConfirm\(\);/);
+  assert.match(modals, /aria-live="polite"/);
+  assert.match(modals, /正在执行，请勿关闭弹窗。/);
+  assert.match(modals, /执行失败：/);
+  assert.match(css.get("modals.css"), /\.mn-confirm-status\.is-error \{/);
+  assert.equal([...view.matchAll(/return this\.run\(async \(\) => \{/g)].length, 5);
+  assert.equal([...view.matchAll(/\}, "throw"\);/g)].length, 4);
+  assert.match(view, /\(\) => this\.store\.pruneOrphanAttempts\(\)\.then/);
+  assert.match(pluginMain, /return this\.store\.removeDeletedPaper/);
+  assert.match(topicManager, /"合并", \(\) => this\.commit/);
+  assert.match(learning, /\(\) => this\.createNote\(\)/);
+  assert.match(learning, /\(\) => this\.adoptNote\(path\)/);
+});
+
 test("按钮样式选择器必须压过 Obsidian 宿主默认 button 规则", () => {
   // 按钮类名从模板里现取，新增按钮类不需要同步维护名单。
   const buttonClasses = new Set();
@@ -410,6 +429,15 @@ test("学习分析只保留成效、诊断与行动，复盘错题库只放错�
   assert.match(home, /mn-text-seg[\s\S]*data-bank-tab="\$\{tab\.key\}"/, "今日复习应用下划线页签切换四状态");
   assert.match(home, /key: "review"[\s\S]*key: "scheduled"[\s\S]*key: "leech"[\s\S]*key: "mastered"/, "今日复习状态页签顺序应为待复习、巩固中、多次答错、已掌握");
   assert.match(home, /collapsibleCard\(\{\s*id: "home-bank",\s*title: `\$\{activeTab\.label\}/, "今日复习待复习列表应使用统一可折叠卡片标头");
+
+  assert.match(domainReviewQueue, /question\.title,/);
+  assert.match(domainReviewQueue, /\.\.\.question\.options,/);
+  assert.match(domainReviewQueue, /question\.answer,/);
+  assert.match(domainReviewQueue, /question\.explain,/);
+  assert.match(domainReviewQueue, /\.\.\.causesFor\(question\.qid\),/);
+  assert.match(library, /question\.title, question\.stem, \.\.\.question\.options, question\.answer, question\.explain/);
+  assert.match(view, /搜题干、选项、答案、解析、错因…/);
+  assert.match(library, /搜题干、选项、答案、解析、卷子名…/);
 
   // 脉冲与行动卡片的样式必须在样式目录里落地，不允许只写结构。
   assert.match(allCss, /\.mn-analysis-action-card/, "下一步复习卡片缺少样式");
@@ -874,6 +902,23 @@ test("UI/UX 第二步：题库一列、筛选与入口收口", () => {
   assert.doesNotMatch(view, /chevrons-up-down|chevron-down|mn-dropdown-chevron/, "排序、筛选与卡片头部不显示下拉箭头");
   assert.match(components, /export function filterPopover/, "缺少共享筛选弹层组件");
   assert.match(components, /export function appliedFilterTags/, "缺少共享已选筛选标签组件");
+});
+
+test("批量、后台分析和清理保护有用户可见边界", () => {
+  const batch = readFileSync(join(sourceRoot, "ui/batch.ts"), "utf8");
+  const manager = readFileSync(join(sourceRoot, "ui/topic-manager.ts"), "utf8");
+  assert.match(batch, /export async function runBatch/, "批量操作需要保留成功和失败分组");
+  assert.match(batch, /export function batchResultMessage/, "批量部分失败需要汇总文案");
+  assert.match(library, /runBatch[\s\S]*data-batch-remove[\s\S]*batchResultMessage/, "批量移出分类要追踪部分失败");
+  assert.match(topicEditor, /data-batch-status[\s\S]*runBatch[\s\S]*batchResultMessage/, "批量标注要保留失败项并说明原因");
+  assert.match(library, /data-ai-cancel[\s\S]*analysis\.cancel/, "后台 AI 分析要提供取消入口");
+  assert.match(manager, /data-topic-node-menu[\s\S]*ContextMenu[\s\S]*F10/, "知识点目录菜单要有键盘等价入口");
+  assert.match(view, /aria-busy/, "主视图忙碌状态要可感知");
+  assert.match(view, /复制备份/, "数据文件复制入口要标明备份语义");
+  assert.match(view, /data-vault-summary/, "复制备份前要显示范围说明条");
+  assert.match(view, /备份范围：[\s\S]*时间范围：/, "备份说明要包含对象数量和时间范围");
+  assert.match(css.get("review.css"), /\.mn-vault-summary \{/, "备份范围说明条要有统一样式");
+  assert.match(view, /可先取消并点上方「复制备份」/, "清理无主作答前要提示备份");
 });
 
 test("UI/UX 第三步：分析页口径联动与全列表自适应分页", () => {

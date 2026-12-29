@@ -82,12 +82,24 @@ export function filterQueueRows(
   state: NotebookState, filter: QueueFilter, tag: string, query: string, index = queueIndex(state),
 ): QueueRow[] {
   const needle = query.trim().toLowerCase();
+  const causesFor = (qid: string) => state.attempts
+    .filter(attempt => attempt.qid === qid)
+    .flatMap(attempt => state.knowledge.causes[attempt.attempt_id] ?? []);
   return index.rows.filter(({ card, question }) => {
     if ((filter === "mastered") !== (card.status === "mastered")) return false;
     if (filter === "scheduled" && (card.status !== "scheduled" || card.in_notebook)) return false;
     if (filter === "leech" && !card.is_leech) return false;
     if (tag !== "all" && !question.tags.includes(tag)) return false;
-    return !needle || question.stem.toLowerCase().includes(needle);
+    if (!needle) return true;
+    return [
+      question.title,
+      question.stem,
+      ...question.options,
+      question.answer,
+      question.explain,
+      ...topics(question.tags),
+      ...causesFor(question.qid),
+    ].some(text => text.toLowerCase().includes(needle));
   });
 }
 

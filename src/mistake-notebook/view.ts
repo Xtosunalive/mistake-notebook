@@ -69,6 +69,7 @@ import type {
 import {
   diffDays,
   escapeHtml,
+  formatTime,
   questionDisplayTitle,
   stripBom,
   todayString,
@@ -187,6 +188,7 @@ export class MistakeNotebookView extends ItemView {
     this.contentEl.addClass("mistake-notebook-container");
     this.contentEl.empty();
     this.rootEl = this.contentEl.createDiv({ cls: "mn-root" });
+    this.rootEl.setAttribute("aria-busy", "false");
     this.applyThemePreset();
     this.loadCollapsedCards();
     this.buildShell();
@@ -807,7 +809,7 @@ export class MistakeNotebookView extends ItemView {
         "将结束当前复习，保留已提交的作答。",
         "开始练习",
         () => {
-          void this.run(async () => {
+          return this.run(async () => {
             await this.store.completeRound();
             this.reviewSession = null;
             this.extraPracticeReturn = null;
@@ -815,7 +817,7 @@ export class MistakeNotebookView extends ItemView {
             this.reviewSummary = null;
             this.clearSessionStorage();
             this.beginReviewSession(items);
-          });
+          }, "throw");
         },
       ).open();
       return;
@@ -866,7 +868,7 @@ export class MistakeNotebookView extends ItemView {
       "上次未完成的进度会清空，已经提交的作答会保留。",
       "开始练习",
       () => {
-        void this.run(async () => {
+        return this.run(async () => {
           await this.store.completeRound();
           this.reviewSession = null;
           this.extraPracticeReturn = null;
@@ -874,7 +876,7 @@ export class MistakeNotebookView extends ItemView {
           this.reviewSummary = null;
           this.clearSessionStorage();
           this.beginReviewSession(items);
-        });
+        }, "throw");
       },
     ).open();
   }
@@ -922,11 +924,11 @@ export class MistakeNotebookView extends ItemView {
       "已经提交的作答会保留，未提交的进度会清空。",
       "放弃本轮",
       () => {
-        void this.run(async () => {
+        return this.run(async () => {
           await this.store.completeRound();
           this.pausedSession = null;
           this.clearSessionStorage();
-        });
+        }, "throw");
       },
     ).open();
   }
@@ -990,7 +992,7 @@ export class MistakeNotebookView extends ItemView {
       "结束当前复习？",
       "将保留已提交的作答并显示本轮成绩。",
       "结束复习",
-      () => this.finishReviewSession(),
+      () => this.finishReviewSession("home", "throw"),
     ).open();
   }
 
@@ -1273,7 +1275,7 @@ export class MistakeNotebookView extends ItemView {
       "这道题将移出待复习列表，保留作答记录。",
       "标记已掌握",
       () => {
-        void this.run(async () => {
+        return this.run(async () => {
           const currentSession = this.reviewSession;
           const currentItem = this.currentReviewSessionItem();
           if (!currentSession || !currentItem || currentSession.submitted) return;
@@ -1291,21 +1293,25 @@ export class MistakeNotebookView extends ItemView {
             currentSession.previousAnswer = "";
             this.persistActiveSession();
           }
-        });
+        }, "throw");
       },
     ).open();
   }
 
-  private finishReviewSession(nextTab: MainTab = "home"): void {
+  private async finishReviewSession(nextTab: MainTab = "home", errorMode: "notice" | "throw" = "notice"): Promise<void> {
     const session = this.reviewSession;
     if (!session) {
       this.activeTab = nextTab;
       this.render();
       return;
     }
-    void this.run(async () => {
+    try {
+      await this.run(async () => {
       await this.commitFinishedSession(session, nextTab);
-    }).finally(() => this.scrollReviewToTop());
+      }, errorMode);
+    } finally {
+      this.scrollReviewToTop();
+    }
   }
 
   /** 结束本轮的唯一落点：先出汇总、再按现有 completeRound 记录；未处理任何题时不进空汇总。 */
@@ -1441,7 +1447,7 @@ export class MistakeNotebookView extends ItemView {
             placeholder: "输入搜知识点…",
             searchLabel: "搜索知识点",
             queryLabel: "搜题目",
-            queryPlaceholder: "搜题干、卷子名…",
+            queryPlaceholder: "搜题干、选项、答案、解析、错因…",
             queryAriaLabel: "搜索题目",
             queryValue: this.bankQuery,
             count: initialTags,
@@ -1809,16 +1815,19 @@ export class MistakeNotebookView extends ItemView {
     });
   }
 
-  private async run(operation: () => Promise<void>): Promise<void> {
+  private async run(operation: () => Promise<void>, errorMode: "notice" | "throw" = "notice"): Promise<void> {
     if (this.busy) return;
     this.busy = true;
     this.rootEl?.classList.add("mn-is-busy");
+    this.rootEl?.setAttribute("aria-busy", "true");
     try {
       await operation();
     } catch (error) {
+      if (errorMode === "throw") throw error;
       new Notice(error instanceof Error ? error.message : String(error), 7000);
     } finally {
       this.busy = false;
+      this.rootEl?.setAttribute("aria-busy", "false");
       this.render();
       void this.refreshDataFingerprint();
     }
@@ -2271,6 +2280,7 @@ export class MistakeNotebookView extends ItemView {
     const modes: Array<[VaultMode, string]> = [["paper_links", "卷子与题目"], ["questions", "题目"], ["knowledge", "知识点与错因"], ["cards", "复习计划"], ["attempts", "作答记录"], ["daily_log", "每日统计"], ["papers", "卷子"], ["config", "复习设置"], ["rounds", "复习记录"], ["notebook", "错题本 .md"], ["paper", "原卷 .md"]];
     const content = await this.vaultContent();
     if (!this.bodyEl || token !== this.vaultRenderToken || this.activeTab !== "vault") return;
+    const paper = this.state.papers.find((item) => item.id === this.vaultPaperId) || this.state.papers[0];
     const needsPaper = this.vaultMode === "paper" || this.vaultMode === "notebook";
     const questionQids = new Set(this.state.questions.map((question) => question.qid));
     const orphanAttempts = this.state.attempts.filter((attempt) => !questionQids.has(attempt.qid)).length;
@@ -2282,6 +2292,41 @@ export class MistakeNotebookView extends ItemView {
           attrs: orphanAttempts ? 'id="mn-vault-prune"' : 'id="mn-vault-prune" disabled',
         })
       : "";
+    const backupScope = (() => {
+      switch (this.vaultMode) {
+        case "paper_links": return `${this.state.papers.length} 份卷子，${this.state.paper_links.length} 条卷题关联`;
+        case "questions": return `${this.state.questions.length} 道题目`;
+        case "knowledge": return `${(this.state.knowledge.topics ?? []).length} 个知识点，${(this.state.knowledge.notes ?? []).length} 篇笔记，${Object.keys(this.state.knowledge.causes).length} 次错因`;
+        case "cards": return `${this.state.cards.length} 条复习计划`;
+        case "attempts": return `${this.state.attempts.length} 条作答，${orphanAttempts} 条待清理`;
+        case "daily_log": return `${Object.keys(this.state.daily_log).length} 天统计`;
+        case "papers": return `${this.state.papers.length} 份卷子`;
+        case "config": return "1 份复习设置";
+        case "rounds": return `${this.state.rounds.length} 轮复习`;
+        case "notebook": return paper ? `「${paper.title}」随卷错题本，${this.state.paper_links.filter(link => link.paper_id === paper.id).length} 道关联题` : "随卷错题本预览";
+        case "paper": return paper ? `「${paper.title}」原卷，${this.state.paper_links.filter(link => link.paper_id === paper.id).length} 道关联题` : "原卷预览";
+      }
+    })();
+    const backupRange = (() => {
+      const dateRange = (values: string[]) => {
+        if (!values.length) return "—";
+        const sorted = [...values].sort();
+        return `${sorted[0]} 至 ${sorted[sorted.length - 1]}`;
+      };
+      switch (this.vaultMode) {
+        case "attempts": return dateRange(this.state.attempts.map(item => formatTime(item.timestamp)));
+        case "rounds": return dateRange(this.state.rounds.map(item => formatTime(item.timestamp)));
+        case "daily_log": return dateRange(Object.keys(this.state.daily_log).sort());
+        case "papers": return dateRange(this.state.papers.map(item => item.created_at));
+        case "cards": return dateRange(this.state.cards.map(item => item.schedule.last_attempt_at).filter((item): item is string => Boolean(item)).map(item => formatTime(item)));
+        case "knowledge": return dateRange((this.state.knowledge.topics ?? []).map(item => item.created_at));
+        case "notebook":
+        case "paper": return paper ? dateRange([paper.created_at]) : "—";
+        case "questions":
+        case "paper_links":
+        case "config": return "当前快照，无记录时间";
+      }
+    })();
     this.bodyEl.innerHTML = collapsibleCard({
       id: "vault-card",
       title: "数据文件",
@@ -2295,7 +2340,7 @@ export class MistakeNotebookView extends ItemView {
         className: "mn-vault-paper-dropdown",
         searchable: true,
         align: "right",
-      }) : ""}</div><div class="mn-code-path"><code>${escapeHtml(content.path)}</code><div class="mn-button-row">${content.markdownPath ? linkButton({ label: "在 Obsidian 打开", attrs: 'id="mn-vault-open"' }) : ""}${linkButton({ label: "复制", attrs: 'id="mn-vault-copy"' })}</div></div><pre class="mn-code"><code>${escapeHtml(content.body || "（空文件）")}</code></pre>`,
+      }) : ""}</div><p class="mn-vault-summary" role="status" data-vault-summary><strong>备份范围：</strong>${escapeHtml(backupScope)}<br><strong>时间范围：</strong>${escapeHtml(backupRange)}</p><div class="mn-code-path"><code>${escapeHtml(content.path)}</code><div class="mn-button-row">${content.markdownPath ? linkButton({ label: "在 Obsidian 打开", attrs: 'id="mn-vault-open"' }) : ""}${linkButton({ label: "复制备份", attrs: 'id="mn-vault-copy"' })}</div></div><pre class="mn-code"><code>${escapeHtml(content.body || "（空文件）")}</code></pre>`,
     });
     this.bind("[data-vault-mode]", "click", (element) => {
       this.vaultMode = element.dataset.vaultMode as VaultMode;
@@ -2309,14 +2354,12 @@ export class MistakeNotebookView extends ItemView {
       new ConfirmActionModal(
         this.app,
         "清理无对应题目的历史作答？",
-        `将删除 ${orphanAttempts} 条找不到对应题目的作答记录，重算每日统计并移除对应的逐次错因；此操作无法撤销。`,
+        `可先取消并点上方「复制备份」保存当前作答记录。将删除 ${orphanAttempts} 条找不到对应题目的作答记录，重算每日统计并移除对应的逐次错因；此操作无法撤销。`,
         "清理作答",
-        () => {
-          void this.store.pruneOrphanAttempts().then(async (removed) => {
-            new Notice(`已清理 ${removed} 条无对应题目的历史作答`);
-            await this.reload();
-          }).catch((error: unknown) => new Notice(String(error), 8000));
-        },
+        () => this.store.pruneOrphanAttempts().then(async (removed) => {
+          new Notice(`已清理 ${removed} 条无对应题目的历史作答`);
+          await this.reload();
+        }),
         true,
       ).open();
     });
@@ -2329,7 +2372,7 @@ export class MistakeNotebookView extends ItemView {
     });
     this.bindOne("#mn-vault-copy", "click", () => {
       void navigator.clipboard.writeText(content.body).then(
-        () => new Notice("已复制到剪贴板"),
+        () => new Notice(`已复制备份：${backupScope}`),
         () => new Notice("复制失败，请选中内容后手动复制"),
       );
     });

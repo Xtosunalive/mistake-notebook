@@ -3,6 +3,7 @@ import type { TopicAnalysis } from "../adapters/topic-analysis";
 import { belongsTo, catalog, topicBranches, topics, UNCLASSIFIED } from "../domain/knowledge";
 import { tagQueueItems, type ReviewSessionItem } from "../domain/review-queue";
 import type { NotebookState, Paper, Question } from "../types";
+import { batchResultMessage, runBatch } from "./batch";
 import { escapeHtml, questionDisplayTitle } from "../utils";
 import { actionButton, appliedFilterTags, collapsibleCard, emptyState, filterPopover, iconButton, searchBox } from "./components";
 import { LibraryAnswers, type AnswerActions } from "./library-answers";
@@ -111,7 +112,7 @@ export class QuestionLibrary {
     const searchMatched = (question: Question) => {
       const key = this.query.trim().toLowerCase();
       if (!key) return true;
-      return [question.stem, numberFor(question), ...topics(question.tags), ...questionPapers.get(question.qid)]
+      return [question.title, question.stem, ...question.options, question.answer, question.explain, numberFor(question), ...topics(question.tags), ...questionPapers.get(question.qid)]
         .some(text => text.toLowerCase().includes(key));
     };
     const filterMatched = (question: Question, key: Filter) => key === "all" ? true
@@ -140,7 +141,7 @@ export class QuestionLibrary {
           placeholder: "输入搜条件或知识点…",
           searchLabel: "搜索筛选条件",
           queryLabel: "搜题目",
-          queryPlaceholder: "搜题干、卷子名…",
+          queryPlaceholder: "搜题干、选项、答案、解析、卷子名…",
           queryAriaLabel: "搜索题库",
           queryValue: this.query,
           count: appliedTags().length,
@@ -152,7 +153,7 @@ export class QuestionLibrary {
         <div class="mn-applied-tags" data-applied></div>
         <div class="mn-library-search-wrap">
           ${iconButton({ label: "搜索题库", icon: "search", attrs: "data-search-toggle aria-expanded=\"false\"" })}
-          ${searchBox({ attrs: "data-lib-query", value: this.query, placeholder: "搜题干、卷子名…", ariaLabel: "搜索题库", className: "mn-library-search" })}
+          ${searchBox({ attrs: "data-lib-query", value: this.query, placeholder: "搜题干、选项、答案、解析、卷子名…", ariaLabel: "搜索题库", className: "mn-library-search" })}
           ${iconButton({ label: "清空搜索", icon: "x", attrs: "data-search-clear" })}
         </div>
         <div class="mn-text-seg mn-library-view-seg" role="group" aria-label="题库看法">
@@ -270,7 +271,7 @@ export class QuestionLibrary {
       const table = collapsibleCard({ id: "lib-list", collapsed: actions.collapsed.has("lib-list"), className: "mn-library-table",
         headLead: `<label><input type="checkbox" data-all> ${selected.size ? `已选 ${selected.size} 题` : `全选 ${rows.length} 题`}</label>`,
         actions: `
-          ${job?.running ? '<span class="mn-topic-hint">AI 正在分析…</span>' : ""}
+          ${job?.running ? `<span class="mn-topic-hint">AI 正在分析…</span>${actionButton({ label: "取消分析", size: "sm", attrs: "data-ai-cancel" })}` : ""}
           <span class="mn-library-coverage">已分类 <span class="mn-num">${rows.length - visibleUncat}</span>，未分类 <span class="mn-num">${visibleUncat}</span></span>
           ${visibleUncat ? actionButton({ label: "AI 给题目分类", icon: "sparkles", size: "sm", variant: "primary", attrs: "data-ai" + (aiDisabled ? " disabled" : "") }) : ""}
         `,
@@ -308,12 +309,18 @@ export class QuestionLibrary {
         if (target.closest("[data-practice-point]")) actions.practice(due.map(item => ({ ...item, paperId: links.get(item.qid).paperId })));
         if (target.closest("[data-batch-remove]")) {
           new ConfirmActionModal(app, "移出分类？", `将清除所选 ${picked.length} 道题的知识点，保留题目和作答记录。`, "移出分类", async () => {
-            try {
-              for (const question of picked) await actions.save({ kind: "edit", qid: question.qid, previous: question.tags, tags: [] });
-            } catch (error) {
-              new Notice(error instanceof Error ? error.message : String(error));
-            }
+            const result = await runBatch(picked, question =>
+              actions.save({ kind: "edit", qid: question.qid, previous: question.tags, tags: [] }));
+            selected.clear();
+            result.failures.forEach(({ item }) => selected.add(item.qid));
+            draw();
+            new Notice(batchResultMessage("移出分类", result), 8000);
           }, true).open();
+        }
+        if (target.closest("[data-ai-cancel]")) {
+          actions.analysis.cancel(paper?.id || "");
+          actions.render();
+          return;
         }
         if (target.closest("[data-ai]")) {
           new TopicSuggestions(app, rows, catalog(state), actions.save, numberFor).open();

@@ -177,8 +177,8 @@ export class TopicManager extends AppModal {
     throw new Error(`知识点笔记保护已阻止本次变更：${detail}`);
   }
 
-  private commit(change: KnowledgeChange, path: string): void {
-    void this.apply(change, path).catch(error => new Notice(error.message));
+  private async commit(change: KnowledgeChange, path: string): Promise<void> {
+    await this.apply(change, path);
   }
 
   private renderTree(): void {
@@ -195,6 +195,8 @@ export class TopicManager extends AppModal {
     const row = (parent: HTMLElement, path: string) => {
       const button = parent.createEl("button", { cls: "mn-topic-node" });
       button.dataset.topic = path;
+      if (path && path !== UNCLASSIFIED) button.setAttribute("data-topic-node-menu", "");
+      if (path && path !== UNCLASSIFIED) button.setAttribute("aria-haspopup", "menu");
       button.title = path || "全部题目";
       button.setAttribute("aria-pressed", String(path === this.path));
       const icon = !path ? "layout-grid" : path === UNCLASSIFIED ? "inbox" : branches.has(path) ? "folder" : "tag";
@@ -207,6 +209,11 @@ export class TopicManager extends AppModal {
         if (event.detail === 0) tree.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus({ preventScroll: true });
       };
       if (path && path !== UNCLASSIFIED) button.oncontextmenu = event => this.menu(path, event);
+      if (path && path !== UNCLASSIFIED) button.onkeydown = event => {
+        if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
+        event.preventDefault();
+        this.menu(path, event);
+      };
     };
     const branch = (parent: HTMLElement, path: string) => {
       const children = branches.get(path);
@@ -256,17 +263,16 @@ export class TopicManager extends AppModal {
       "合并", () => this.commit({ kind: "merge", from, to }, to)).open();
   }
 
-  private menu(from: string, event: MouseEvent): void {
+  private menu(from: string, event: MouseEvent | KeyboardEvent): void {
     event.preventDefault();
     const targets = [...this.groups.keys()].filter(path => path && path !== UNCLASSIFIED && !belongsTo(path, from));
     const menu = new Menu().setUseNativeMenu(false);
     menu.addItem(item => item.setTitle("重命名或移动").setIcon("pencil").onClick(() => this.rename(from)));
     menu.addItem(item => item.setTitle("合并到…").setIcon("merge").setDisabled(!targets.length).onClick(() => this.merge(from)));
     const trigger = event.currentTarget as HTMLElement;
-    if (trigger.hasAttribute("data-topic-menu")) {
-      const rect = trigger.getBoundingClientRect();
-      menu.showAtPosition({ x: rect.right, y: rect.bottom, left: true }, trigger.ownerDocument);
-    } else menu.showAtMouseEvent(event);
+    if (!trigger) return;
+    const rect = trigger.getBoundingClientRect();
+    menu.showAtPosition({ x: rect.right, y: rect.bottom, left: true }, trigger.ownerDocument);
   }
 
   private select(path: string, preserve = false, keepScroll = false): void {
@@ -281,7 +287,7 @@ export class TopicManager extends AppModal {
     const group = this.groups.get(path);
     if (!preserve) this.questions = new TopicQuestions(this.state, group.questions, path, {
       edit: question => new TopicEditor(this.app, this.state, question, change => this.apply(change, path)).open(),
-      link: qids => new TopicPicker(this.app, catalog(this.state), target => this.commit({ kind: "add", path: target, qids }, target), false).open(),
+      link: qids => new TopicPicker(this.app, catalog(this.state), target => void this.commit({ kind: "add", path: target, qids }, target).catch(error => new Notice(error.message)), false).open(),
       unlink: qids => new ConfirmActionModal(this.app, "移出分类？", `将从 ${qids.length} 道题中移除「${path}」及其子知识点，保留题目和作答记录。`,
         "移出分类", () => this.commit({ kind: "remove", path, qids }, path), true).open(),
     });

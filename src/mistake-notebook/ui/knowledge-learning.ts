@@ -388,10 +388,7 @@ export class KnowledgeLearningView {
       "新建知识点笔记？",
       `将在 ${path} 新建并写入稳定 ID 元数据，不会改动题库或复习计划。`,
       "新建并打开",
-      () => {
-        this.confirmOpen = false;
-        void this.createNote();
-      },
+      () => this.createNote(),
     );
     modal.open();
     this.confirmOpen = true;
@@ -409,10 +406,7 @@ export class KnowledgeLearningView {
       "认领这篇笔记？",
       `将为 ${path} 写入或补齐稳定 ID 元数据；正文不会改动。`,
       "认领并打开",
-      () => {
-        this.confirmOpen = false;
-        void this.adoptNote(path);
-      },
+      () => this.adoptNote(path),
     );
     modal.open();
     this.confirmOpen = true;
@@ -430,8 +424,6 @@ export class KnowledgeLearningView {
       const file = await this.entry.createNote(this.entry.tag, topicNoteTemplate(this.entry.tag));
       await this.loadNote();
       await this.app.workspace.getLeaf("tab").openFile(file);
-    } catch (error) {
-      new Notice(`新建知识点笔记失败：${error instanceof Error ? error.message : String(error)}`);
     } finally {
       this.busy = false;
     }
@@ -444,8 +436,6 @@ export class KnowledgeLearningView {
       const file = await this.entry.adoptNote(this.entry.tag, path);
       await this.loadNote();
       await this.app.workspace.getLeaf("tab").openFile(file);
-    } catch (error) {
-      new Notice(`认领知识点笔记失败：${error instanceof Error ? error.message : String(error)}`);
     } finally {
       this.busy = false;
     }

@@ -1,6 +1,7 @@
 import { App, Notice, SuggestModal } from "obsidian";
 import { catalog, isCause, topicPath, topics, UNCLASSIFIED, type KnowledgeChange } from "../domain/knowledge";
 import type { Knowledge, NotebookState, Question } from "../types";
+import { batchResultMessage, runBatch } from "./batch";
 import { escapeHtml, questionDisplayTitle } from "../utils";
 import { actionButton } from "./components";
 import { AppModal } from "./modals";
@@ -136,9 +137,11 @@ export class TopicEditor extends AppModal {
 /** 批量手动标注：只从已有知识点里选，不在这里新建（新建只在管理知识点页顶部）。 */
 export class ManualTopicModal extends AppModal {
   private selected: string[];
+  private remaining: Question[];
 
   constructor(app: App, private state: NotebookState, private questions: Question[], private save: SaveKnowledge) {
     super(app, { size: "md", className: "mn-topic-editor" });
+    this.remaining = questions;
     const union = new Set<string>();
     this.questions.forEach(question => topics(question.tags).forEach(name => union.add(name)));
     this.selected = [...union];
@@ -148,8 +151,9 @@ export class ManualTopicModal extends AppModal {
     const names = catalog(this.state);
     this.setFrame({
       header: `<h2 class="mn-app-modal-title">手动标注知识点</h2>`,
-      body: `<p class="mn-topic-stem">已选 ${this.questions.length} 题，保存后都标成下面选中的知识点。</p>
+      body: `<p class="mn-topic-stem">已选 ${this.remaining.length} 题，保存后都标成下面选中的知识点。</p>
         <div class="mn-topic-choices" data-topics></div>
+        <p class="mn-topic-hint" role="status" data-batch-status></p>
         <p class="mn-topic-hint">只使用已有知识点；需要新分类请到「管理知识点」新增。</p>`,
       footer: actionButton({ label: "取消", attrs: "data-cancel" }) + actionButton({ label: "保存", variant: "primary", attrs: "data-save" }),
     });
@@ -173,16 +177,36 @@ export class ManualTopicModal extends AppModal {
     this.contentEl.querySelector<HTMLButtonElement>("[data-cancel]").onclick = () => this.close();
     const submit = this.contentEl.querySelector<HTMLButtonElement>("[data-save]");
     submit.onclick = async () => {
+      const status = this.contentEl.querySelector<HTMLElement>("[data-batch-status]");
+      const setControlsDisabled = (disabled: boolean) => {
+        this.contentEl.querySelectorAll<HTMLInputElement | HTMLButtonElement>("input, button").forEach(control => {
+          control.disabled = disabled;
+        });
+      };
       submit.disabled = true;
+      setControlsDisabled(true);
       try {
-        for (const question of this.questions) {
-          await this.save({ kind: "edit", qid: question.qid, tags: [...this.selected], previous: question.tags });
+        const result = await runBatch(this.remaining, question =>
+          this.save({ kind: "edit", qid: question.qid, tags: [...this.selected], previous: question.tags }));
+        if (!result.failures.length) {
+          this.close();
+          new Notice(`已为 ${result.succeeded.length} 题更新知识点`);
+          return;
         }
-        this.close();
+        this.remaining = result.failures.map(({ item }) => item);
+        if (status) {
+          status.setAttribute("role", "alert");
+          const reason = result.failures[0].error;
+          status.textContent = batchResultMessage("标注知识点", result) + (reason ? ` 最近错误：${reason}` : "");
+        }
       } catch (error) {
-        new Notice(error.message);
+        if (status) {
+          status.setAttribute("role", "alert");
+          status.textContent = error instanceof Error ? error.message : String(error);
+        }
       } finally {
         submit.disabled = false;
+        setControlsDisabled(false);
       }
     };
   }

@@ -583,7 +583,7 @@ test("首页队列口径：默认列表、状态筛选、标签/搜索交集与�
   ];
   state.questions = [
     { qid: "q1", question_no: 1, title: "t1", type: "single_choice", stem: "现在完成时 since 用法", stem_key: "k1", options: [], answer: "C", explain: "", tags: ["语法/时态"] },
-    { qid: "q2", question_no: 2, title: "t2", type: "single_choice", stem: "Bridge PASSIVE voice", stem_key: "k2", options: [], answer: "B", explain: "", tags: ["语法/被动"] },
+    { qid: "q2", question_no: 2, title: "t2", type: "single_choice", stem: "Bridge PASSIVE voice", stem_key: "k2", options: ["search-option"], answer: "search-answer", explain: "search-explain", tags: ["语法/被动"] },
     { qid: "q3", question_no: 3, title: "t3", type: "fill_blank", stem: "过去完成时 by then", stem_key: "k3", options: [], answer: "had done", explain: "", tags: ["语法/时态"] },
     { qid: "q4", question_no: 4, title: "t4", type: "fill_blank", stem: "已经掌握的题", stem_key: "k4", options: [], answer: "x", explain: "", tags: ["语法/时态"] },
     { qid: "q5", question_no: 5, title: "t5", type: "fill_blank", stem: "没有关联卷子的题", stem_key: "k5", options: [], answer: "x", explain: "", tags: ["语法/时态"] },
@@ -612,6 +612,8 @@ test("首页队列口径：默认列表、状态筛选、标签/搜索交集与�
     makeCard("q4", "mastered", addDays(today, 5), 0, false),
     makeCard("q5", "due", today, 0, true),
   ];
+  state.attempts.push({ ...attemptOf("q1", `${today}T10:00:00.000Z`, false, ["语法/时态"]), attempt_id: "search-attempt" });
+  state.knowledge.causes["search-attempt"] = ["search-cause"];
 
   const queue = buildReviewQueue(state);
   assert.deepEqual(queue.map((item) => item.qid), ["q1", "q2", "q3"], "队列排除已掌握与无关联卷子的卡片");
@@ -630,6 +632,10 @@ test("首页队列口径：默认列表、状态筛选、标签/搜索交集与�
   assert.deepEqual(filterQueueRows(state, "mastered", "all", "").map((row) => row.card.qid), ["q4"]);
   assert.deepEqual(filterQueueRows(state, "review", "语法/时态", "完成").map((row) => row.card.qid), ["q1", "q3"]);
   assert.deepEqual(filterQueueRows(state, "review", "all", "passive").map((row) => row.card.qid), ["q2"], "题干搜索不区分大小写");
+  assert.deepEqual(filterQueueRows(state, "review", "all", "search-option").map((row) => row.card.qid), ["q2"], "队列搜索覆盖选项");
+  assert.deepEqual(filterQueueRows(state, "review", "all", "search-answer").map((row) => row.card.qid), ["q2"], "队列搜索覆盖答案");
+  assert.deepEqual(filterQueueRows(state, "review", "all", "search-explain").map((row) => row.card.qid), ["q2"], "队列搜索覆盖解析");
+  assert.deepEqual(filterQueueRows(state, "review", "all", "search-cause").map((row) => row.card.qid), ["q1"], "队列搜索覆盖关联错因");
 
   assert.deepEqual(tagQueueItems(state, "语法/时态").map((item) => item.qid), ["q1", "q3"]);
   assert.deepEqual(priorityQueueItems(state, "leech", today).map((item) => item.qid), ["q1"]);
