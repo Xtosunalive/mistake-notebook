@@ -393,6 +393,51 @@ test("删除原卷保留带标签快照的作答，孤儿清理重写流水并�
   assert.equal(await store.pruneOrphanAttempts(), 0);
 });
 
+test("删除登记记录快照，原卷恢复后按条回填且冲突不覆盖", async () => {
+  const { adapter, files, open, store, paper, judge } = await withOneMistake();
+  const source = files.get(paper.path);
+  await judge(store);
+  await adapter.remove(paper.path);
+  await store.removeDeletedPaper(paper.path, paper.id, "2.7.1");
+
+  const afterDelete = (await open()).snapshot;
+  const records = JSON.parse(await adapter.read(store.path("deletion_registry.json"))).records;
+  assert.equal(afterDelete.papers.length, 0);
+  assert.equal(afterDelete.questions.length, 0);
+  assert.equal(afterDelete.cards.length, 0);
+  assert.equal(afterDelete.attempts.length, 2);
+  assert.equal(records.length, 1);
+  assert.equal(records[0].paper.id, paper.id);
+  assert.equal(records[0].source_version, "2.7.1");
+
+  const listed = await store.listDeletedPapers();
+  assert.equal(listed.length, 1);
+  assert.equal(listed[0].plan.valid, false);
+  await assert.rejects(store.restoreDeletedPaper(listed[0]), /原卷/);
+  await adapter.write(paper.path, source);
+
+  const ready = await store.listDeletedPapers();
+  assert.equal(ready[0].plan.valid, true);
+  const result = await store.restoreDeletedPaper(ready[0]);
+  assert.deepEqual([result.paper, result.questions, result.paper_links, result.cards], [1, 1, 1, 1]);
+  const restored = await open();
+  assert.equal(restored.snapshot.papers.length, 1);
+  assert.equal(restored.snapshot.questions.length, 1);
+  assert.equal(restored.snapshot.cards.length, 1);
+  assert.equal(restored.snapshot.attempts.length, 2);
+  assert.equal(restored.snapshot.attempts[0].attempt_id, afterDelete.attempts[0].attempt_id);
+  assert.deepEqual(JSON.parse(await adapter.read(store.path("deletion_registry.json"))).records, []);
+  assert.equal(files.get(paper.path), source);
+  await assert.rejects(store.restoreDeletedPaper(ready[0]), /登记已变化/);
+
+  await adapter.write(store.path("deletion_registry.json"), "{broken");
+  const { paper: second } = await restored.importPaper("另一卷", [question]);
+  await adapter.remove(second.path);
+  await assert.rejects(restored.removeDeletedPaper(second.path, second.id), /删除恢复登记无法更新/);
+  assert.equal(restored.snapshot.papers.length, 2);
+  assert.equal(await adapter.exists(second.path), false);
+});
+
 test("旧作答流水加载时按题目回填标签快照，并修正与流水不一致的每日统计", async () => {
   const { adapter, open, store } = await withOneMistake();
   const path = store.path("attempts.jsonl");

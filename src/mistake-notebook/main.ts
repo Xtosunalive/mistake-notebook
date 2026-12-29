@@ -31,7 +31,7 @@ export default class MistakeNotebookPlugin extends Plugin {
         "找不到「" + paper.title + "」。可先在数据文件页复制备份。清理将移除卷子和仅属于这份卷子的题目；作答历史会保留，可在数据文件页清理。若正在同步或移动，请取消。",
         "清理卷子", () => {
           if (this.store.dataFolder !== folder) return;
-          return this.store.removeDeletedPaper(path, paper.id);
+          return this.store.removeDeletedPaper(path, paper.id, this.manifest.version);
         }, true).open();
     }));
     this.registerView(VIEW_TYPE_MISTAKE_NOTEBOOK, (leaf) => new MistakeNotebookView(leaf, this.store, this.manifest.version));

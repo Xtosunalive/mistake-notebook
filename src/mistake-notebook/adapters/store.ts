@@ -93,6 +93,16 @@ import {
   scanDueCards,
 } from "../domain/scheduler";
 import {
+  applyDeletedPaperRestore,
+  createDeletedPaperRecord,
+  parseDeletionRegistry,
+  planDeletedPaperRestore,
+  serializeDeletionRegistryText,
+  type DeletedPaperRecord,
+  type DeletedPaperRestorePlan,
+  type DeletionRegistryParse,
+} from "../domain/deletion-recovery";
+import {
   DEFAULT_NOTEBOOK_TEMPLATE,
   DEFAULT_PAPER_TEMPLATE,
   NOTEBOOK_TEMPLATE_FILE,
@@ -341,6 +351,39 @@ export class MistakeNotebookStore {
     } catch (error) {
       throw new Error(`${path} 解析失败：${error instanceof Error ? error.message : String(error)}`);
     }
+  }
+
+  private async readDeletionRegistry(): Promise<DeletionRegistryParse> {
+    const path = this.path("deletion_registry.json");
+    if (!(await this.app.vault.adapter.exists(path))) return { records: [], errors: [] };
+    return parseDeletionRegistry(await this.app.vault.adapter.read(path));
+  }
+
+  private async deletionRegistryRaw(): Promise<string> {
+    const path = this.path("deletion_registry.json");
+    return await this.app.vault.adapter.exists(path) ? await this.app.vault.adapter.read(path) : "";
+  }
+
+  private sourceText(path: string): Promise<string | null> {
+    return (async () => {
+      if (!(await this.app.vault.adapter.exists(path))) return null;
+      try {
+        return await this.app.vault.adapter.read(path);
+      } catch {
+        return null;
+      }
+    })();
+  }
+
+  async listDeletedPapers(): Promise<Array<DeletedPaperRecord & { plan: DeletedPaperRestorePlan }>> {
+    return this.serialize(async () => {
+      const registry = await this.readDeletionRegistry();
+      if (registry.errors.length) throw new Error(registry.errors.join("；"));
+      return Promise.all(registry.records.map(async record => ({
+        ...record,
+        plan: planDeletedPaperRestore(this.state, record, await this.sourceText(record.paper.path)),
+      })));
+    });
   }
 
   private async ensureStorage(): Promise<void> {
@@ -752,16 +795,58 @@ export class MistakeNotebookStore {
     return true;
   }
 
-  async removeDeletedPaper(path: string, paperId: string): Promise<void> {
+  async removeDeletedPaper(path: string, paperId: string, sourceVersion = ""): Promise<void> {
     return this.serialize(async () => {
       if (!this.state.papers.some(paper => paper.id === paperId && paper.path === path)) return;
       if (await this.app.vault.adapter.exists(path)) return;
-      const next = { ...this.state };
+      const deletedAt = nowIso();
+      const record = createDeletedPaperRecord(this.state, paperId, deletedAt, sourceVersion);
+      if (!record) return;
+      const registry = await this.readDeletionRegistry();
+      if (registry.errors.length) throw new Error(`删除恢复登记无法更新：${registry.errors.join("；")}`);
+      const next = structuredClone(this.state);
       const result = reconcileMissingPapers(next, id => id !== paperId);
       if (result.removedPaperIds.length) {
         next.daily_log = rebuildDailyLog(next.attempts);
-        await this.persist(next);
+        const raw = await this.deletionRegistryRaw();
+        const records = [record, ...registry.records.filter(item => item.paper.id !== paperId)];
+        await this.persist(next, [], undefined, [], true, {
+          name: "deletion_registry",
+          before: hash16(raw),
+          text: serializeDeletionRegistryText(records),
+        });
       }
+    });
+  }
+
+  async restoreDeletedPaper(record: DeletedPaperRecord): Promise<{
+    paper: number; questions: number; paper_links: number; cards: number; unchanged: number;
+  }> {
+    return this.serialize(async () => {
+      const registry = await this.readDeletionRegistry();
+      if (registry.errors.length) throw new Error(`删除恢复登记无法读取：${registry.errors.join("；")}`);
+      const current = registry.records.find(item => item.paper.id === record.paper.id && item.deleted_at === record.deleted_at);
+      if (!current) throw new Error("删除登记已变化，请刷新后重新操作");
+      const source = await this.sourceText(record.paper.path);
+      const plan = planDeletedPaperRestore(this.state, record, source);
+      if (!plan.valid) throw new Error(plan.error);
+      const restored = applyDeletedPaperRestore(this.state, record, plan);
+      const raw = await this.deletionRegistryRaw();
+      const records = registry.records.filter(item => item.paper.id !== record.paper.id);
+      await this.persist(restored.next, [], undefined, [], true, {
+        name: "deletion_registry",
+        before: hash16(raw),
+        text: serializeDeletionRegistryText(records),
+      });
+      const unchanged = plan.paper.unchanged + plan.questions.unchanged
+        + plan.paper_links.unchanged + plan.cards.unchanged;
+      return {
+        paper: restored.paper.added,
+        questions: restored.questions.added,
+        paper_links: restored.paper_links.added,
+        cards: restored.cards.added,
+        unchanged,
+      };
     });
   }
 

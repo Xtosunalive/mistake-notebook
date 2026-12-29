@@ -181,3 +181,29 @@
   color: var(--mn-muted);
   font-size: var(--mn-font-sm);
 }
+
+.mn-deletion-list {
+  display: grid;
+  gap: 8px;
+}
+
+.mn-deletion-item {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border: var(--mn-line);
+  border-radius: var(--mn-radius-sm);
+  background: var(--mn-surface);
+}
+
+.mn-deletion-item strong {
+  color: var(--mn-text);
+  font-size: var(--mn-font-sm);
+}
+
+.mn-deletion-item span,
+.mn-deletion-item small {
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+  line-height: 1.5;
+}
