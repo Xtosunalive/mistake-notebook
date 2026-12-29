@@ -2099,7 +2099,6 @@ export class MistakeNotebookView extends ItemView {
 
   private manageTopics(): void {
     const manager = new TopicManager(this.app, this.state, this.knowledgeSaver(), () => this.state, () => this.store.stateRevision,
-      items => this.startReviewSubset(items),
       (tag, host, returnToManager) => this.mountLearning(tag, host, returnToManager, () => manager.close()),
       () => this.store.knowledgeNotePaths(),
       () => this.store.knowledgeNoteScan());

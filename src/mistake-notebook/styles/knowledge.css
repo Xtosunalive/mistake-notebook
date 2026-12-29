@@ -92,26 +92,78 @@
 }
 
 .mn-modal .mn-topic-choices button.mn-button[aria-pressed="true"],
-.mn-modal .mn-topic-choices button.mn-button[data-remove],
-.mn-modal button.mn-topic-node[aria-pressed="true"] {
+.mn-modal .mn-topic-choices button.mn-button[data-remove] {
   color: var(--mn-accent);
   background: var(--mn-accent-soft);
   font-weight: 600;
 }
 
+.modal:has(.mn-topic-manager) {
+  width: min(1032px, calc(100vw - 32px));
+}
+
+.modal:has(.mn-topic-manager) > .modal-header {
+  margin: 0;
+  padding: 0;
+  min-height: 0;
+}
+
+.mn-modal.mn-topic-manager {
+  container: topic-manager / inline-size;
+  background: var(--mn-surface);
+  color: var(--mn-text);
+  font-variant-numeric: tabular-nums;
+  height: min(710px, 84vh);
+  max-height: 84vh;
+}
+
 .mn-topic-manager > .mn-app-modal-body {
   display: grid;
-  grid-template-columns: minmax(0, 34%) minmax(0, 1fr);
-  height: min(55vh, 490px);
+  grid-template-columns: clamp(210px, 25%, 248px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   padding: 0;
   overflow: hidden;
 }
 
 .mn-topic-manager > .mn-app-modal-head {
-  min-height: 58px;
+  min-height: 68px;
 }
 
-.mn-topic-manager:has(.mn-learn-embedded) > .mn-app-modal-foot {
+.mn-modal.mn-topic-manager .mn-app-modal-title-row {
+  gap: 8px;
+}
+
+.mn-modal.mn-topic-manager .mn-app-modal-title-row h2 {
+  font-size: var(--mn-font-lg);
+}
+
+.mn-topic-manager [data-icon],
+.mn-topic-manager .mn-topic-node > span:first-child,
+.mn-topic-paper span:has(> svg) {
+  display: inline-flex;
+  flex: none;
+}
+
+.mn-topic-manager :is(.mn-app-modal-title-row, .mn-topic-heading, .mn-topic-paper, .mn-topic-node) svg {
+  width: 16px;
+  height: 16px;
+}
+
+.mn-topic-manager [data-icon="layers"] svg {
+  color: var(--mn-accent);
+  width: 24px;
+  height: 24px;
+}
+
+.mn-modal.mn-topic-manager button.mn-button[data-topic-ai] {
+  border: var(--mn-line);
+  background: var(--mn-surface);
+}
+
+.mn-modal.mn-topic-manager > .mn-app-modal-head button.mn-link-button[data-topic-directory],
+.mn-topic-batch[hidden],
+.mn-modal.mn-topic-manager .mn-topic-heading:has([aria-pressed="true"]) button.mn-link-button:not([data-topic-multi]),
+.mn-topic-heading [aria-pressed="true"] [data-icon] {
   display: none;
 }
 
@@ -121,25 +173,39 @@
   flex-direction: column;
   min-height: 0;
   min-width: 0;
-  padding: 16px 18px;
+  padding: 0 24px 14px;
 }
 
 .mn-topic-nav {
   border-right: var(--mn-line);
-  padding: 16px 12px;
-  gap: 10px;
+  padding: 20px 14px;
+  gap: 16px;
+  background: var(--mn-surface-alt);
 }
 
 .mn-topic-nav .mn-search-box {
   width: 100%;
   flex: none;
+  height: 38px;
+  border: var(--mn-line);
+  background: var(--mn-surface);
 }
 
 .mn-topic-tree,
 .mn-topic-list {
   overflow: auto;
   min-height: 0;
+  scrollbar-width: thin;
   overscroll-behavior: contain;
+}
+
+.mn-topic-list {
+  flex: 1 1 auto;
+}
+
+.mn-topic-divider {
+  border-top: var(--mn-line);
+  margin: 14px 8px;
 }
 
 .mn-topic-pager {
@@ -147,20 +213,27 @@
 }
 
 .mn-topic-tree details > div {
-  margin-left: 12px;
-  padding-left: 4px;
+  margin-left: 10px;
+  padding-left: 10px;
   border-left: var(--mn-line);
 }
 
+.mn-topic-tree details {
+  margin: 4px 0;
+}
+
+.mn-modal.mn-topic-manager > .mn-app-modal-head button.mn-link-button,
+.mn-modal.mn-topic-manager .mn-topic-heading button.mn-link-button,
 .mn-modal button.mn-topic-node,
-.mn-modal button.mn-topic-question {
+.mn-modal button.mn-topic-question,
+.mn-topic-item label {
   display: flex;
-  width: 100%;
+  align-items: center;
   height: auto;
-  min-height: var(--mn-button-height);
-  padding: 6px 8px;
-  gap: 6px;
-  justify-content: space-between;
+  min-height: 38px;
+  padding: 4px 8px;
+  gap: 8px;
+  justify-content: flex-start;
   border: 0;
   border-radius: var(--mn-radius-sm);
   background: transparent;
@@ -173,96 +246,243 @@
   cursor: pointer;
 }
 
+.mn-modal.mn-topic-manager .mn-topic-heading button.mn-link-button,
+.mn-modal.mn-topic-manager .mn-app-modal-title-row button.mn-link-button {
+  flex: none;
+  color: var(--mn-muted);
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.mn-modal button.mn-topic-node {
+  width: 100%;
+  gap: 10px;
+}
+
+.mn-topic-node svg,
+.mn-topic-paper svg {
+  color: var(--mn-muted);
+}
+
+.mn-topic-name {
+  flex: 1;
+  min-width: 0;
+}
+
 .mn-modal summary button.mn-topic-node {
   display: inline-flex;
   width: calc(100% - 18px);
   vertical-align: middle;
+  font-weight: 600;
+  padding-left: 2px;
 }
 
+.mn-modal.mn-topic-manager .mn-topic-heading button.mn-link-button:hover,
+.mn-modal.mn-topic-manager .mn-app-modal-title-row button.mn-link-button:hover,
 .mn-modal button.mn-topic-node:hover,
-.mn-modal button.mn-topic-question:hover {
+.mn-modal button.mn-topic-question:hover,
+.mn-topic-item label:hover,
+.mn-topic-item label:has(:checked) {
   background: var(--mn-hover);
+  color: var(--mn-text);
+}
+
+.mn-modal button.mn-topic-node[aria-pressed="true"] {
+  background: var(--mn-border);
+  font-weight: 600;
+}
+
+.mn-topic-node[aria-pressed="true"] svg {
+  color: var(--mn-accent);
+}
+
+.theme-dark .mn-topic-manager [data-icon="layers"] svg,
+.theme-dark .mn-topic-node[aria-pressed="true"] svg {
+  color: var(--mn-text);
+}
+
+.mn-topic-manager input[type="checkbox"] {
+  --checkbox-color: var(--mn-primary-bg);
+  --checkbox-color-hover: var(--mn-primary-bg-hover);
+  --checkbox-marker-color: var(--mn-primary-fg);
+  flex: none;
+  margin: 0;
 }
 
 .mn-topic-heading,
 .mn-topic-all,
-.mn-topic-item {
+.mn-topic-batch,
+.mn-topic-paper summary {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
 .mn-topic-heading {
-  flex-wrap: wrap;
+  min-height: 76px;
+  padding-left: 6px;
+  gap: 4px;
 }
 
 .mn-topic-heading strong {
-  flex: 1 1 112px;
   min-width: 0;
-  font-size: var(--mn-font-md);
-  overflow-wrap: anywhere;
+  font-size: var(--mn-font-lg);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.mn-topic-heading small {
+  flex: none;
+  margin: 0 auto 0 4px;
+  padding: 2px 6px;
+  background: var(--mn-subtle);
+  border-radius: var(--mn-radius-sm);
+}
+
+.mn-topic-questions:has(.mn-learn-host) {
+  padding-top: 14px;
+}
+
+.mn-topic-batch {
+  flex-wrap: wrap;
+  padding-top: 12px;
+  border-top: var(--mn-line);
 }
 
 .mn-topic-all {
-  padding: 12px 0;
-  border-bottom: var(--mn-line);
+  min-height: var(--mn-button-height);
+  cursor: pointer;
 }
 
-.mn-topic-item {
-  padding: 6px 0;
+.mn-topic-paper + .mn-topic-paper {
+  margin-top: 16px;
+}
+
+.mn-topic-paper summary {
+  background: var(--mn-subtle);
+  padding: 8px 12px;
+  border-radius: var(--mn-radius-sm);
+  font-size: var(--mn-font-sm);
+  font-weight: 600;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  list-style: none;
+}
+
+.mn-topic-paper summary span:last-child {
+  margin-left: auto;
+}
+
+.mn-topic-paper:not([open]) summary span:last-child {
+  transform: rotate(-90deg);
 }
 
 .mn-topic-item + .mn-topic-item {
   border-top: var(--mn-line);
 }
 
-.mn-modal button.mn-topic-question {
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
+.mn-modal button.mn-topic-question,
+.mn-topic-item label {
+  width: 100%;
+  gap: 14px;
+  min-height: 56px;
+  padding: 10px 12px;
+  font-size: var(--mn-font-md);
   line-height: 1.5;
   min-width: 0;
 }
 
-.mn-topic-question > :is(span, small) {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.mn-topic-question-text {
+  flex: 1;
+  min-width: 0;
+  text-wrap: pretty;
 }
 
-.mn-topic-question > small {
-  color: var(--mn-muted);
-  font-size: var(--mn-font-xs);
+.mn-topic-item small {
+  min-width: 18px;
+  text-align: center;
 }
 
 .mn-topic-selected {
   margin-right: auto;
 }
 
-@media (max-width: 620px) {
-  .mn-topic-manager > .mn-app-modal-body {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: 35% 65%;
-    height: 60vh;
+@container topic-manager (max-width: 720px) {
+  .mn-topic-manager > .mn-app-modal-head {
+    padding: 0 40px 0 6px;
+    min-height: 58px;
   }
 
-  .mn-topic-heading strong {
-    flex-basis: 100%;
+  .mn-modal.mn-topic-manager .mn-app-modal-title-row {
+    gap: 4px;
+  }
+
+  .mn-modal.mn-topic-manager .mn-app-modal-title-row h2 {
+    font-size: var(--mn-font-md);
+  }
+
+  .mn-topic-manager [data-icon="layers"],
+  .mn-topic-manager [data-create-topic] span:last-child,
+  .mn-topic-manager:not(.is-directory-open) .mn-topic-nav,
+  .mn-topic-manager.is-directory-open .mn-topic-questions {
+    display: none;
+  }
+
+  .mn-modal.mn-topic-manager > .mn-app-modal-head button.mn-link-button[data-topic-directory] {
+    display: flex;
+  }
+
+  .mn-topic-manager > .mn-app-modal-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .mn-topic-heading {
+    min-height: 64px;
+    gap: 2px;
   }
 
   .mn-topic-nav {
     border-right: 0;
-    border-bottom: var(--mn-line);
   }
 
-  .mn-topic-manager > .mn-app-modal-foot {
-    padding: 8px;
-    flex-wrap: wrap;
-  }
-
-  .mn-topic-nav,
   .mn-topic-questions {
-    padding: 10px 12px;
+    padding: 0 12px 10px;
+  }
+
+  .mn-modal.mn-topic-manager button.mn-link-button,
+  .mn-modal button.mn-topic-node,
+  .mn-topic-paper summary,
+  .mn-topic-all {
+    min-height: 44px;
+  }
+
+  .mn-modal.mn-topic-manager button.mn-button,
+  .mn-modal.mn-topic-manager .mn-topic-heading button.mn-link-button {
+    padding-inline: 6px;
+    gap: 4px;
+  }
+
+  .mn-modal.mn-topic-manager button.mn-button[data-create-topic] {
+    height: 36px;
+    width: 36px;
+  }
+
+  .mn-modal button.mn-topic-question,
+  .mn-topic-item label {
+    padding-inline: 6px;
+    gap: 10px;
+  }
+
+  .mn-topic-batch {
+    gap: 4px;
+  }
+}
+
+@container topic-manager (max-width: 360px) {
+  .mn-topic-heading [data-icon="book-open"],
+  .mn-topic-heading [data-icon="square-check-big"],
+  .mn-topic-manager [data-icon="sparkles"] {
+    display: none;
   }
 }

@@ -1,14 +1,14 @@
 import { App, Menu, Notice, Scope, setIcon } from "obsidian";
-import { belongsTo, catalog, topicIndex, topicPath, topics, UNCLASSIFIED, type KnowledgeChange } from "../domain/knowledge";
-import { buildReviewQueue, type ReviewSessionItem } from "../domain/review-queue";
-import type { NotebookState, Question } from "../types";
-import { escapeHtml, questionDisplayTitle } from "../utils";
-import { actionButton, linkButton, searchBox } from "./components";
+import { belongsTo, catalog, topicIndex, topicPath, UNCLASSIFIED, type KnowledgeChange } from "../domain/knowledge";
+import type { NotebookState } from "../types";
+import { escapeHtml } from "../utils";
+import { actionButton, iconButton, linkButton, searchBox } from "./components";
 import { AppModal, ConfirmActionModal } from "./modals";
 import { planKnowledgeChangeNotes } from "../domain/knowledge-learning";
 import { TopicEditor, TopicPicker, type SaveKnowledge } from "./topic-editor";
 import { KnowledgeLearningView } from "./knowledge-learning";
-import { pagerHtml, paginate, pagerStep, type PageState } from "./paging";
+import { TopicQuestions } from "./topic-questions";
+import { TopicSuggestions } from "./topic-suggestions";
 
 type KnowledgeNotePaths = () => Promise<string[]>;
 type KnowledgeNoteScan = () => Promise<Array<{ file_path: string; note_id: string | null; topic_id: string | null; topic_path: string | null }>>;
@@ -20,7 +20,7 @@ class PathEditor extends AppModal {
 
   onOpen(): void {
     this.setFrame({
-      header: `<h2 class="mn-app-modal-title">${this.original ? "改名字或位置" : "新建知识点"}</h2>`,
+      header: `<h2 class="mn-app-modal-title">${this.original ? "重命名或移动" : "新建知识点"}</h2>`,
       body: `<label>知识点名称<input class="mn-topic-input" type="text" placeholder="英语/语法/时态" value="${escapeHtml(this.original)}"></label>
         <p class="mn-topic-hint">用 / 分隔层级。${this.original ? "子知识点和关联题目会一起移动。" : ""}</p>`,
       footer: actionButton({ label: "取消", attrs: "data-cancel" }) + actionButton({ label: "保存", variant: "primary", attrs: "data-save" }),
@@ -46,27 +46,27 @@ class PathEditor extends AppModal {
 
 export class TopicManager extends AppModal {
   private path = "";
-  private selected = new Set<string>();
+  private questions: TopicQuestions;
   private collapsed = new Set<string>();
   private groups: ReturnType<typeof topicIndex>;
   private saving = false;
   private learning: KnowledgeLearningView | null = null;
   private openedToken = Number.MIN_SAFE_INTEGER;
-  private pageState: PageState = { page: 0, size: 0 };
   private resizeHandler: (() => void) | null = null;
   private resizeTimer: number | null = null;
 
   constructor(app: App, private state: NotebookState, private save: SaveKnowledge,
     private latest: () => NotebookState,
-    private stateToken: () => number, private practice: (items: ReviewSessionItem[]) => void,
+    private stateToken: () => number,
     private learn: (tag: string, host: HTMLElement, returnToManager: () => void) => KnowledgeLearningView = () => { throw new Error("学习卡未接入"); },
     private notePaths: KnowledgeNotePaths = () => Promise.reject(new Error("笔记路径预检未接入")),
     private noteScan: KnowledgeNoteScan = () => Promise.reject(new Error("笔记身份预检未接入"))) {
     super(app, { size: "lg", className: "mn-topic-manager" });
     this.scope = new Scope(this.scope);
     this.scope.register([], "Escape", event => {
-      if (!this.learning) return;
-      this.learning.trapKeys(event);
+      if (this.contentEl.hasClass("is-directory-open")) this.showDirectory(false);
+      else if (this.learning) this.learning.trapKeys(event);
+      else if (!this.questions?.cancelMulti()) return;
       return false;
     });
     this.openedToken = this.stateToken();
@@ -74,29 +74,35 @@ export class TopicManager extends AppModal {
 
   onOpen(): void {
     this.setFrame({
-      header: `<div class="mn-app-modal-title-row"><h2 class="mn-app-modal-title">知识点管理</h2>
-        ${actionButton({ label: "＋ 新建知识点", attrs: "data-create-topic" })}</div>`,
-      body: `<aside class="mn-topic-nav">
+      header: `<div class="mn-app-modal-title-row">
+        <span data-icon="layers" aria-hidden="true"></span>
+        ${iconButton({ icon: "menu", label: "知识点目录", attrs: 'data-topic-directory aria-expanded="false"' })}
+        <h2 class="mn-app-modal-title">知识点管理</h2>
+        ${actionButton({ label: "AI 分类", icon: "sparkles", attrs: "data-topic-ai" })}
+        ${actionButton({ label: "新建知识点", icon: "plus", variant: "primary", attrs: 'data-create-topic aria-label="新建知识点"' })}</div>`,
+      body: `<aside class="mn-topic-nav" aria-label="知识点目录">
         ${searchBox({ attrs: "data-find-topic", placeholder: "搜索知识点", ariaLabel: "搜索知识点" })}
         <div class="mn-topic-tree"></div></aside><section class="mn-topic-questions"></section>`,
-      footer: `<span class="mn-topic-selected" aria-live="polite"></span>
-        ${actionButton({ label: "移出分类", attrs: "data-unlink" })}
-        ${actionButton({ label: "关联知识点", variant: "primary", attrs: "data-link" })}`,
     });
-    setIcon(this.contentEl.querySelector(".mn-search-box-icon"), "search");
+    this.icons(this.contentEl);
+    this.contentEl.querySelector<HTMLButtonElement>("[data-topic-directory]").onclick = () => {
+      this.showDirectory(!this.contentEl.hasClass("is-directory-open"));
+    };
     this.contentEl.querySelector<HTMLInputElement>("[data-find-topic]").oninput = () => this.renderTree();
     this.contentEl.querySelector<HTMLButtonElement>("[data-create-topic]").onclick = () => {
       new PathEditor(this.app, "", path => this.apply({ kind: "create", path }, path)).open();
     };
-    this.contentEl.querySelector<HTMLButtonElement>("[data-link]").onclick = () => {
-      const qids = [...this.selected];
-      new TopicPicker(this.app, catalog(this.state), path => this.commit({ kind: "add", path, qids }, path), false).open();
-    };
-    this.contentEl.querySelector<HTMLButtonElement>("[data-unlink]").onclick = () => {
+    const ai = this.contentEl.querySelector<HTMLButtonElement>("[data-topic-ai]");
+    ai.disabled = !this.state.questions.length;
+    ai.onclick = () => {
+      if (!this.ready()) return;
       const path = this.path;
-      const qids = [...this.selected];
-      new ConfirmActionModal(this.app, "移出分类？", `将从 ${qids.length} 道题中移除「${path}」及其子知识点，保留题目和作答记录。`,
-        "移出分类", () => this.commit({ kind: "remove", path, qids }, path), true).open();
+      const missing = this.groups.get(UNCLASSIFIED).questions;
+      if (!missing.length) {
+        new Notice("所有题目都已分类");
+        return;
+      }
+      new TopicSuggestions(this.app, missing, catalog(this.state), change => this.apply(change, path), question => `#${question.question_no}`).open();
     };
     this.groups = topicIndex(this.state);
     this.select("");
@@ -105,10 +111,31 @@ export class TopicManager extends AppModal {
       this.resizeTimer = window.setTimeout(() => {
         this.resizeTimer = null;
         if (!this.contentEl.isConnected) return;
+        if (!this.contentEl.querySelector<HTMLElement>("[data-topic-directory]").getClientRects().length) this.showDirectory(false);
         if (!this.learning) this.select(this.path, true, true);
       }, 120);
     };
     window.addEventListener("resize", this.resizeHandler);
+  }
+
+  private icons(root: HTMLElement): void {
+    root.querySelectorAll<HTMLElement>("[data-icon]").forEach(element => setIcon(element, element.dataset.icon));
+  }
+
+  private ready(): boolean {
+    if (this.stateToken() === this.openedToken && !this.saving) return true;
+    new Notice("题库正在更新，请重新打开知识点管理");
+    return false;
+  }
+
+  private showDirectory(open: boolean): void {
+    const toggle = this.contentEl.querySelector<HTMLButtonElement>("[data-topic-directory]");
+    if (this.contentEl.hasClass("is-directory-open") === open) return;
+    this.contentEl.toggleClass("is-directory-open", open);
+    toggle.setAttribute("aria-expanded", String(open));
+    setIcon(toggle, open ? "arrow-left" : "menu");
+    if (open) this.contentEl.querySelector<HTMLElement>('.mn-topic-node[aria-pressed="true"]')?.focus();
+    else toggle.focus({ preventScroll: true });
   }
 
   onClose(): void {
@@ -170,9 +197,15 @@ export class TopicManager extends AppModal {
       button.dataset.topic = path;
       button.title = path || "全部题目";
       button.setAttribute("aria-pressed", String(path === this.path));
-      button.createSpan({ text: query ? button.title : button.title.split("/").pop() });
+      const icon = !path ? "layout-grid" : path === UNCLASSIFIED ? "inbox" : branches.has(path) ? "folder" : "tag";
+      setIcon(button.createSpan(), icon);
+      button.createSpan({ cls: "mn-topic-name", text: query ? button.title : button.title.split("/").pop() });
       button.createEl("small", { text: String(this.groups.get(path).questions.length) });
-      button.onclick = event => { event.preventDefault(); this.select(path); };
+      button.onclick = event => {
+        event.preventDefault();
+        this.select(path);
+        if (event.detail === 0) tree.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus({ preventScroll: true });
+      };
       if (path && path !== UNCLASSIFIED) button.oncontextmenu = event => this.menu(path, event);
     };
     const branch = (parent: HTMLElement, path: string) => {
@@ -191,6 +224,7 @@ export class TopicManager extends AppModal {
     };
     row(tree, "");
     row(tree, UNCLASSIFIED);
+    tree.createDiv({ cls: "mn-topic-divider" });
     if (query) {
       const results = [...branches.values()].flat().filter(path => path.toLowerCase().includes(query));
       for (const path of results) row(tree, path);
@@ -226,40 +260,48 @@ export class TopicManager extends AppModal {
     event.preventDefault();
     const targets = [...this.groups.keys()].filter(path => path && path !== UNCLASSIFIED && !belongsTo(path, from));
     const menu = new Menu().setUseNativeMenu(false);
-    menu.addItem(item => item.setTitle("改名字或位置").setIcon("pencil").onClick(() => this.rename(from)));
+    menu.addItem(item => item.setTitle("重命名或移动").setIcon("pencil").onClick(() => this.rename(from)));
     menu.addItem(item => item.setTitle("合并到…").setIcon("merge").setDisabled(!targets.length).onClick(() => this.merge(from)));
-    menu.showAtMouseEvent(event);
+    const trigger = event.currentTarget as HTMLElement;
+    if (trigger.hasAttribute("data-topic-menu")) {
+      const rect = trigger.getBoundingClientRect();
+      menu.showAtPosition({ x: rect.right, y: rect.bottom, left: true }, trigger.ownerDocument);
+    } else menu.showAtMouseEvent(event);
   }
 
   private select(path: string, preserve = false, keepScroll = false): void {
     this.learning = null;
-    const same = path === this.path;
-    if (!preserve) this.selected.clear();
-    if (!preserve || !same) this.pageState.page = 0;
+    const directoryOpen = this.contentEl.hasClass("is-directory-open");
+    if (!preserve) this.showDirectory(false);
+    const pane = this.contentEl.querySelector<HTMLElement>(".mn-topic-questions");
+    const scrollTop = preserve ? pane.querySelector(".mn-topic-list")?.scrollTop ?? 0 : 0;
     this.path = path;
     this.renderTree();
-    if (!keepScroll) this.contentEl.querySelector<HTMLElement>('.mn-topic-node[aria-pressed="true"]')?.scrollIntoView({ block: "nearest" });
+    if (!keepScroll || directoryOpen) this.contentEl.querySelector<HTMLElement>('.mn-topic-node[aria-pressed="true"]')?.scrollIntoView({ block: "nearest" });
     const group = this.groups.get(path);
-    const ids = new Set(group.questions.map(q => q.qid));
-    const items = buildReviewQueue(this.state).filter(item => ids.has(item.qid));
-    const rate = group.total ? `，历史错误率 ${Math.round(100 * group.wrong / group.total)}%` : "";
-    const pane = this.contentEl.querySelector<HTMLElement>(".mn-topic-questions");
+    if (!preserve) this.questions = new TopicQuestions(this.state, group.questions, path, {
+      edit: question => new TopicEditor(this.app, this.state, question, change => this.apply(change, path)).open(),
+      link: qids => new TopicPicker(this.app, catalog(this.state), target => this.commit({ kind: "add", path: target, qids }, target), false).open(),
+      unlink: qids => new ConfirmActionModal(this.app, "移出分类？", `将从 ${qids.length} 道题中移除「${path}」及其子知识点，保留题目和作答记录。`,
+        "移出分类", () => this.commit({ kind: "remove", path, qids }, path), true).open(),
+    });
     const leaf = path && path !== UNCLASSIFIED && ![...this.groups.keys()].some(other => other.startsWith(path + "/"));
-    const learnEntry = leaf ? linkButton({ label: "学习这个知识点", attrs: "data-topic-learn" }) : "";
+    const learnEntry = leaf ? linkButton({ label: "笔记", icon: "book-open", attrs: 'data-topic-learn aria-label="知识点笔记"' }) : "";
     pane.innerHTML = `<div class="mn-topic-heading">
-      <strong>${escapeHtml(path || "全部题目")}</strong>
+      <strong title="${escapeHtml(path)}">${escapeHtml(path.split("/").pop() || "全部题目")}</strong>
+      <small>${group.questions.length} 题</small>
       ${learnEntry}
-      ${path && path !== UNCLASSIFIED ? linkButton({ label: "改名字或位置", attrs: "data-topic-rename" }) + linkButton({ label: "合并到…", attrs: "data-topic-merge" }) : ""}
-      ${actionButton({ label: items.length ? `练习 ${items.length} 题` : "暂无待复习题", attrs: "data-practice-topic" + (items.length ? "" : " disabled") })}
-    </div>
-    <label class="mn-topic-all"><input type="checkbox" data-select-all ${ids.size ? "" : "disabled"}>${ids.size ? `全选 ${ids.size} 题` : "全选"}${rate}</label>
-    <div class="mn-topic-list"></div><div class="mn-topic-pager"></div>`;
+      ${linkButton({ label: "多选", icon: "square-check-big", attrs: "data-topic-multi" })}
+      ${path && path !== UNCLASSIFIED ? iconButton({ icon: "ellipsis", label: "更多知识点操作", attrs: 'data-topic-menu aria-haspopup="menu"' }) : ""}
+    </div>`;
+    this.icons(pane);
+    this.questions.mount(pane);
+    pane.querySelector(".mn-topic-list").scrollTop = scrollTop;
+    const menu = pane.querySelector<HTMLButtonElement>("[data-topic-menu]");
+    if (menu) menu.onclick = event => this.menu(path, event);
     const learn = pane.querySelector<HTMLButtonElement>("[data-topic-learn]");
     if (learn) learn.onclick = (event: MouseEvent) => {
-      if (this.stateToken() !== this.openedToken || this.saving) {
-        new Notice("题库正在更新，请重新打开知识点管理");
-        return;
-      }
+      if (!this.ready()) return;
       const scrollTop = pane.querySelector(".mn-topic-list")?.scrollTop ?? 0;
       event.preventDefault();
       learn.blur();
@@ -274,70 +316,5 @@ export class TopicManager extends AppModal {
       this.learning = this.learn(path, host, returnToManager);
       host.querySelector<HTMLElement>("#mn-learn-title")?.focus({ preventScroll: true });
     };
-    const rename = pane.querySelector<HTMLButtonElement>("[data-topic-rename]");
-    if (rename) rename.onclick = () => this.rename(path);
-    const merge = pane.querySelector<HTMLButtonElement>("[data-topic-merge]");
-    if (merge) merge.onclick = () => this.merge(path);
-    pane.querySelector<HTMLButtonElement>("[data-practice-topic]").onclick = () => {
-      if (this.stateToken() !== this.openedToken || this.saving) {
-        new Notice("题库正在更新，请重新打开知识点管理");
-        return;
-      }
-      this.close();
-      this.practice(items);
-    };
-    const list = pane.querySelector<HTMLElement>(".mn-topic-list");
-    const pager = pane.querySelector<HTMLElement>(".mn-topic-pager");
-    const renderRows = () => {
-      const slice = paginate(group.questions, this.pageState, list, { row: 51, rowNarrow: 74, reserve: 64 });
-      list.empty();
-      for (const question of slice.items) this.addRow(list, question);
-      pager.innerHTML = pagerHtml("data-topic-page", slice);
-      if (!ids.size) {
-        const empty = path === UNCLASSIFIED ? "所有题目都已分类" : "在「全部题目」中勾选题目，再点「关联知识点」。";
-        list.createDiv({ cls: "mn-topic-hint", text: path && this.state.questions.length ? empty : "请先导入卷子或新增题目" });
-      }
-    };
-    pager.onclick = event => {
-      const step = pagerStep(event, "data-topic-page");
-      if (!step) return;
-      this.pageState.page += step;
-      renderRows();
-      this.updateSelection();
-    };
-    renderRows();
-    const all = pane.querySelector<HTMLInputElement>("[data-select-all]");
-    all.onchange = () => {
-      this.selected = all.checked ? new Set(ids) : new Set();
-      list.querySelectorAll<HTMLInputElement>("input").forEach(box => box.checked = all.checked);
-      this.updateSelection();
-    };
-    this.updateSelection();
-  }
-
-  private addRow(list: HTMLElement, question: Question): void {
-    const row = list.createDiv({ cls: "mn-topic-item" });
-    const box = row.createEl("input", { type: "checkbox" });
-    box.checked = this.selected.has(question.qid);
-    box.setAttribute("aria-label", "选中第 " + question.question_no + " 题");
-    box.onchange = () => {
-      if (box.checked) this.selected.add(question.qid);
-      else this.selected.delete(question.qid);
-      this.updateSelection();
-    };
-    const button = row.createEl("button", { cls: "mn-topic-question" });
-    button.createSpan({ text: question.question_no + ". " + questionDisplayTitle(question.stem) });
-    button.createEl("small", { text: topics(question.tags).join("、") || UNCLASSIFIED });
-    button.onclick = () => new TopicEditor(this.app, this.state, question, change => this.apply(change, this.path)).open();
-  }
-
-  private updateSelection(): void {
-    const size = this.selected.size;
-    const all = this.contentEl.querySelector<HTMLInputElement>("[data-select-all]");
-    all.checked = size > 0 && size === this.groups.get(this.path).questions.length;
-    all.indeterminate = size > 0 && !all.checked;
-    this.contentEl.querySelector(".mn-topic-selected").textContent = size ? `已选 ${size} 题` : "";
-    this.contentEl.querySelector<HTMLButtonElement>("[data-link]").disabled = !size;
-    this.contentEl.querySelector<HTMLButtonElement>("[data-unlink]").disabled = !size || !this.path || this.path === UNCLASSIFIED;
   }
 }
