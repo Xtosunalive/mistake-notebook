@@ -192,22 +192,7 @@
   color: var(--mn-text);
   font-size: var(--mn-font-sm);
   font-weight: 600;
-  white-space: nowrap;
-}
-
-/* 薄弱知识点名称即学习入口：沿用无框文字按钮，悬停才露出可点。 */
-.mn-root button.mn-weak-learn {
-  height: auto;
-  min-height: 0;
-  padding: 0;
-  color: var(--mn-text);
-  font-size: var(--mn-font-sm);
-  white-space: nowrap;
-}
-
-.mn-root button.mn-weak-learn:hover {
-  color: var(--mn-accent);
-  background: transparent;
+  overflow-wrap: anywhere;
 }
 
 .mn-weak-parent {
@@ -352,34 +337,12 @@
   border-radius: 0;
 }
 
-.mn-root .mn-analysis-action-row .mn-task-title-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
 .mn-root .mn-analysis-action-row .mn-task-title-line strong {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  font-size: var(--mn-font-md);
-  font-weight: 600;
-  white-space: normal;
-  overflow-wrap: anywhere;
+  font-size: var(--mn-font-sm);
 }
 
-.mn-analysis-tag-chip {
-  display: inline-flex;
-  align-items: center;
-  max-width: 160px;
-  padding: 0;
-  overflow: hidden;
-  color: var(--mn-muted);
-  font-size: var(--mn-font-xs);
-  font-weight: 500;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.mn-analysis-action-row .mn-task-src {
+  margin-left: 0;
 }
 
 .mn-root button.mn-task-row.mn-analysis-action-row:hover {

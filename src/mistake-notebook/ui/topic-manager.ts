@@ -1,6 +1,5 @@
-import { App, Menu, Notice, Scope, TFile, setIcon } from "obsidian";
-import { belongsTo, catalog, topicIndex, topicNoteTemplate, topicPath, topics, UNCLASSIFIED, type KnowledgeChange } from "../domain/knowledge";
-import type { TopicNoteSnapshot } from "../adapters/store";
+import { App, Menu, Notice, Scope, setIcon } from "obsidian";
+import { belongsTo, catalog, topicIndex, topicPath, topics, UNCLASSIFIED, type KnowledgeChange } from "../domain/knowledge";
 import { buildReviewQueue, type ReviewSessionItem } from "../domain/review-queue";
 import type { NotebookState, Question } from "../types";
 import { escapeHtml, questionDisplayTitle } from "../utils";
@@ -11,9 +10,6 @@ import { TopicEditor, TopicPicker, type SaveKnowledge } from "./topic-editor";
 import { KnowledgeLearningView } from "./knowledge-learning";
 import { pagerHtml, paginate, pagerStep, type PageState } from "./paging";
 
-type CreateTopicNote = (path: string, content: string) => Promise<TFile>;
-type ReadTopicNote = (path: string) => Promise<TopicNoteSnapshot>;
-type AdoptTopicNote = (path: string, filePath: string) => Promise<TFile>;
 type KnowledgeNotePaths = () => Promise<string[]>;
 type KnowledgeNoteScan = () => Promise<Array<{ file_path: string; note_id: string | null; topic_id: string | null; topic_path: string | null }>>;
 
@@ -64,9 +60,6 @@ export class TopicManager extends AppModal {
     private latest: () => NotebookState,
     private stateToken: () => number, private practice: (items: ReviewSessionItem[]) => void,
     private learn: (tag: string, host: HTMLElement, returnToManager: () => void) => KnowledgeLearningView = () => { throw new Error("学习卡未接入"); },
-    private createNote: CreateTopicNote = () => Promise.reject(new Error("知识点笔记创建未接入")),
-    private readNote: ReadTopicNote = () => Promise.reject(new Error("知识点笔记读取未接入")),
-    private adoptNote: AdoptTopicNote = () => Promise.reject(new Error("知识点笔记认领未接入")),
     private notePaths: KnowledgeNotePaths = () => Promise.reject(new Error("笔记路径预检未接入")),
     private noteScan: KnowledgeNoteScan = () => Promise.reject(new Error("笔记身份预检未接入"))) {
     super(app, { size: "lg", className: "mn-topic-manager" });
@@ -161,61 +154,6 @@ export class TopicManager extends AppModal {
     void this.apply(change, path).catch(error => new Notice(error.message));
   }
 
-  private async openTopicNote(path: string): Promise<void> {
-    try {
-      const snapshot = await this.readNote(path);
-      if (snapshot.state === "ready" || snapshot.state === "external") {
-        const file = this.app.vault.getAbstractFileByPath(snapshot.path || snapshot.preferred_path);
-        if (!(file instanceof TFile)) throw new Error(`未找到已关联笔记：${snapshot.path || snapshot.preferred_path}`);
-        this.close();
-        await this.app.workspace.getLeaf(false).openFile(file);
-        return;
-      }
-      if (snapshot.state === "unclaimed") {
-        const note = snapshot.unclaimed[0];
-        if (!note) throw new Error("发现待认领笔记，但未返回文件");
-        new ConfirmActionModal(this.app, "认领这篇笔记？",
-          `将为 ${note.file_path} 写入或补齐稳定 ID 元数据，正文不会改动。`,
-          "认领并打开", () => void this.adoptTopicNote(path, note.file_path)).open();
-        return;
-      }
-      if (snapshot.state === "conflict") {
-        new Notice(snapshot.conflicts.join("\n") || snapshot.message || "知识点笔记存在冲突");
-        return;
-      }
-      if (snapshot.state === "missing_registered") {
-        new Notice(`${snapshot.message || "登记的笔记文件已不在库中"}：${snapshot.path || snapshot.preferred_path}`);
-        return;
-      }
-      if (snapshot.state === "error") throw new Error(snapshot.message || "读取知识点笔记失败");
-      new ConfirmActionModal(this.app, "新建知识点笔记？",
-        `库里还没有「${path}」的笔记，将在 ${snapshot.preferred_path} 新建并写入稳定 ID 元数据。`,
-        "新建并打开", () => void this.createTopicNote(path)).open();
-    } catch (error) {
-      new Notice(`打开知识点笔记失败：${error instanceof Error ? error.message : String(error)}`);
-    }
-  }
-
-  private async createTopicNote(path: string): Promise<void> {
-    try {
-      const file = await this.createNote(path, topicNoteTemplate(path));
-      this.close();
-      await this.app.workspace.getLeaf(false).openFile(file);
-    } catch (error) {
-      new Notice(`新建知识点笔记失败：${error instanceof Error ? error.message : String(error)}`);
-    }
-  }
-
-  private async adoptTopicNote(path: string, notePath: string): Promise<void> {
-    try {
-      const file = await this.adoptNote(path, notePath);
-      this.close();
-      await this.app.workspace.getLeaf(false).openFile(file);
-    } catch (error) {
-      new Notice(`认领知识点笔记失败：${error instanceof Error ? error.message : String(error)}`);
-    }
-  }
-
   private renderTree(): void {
     const tree = this.contentEl.querySelector<HTMLElement>(".mn-topic-tree");
     const query = this.contentEl.querySelector<HTMLInputElement>("[data-find-topic]").value.trim().toLowerCase();
@@ -306,25 +244,31 @@ export class TopicManager extends AppModal {
     const items = buildReviewQueue(this.state).filter(item => ids.has(item.qid));
     const rate = group.total ? `，历史错误率 ${Math.round(100 * group.wrong / group.total)}%` : "";
     const pane = this.contentEl.querySelector<HTMLElement>(".mn-topic-questions");
-    // K01 管理入口：选中具体知识点时复用共享学习卡；目录分支只看笔记与题目，不硬凑对照。
-    const learnEntry = path && path !== UNCLASSIFIED ? linkButton({ label: "学习这个知识点", attrs: "data-topic-learn" }) : "";
+    const leaf = path && path !== UNCLASSIFIED && ![...this.groups.keys()].some(other => other.startsWith(path + "/"));
+    const learnEntry = leaf ? linkButton({ label: "学习这个知识点", attrs: "data-topic-learn" }) : "";
     pane.innerHTML = `<div class="mn-topic-heading">
       <strong>${escapeHtml(path || "全部题目")}</strong>
       ${learnEntry}
-      ${path && path !== UNCLASSIFIED ? linkButton({ label: "改名字或位置", attrs: "data-topic-rename" }) + linkButton({ label: "合并到…", attrs: "data-topic-merge" }) + linkButton({ label: "知识点笔记", attrs: "data-topic-note" }) : ""}
+      ${path && path !== UNCLASSIFIED ? linkButton({ label: "改名字或位置", attrs: "data-topic-rename" }) + linkButton({ label: "合并到…", attrs: "data-topic-merge" }) : ""}
       ${actionButton({ label: items.length ? `练习 ${items.length} 题` : "暂无待复习题", attrs: "data-practice-topic" + (items.length ? "" : " disabled") })}
     </div>
     <label class="mn-topic-all"><input type="checkbox" data-select-all ${ids.size ? "" : "disabled"}>${ids.size ? `全选 ${ids.size} 题` : "全选"}${rate}</label>
     <div class="mn-topic-list"></div><div class="mn-topic-pager"></div>`;
     const learn = pane.querySelector<HTMLButtonElement>("[data-topic-learn]");
-    if (learn) learn.onclick = () => {
+    if (learn) learn.onclick = (event: MouseEvent) => {
       if (this.stateToken() !== this.openedToken || this.saving) {
         new Notice("题库正在更新，请重新打开知识点管理");
         return;
       }
+      const scrollTop = pane.querySelector(".mn-topic-list")?.scrollTop ?? 0;
+      event.preventDefault();
+      learn.blur();
+      pane.empty();
       const host = pane.createDiv({ cls: "mn-learn-host" });
       const returnToManager = () => {
         this.select(path, true, true);
+        const list = pane.querySelector<HTMLElement>(".mn-topic-list");
+        if (list) list.scrollTop = scrollTop;
         this.contentEl.querySelector<HTMLElement>(".mn-topic-questions [data-topic-learn]")?.focus({ preventScroll: true });
       };
       this.learning = this.learn(path, host, returnToManager);
@@ -334,8 +278,6 @@ export class TopicManager extends AppModal {
     if (rename) rename.onclick = () => this.rename(path);
     const merge = pane.querySelector<HTMLButtonElement>("[data-topic-merge]");
     if (merge) merge.onclick = () => this.merge(path);
-    const note = pane.querySelector<HTMLButtonElement>("[data-topic-note]");
-    if (note) note.onclick = () => void this.openTopicNote(path);
     pane.querySelector<HTMLButtonElement>("[data-practice-topic]").onclick = () => {
       if (this.stateToken() !== this.openedToken || this.saving) {
         new Notice("题库正在更新，请重新打开知识点管理");

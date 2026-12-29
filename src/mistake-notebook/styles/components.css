@@ -148,7 +148,6 @@
   opacity: 0;
 }
 
-/* 待办任务行：无卡片边框的紧凑列表行，圆形勾选位 + 文本 + 到期胶囊 + 来源行。 */
 .mn-task-list {
   display: flex;
   flex-direction: column;
@@ -269,18 +268,6 @@
   font-size: var(--mn-font-task);
   line-height: 1.55;
   word-break: break-word;
-}
-
-.mn-task-due {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-left: 4px;
-  padding: 0;
-  color: var(--mn-muted);
-  font-size: var(--mn-font-xs);
-  line-height: 1.5;
-  white-space: nowrap;
 }
 
 .mn-task-src {

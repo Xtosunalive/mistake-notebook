@@ -67,7 +67,6 @@ import type {
   Question,
 } from "./types";
 import {
-  addDays,
   diffDays,
   escapeHtml,
   questionDisplayTitle,
@@ -1400,7 +1399,6 @@ export class MistakeNotebookView extends ItemView {
   /** 今日复习：操作行开始复习 + 下划线状态页签 + 筛选弹层（知识点树与题干搜索）+ 待复习列表。 */
   private renderHome(): void {
     if (!this.bodyEl) return;
-    const today = todayString();
     const index = queueIndex(this.state);
     const counts = queueCounts(this.state, index);
     const statusTabs: Array<{ key: QueueFilter; label: string; count: number }> = [
@@ -1582,14 +1580,13 @@ export class MistakeNotebookView extends ItemView {
         const links = index.links.get(card.qid) || [];
         const link = links[0];
         const paper = index.papers.get(link?.paper_id);
-        const overdue = card.in_notebook ? Math.max(0, diffDays(today, card.schedule.due_date)) : 0;
+        const source = [...topics(question.tags), paper?.title || "暂无关联卷子"].join("，");
         return taskRow({
           className: "mn-bank-row",
           leading: `<span class="mn-task-index">${question.question_no}</span>`,
           title: `<button class="mn-question-link" type="button" data-question-detail="${card.qid}" data-question-link-count="${links.length}">${escapeHtml(questionDisplayTitle(question.stem))}</button>`,
-          pills: overdue ? `<span class="mn-task-due is-overdue">逾期 ${overdue} 天</span>` : "",
           actions: `${iconButton({ icon: "history", label: "作答记录", size: "sm", attrs: `data-history="${card.qid}"` })}${iconButton({ icon: "notebook-pen", label: "去错题本", size: "sm", attrs: `data-go-notebook="${link?.paper_id || ""}|${card.qid}"` })}`,
-          meta: `${escapeHtml(paper?.title || "暂无关联卷子")}，到期 ${escapeHtml(card.schedule.due_date)}`,
+          meta: escapeHtml(source),
         });
       }).join("") + pagerHtml("data-home-page", slice) : listEmpty;
       this.bind("[data-home-page]", "click", (_element, event) => {
@@ -2104,9 +2101,6 @@ export class MistakeNotebookView extends ItemView {
     const manager = new TopicManager(this.app, this.state, this.knowledgeSaver(), () => this.state, () => this.store.stateRevision,
       items => this.startReviewSubset(items),
       (tag, host, returnToManager) => this.mountLearning(tag, host, returnToManager, () => manager.close()),
-      (path, content) => this.store.createTopicNote(path, content),
-      path => this.store.readTopicNote(path),
-      (path, filePath) => this.store.adoptTopicNote(path, filePath),
       () => this.store.knowledgeNotePaths(),
       () => this.store.knowledgeNoteScan());
     manager.open();
@@ -2123,6 +2117,17 @@ export class MistakeNotebookView extends ItemView {
       save: this.knowledgeSaver(),
       detail: (id, paperId) => this.openQuestionDetail(id, paperId),
       practice: items => this.startReviewSubset(items),
+      collapsed: this.collapsedCards,
+      history: qid => this.openHistory(qid),
+      learn: (question, attempt, tag) => this.openLearning({ source: "detail", inlineFeedback: true, question, attempt, tag }),
+      answer: async (question, paperId, answer) => {
+        if (folder !== this.store.dataFolder || !this.rootEl || this.question(question.qid) !== question) throw new Error("题库已更新，请重新打开");
+        const result = gradeAnswer(question, answer);
+        if (result.skipped) throw new Error("先填写答案再提交");
+        const attempt = await this.store.judge(question.qid, paperId, result.ok, answer, "auto");
+        void this.refreshDataFingerprint();
+        return attempt;
+      },
       edit: question => new QuestionEditor(this.app, async input => {
         if (folder !== this.store.dataFolder || !this.rootEl) throw new Error("当前题库已切换，请重新打开");
         await this.store.saveQuestion(input, question);
@@ -2205,11 +2210,6 @@ export class MistakeNotebookView extends ItemView {
       selectedDay: this.analysisRange <= 30 ? this.selectedDay : null,
       collapsed: this.collapsedCards,
       practice: items => this.startReviewSubset(items),
-      learn: tag => this.openLearning({
-        source: "analysis",
-        tag,
-        range: { start: this.selectedDay || addDays(today, 1 - this.analysisRange), end: this.selectedDay || today, days: this.analysisRange },
-      }),
       clearDay: () => {
         this.selectedDay = null;
         this.analysisCards.resetTagPage();
