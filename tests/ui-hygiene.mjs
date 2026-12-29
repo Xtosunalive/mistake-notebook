@@ -192,6 +192,21 @@ test("读取与后台扫描失败都有就近重试", () => {
   assert.match(view, /this\.scanError = error instanceof Error/);
 });
 
+test("错题本独立注册，启动和冒烟只使用自己的数据目录", () => {
+  const manifest = JSON.parse(readFileSync(join(root, "manifest.json"), "utf8"));
+  const sample = join(root, "obsidian-sample-vault");
+  const enabled = JSON.parse(readFileSync(join(sample, ".obsidian/community-plugins.json"), "utf8"));
+  assert.equal(manifest.id, "mistake-notebook");
+  assert.deepEqual(enabled.filter(id => id.endsWith(manifest.id)), [manifest.id]);
+  assert.match(settings, /DEFAULT_DATA_FOLDER = "\.mistake-notebook\/english-srs"/);
+  const loading = pluginMain.slice(pluginMain.indexOf("async loadSettings()"), pluginMain.indexOf("async updateSettings("));
+  assert.match(loading, /\.\.\.DEFAULT_SETTINGS, \.\.\.saved/);
+  assert.doesNotMatch(loading, /vault\.adapter|saveData\(/);
+  const folders = readdirSync(sample).filter(name => existsSync(join(sample, name, "english-srs")));
+  assert.deepEqual(folders, [`.${manifest.id}`]);
+  assert.deepEqual([...smokeScript.matchAll(/obsidian-sample-vault\/(\.[^/"\s]+)\/english-srs/g)].map(match => match[1]), [`.${manifest.id}`]);
+});
+
 test("视觉冒烟还原样例库后关闭恢复期确认框", () => {
   assert.match(
     smokeScript,
