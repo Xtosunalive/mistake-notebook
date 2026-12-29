@@ -26,7 +26,7 @@ import {
   liveStatus,
   scanDueCards,
 } from "../src/mistake-notebook/domain/scheduler";
-import { displayAnswer, generateNotebookMarkdown, generatePaperMarkdown, questionHeading } from "../src/mistake-notebook/adapters/markdown";
+import { displayAnswer, generateNotebookMarkdown, generatePaperMarkdown, generatePracticePackageMarkdown, questionHeading } from "../src/mistake-notebook/adapters/markdown";
 import { DEFAULT_REVIEW_CONFIG } from "../src/mistake-notebook/settings";
 import type { Attempt, Knowledge, NotebookState, Question, RoundLog } from "../src/mistake-notebook/types";
 import { addDays, emptyState, hash16, joinPath, pruneOrphanAttempts, rebuildDailyLog, reconcileMissingPapers, safeFileName, stemKey, stripBom } from "../src/mistake-notebook/utils";
@@ -318,6 +318,36 @@ test("指标、错误分布与 Markdown 双向链接", () => {
   assert.ok(clearedMd.includes("## 巩固中（"));
   assert.ok(clearedMd.includes("多次答错"));
   assert.ok(clearedMd.includes("- [ ] [[04-项目/英语/试卷/周测#^q01-0001|Q1 现在完成时]]"));
+});
+
+test("重练包分离学生卷和答案解析，保留题库身份与原卷来源", () => {
+  const q: Question = {
+    qid: "q-1", question_no: 1, title: "现在完成时", type: "single_choice", stem: "He ___ since 2020.", stem_key: stemKey("He ___ since 2020."),
+    options: ["A. lives", "B. has lived"], answer: "B", explain: "since 加过去时间点。", tags: ["语法/时态"],
+  };
+  const paper = { id: "p1", title: "周测", path: "04-项目/英语/试卷/周测.md", nb_path: "04-项目/英语/试卷/周测-错题本.md", created_at: today, markdown_contract: "structured" as const };
+  const link = { paper_id: paper.id, qid: q.qid, order: 1, local_block_id: "q01-0001" };
+  const pack = generatePracticePackageMarkdown({
+    title: "薄弱知识点重练",
+    scope_label: "周测 语法/时态",
+    generated_at: `${today}T10:00:00.000Z`,
+    entries: [{ question: q, paper, link }],
+    student_path: "04-项目/英语/试卷/重练包/薄弱知识点重练.md",
+    answer_path: "04-项目/英语/试卷/重练包/薄弱知识点重练-答案解析.md",
+  });
+  assert.ok(pack.student.includes("schema: \"mistake-notebook-practice-v1\""));
+  assert.ok(pack.student.includes("kind: \"student_paper\""));
+  assert.ok(pack.student.includes("### P01 现在完成时"));
+  assert.ok(pack.student.includes("题库ID：`q-1`"));
+  assert.ok(pack.student.includes("[[04-项目/英语/试卷/周测#^q01-0001|周测 Q1]]"));
+  assert.ok(pack.student.includes("- B. has lived"));
+  assert.ok(pack.student.includes("**作答：** ______"));
+  assert.ok(!pack.student.includes("**答案：** B"));
+  assert.ok(!pack.student.includes("**解析：** since"));
+  assert.ok(pack.answers.includes("kind: \"answer_key\""));
+  assert.ok(pack.answers.includes("**答案：** B"));
+  assert.ok(pack.answers.includes("**解析：** since 加过去时间点。"));
+  assert.ok(pack.answers.includes("[[04-项目/英语/试卷/重练包/薄弱知识点重练|学生卷]]"));
 });
 
 test("答对巩固按艾宾浩斯阶梯拉长间隔，巩固次数用完转掌握", () => {

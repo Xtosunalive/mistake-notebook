@@ -26,6 +26,7 @@ interface LibraryActions extends AnswerActions {
   detail: (qid: string, paperId?: string) => void;
   practice: (items: ReviewSessionItem[]) => void;
   choosePaper: (id: string) => void;
+  createPracticePack: (title: string, scopeLabel: string, qids: string[]) => Promise<{ studentPath: string; answerPath: string; count: number }>;
 }
 
 class ScopePicker extends FuzzySuggestModal<string> {
@@ -259,6 +260,7 @@ export class QuestionLibrary {
       }
       const start = slice.page * slice.size;
       const picked = rows.filter(question => selected.has(question.qid));
+      let exporting = false;
       const due = this.path && this.path !== UNCLASSIFIED ? tagQueueItems(state, this.path).filter(item => visible.has(item.qid)) : [];
       const visibleUncat = rows.filter(question => !topics(question.tags).length).length;
       const aiDisabled = Boolean(job?.running);
@@ -267,6 +269,7 @@ export class QuestionLibrary {
           ${actionButton({ label: "移出分类", size: "sm", attrs: "data-batch-remove" })}
           ${actionButton({ label: "手动标注知识点", size: "sm", attrs: "data-batch-manual" })}
           ${actionButton({ label: `练习 ${picked.length} 题`, variant: "primary", size: "sm", attrs: "data-practice" })}
+          ${actionButton({ label: `生成重练包`, size: "sm", attrs: "data-practice-pack" + (exporting ? " disabled" : "") })}
           ${actionButton({ label: "取消选择", size: "sm", attrs: "data-batch-cancel" })}</div>` : "";
       const table = collapsibleCard({ id: "lib-list", collapsed: actions.collapsed.has("lib-list"), className: "mn-library-table",
         headLead: `<label><input type="checkbox" data-all> ${selected.size ? `已选 ${selected.size} 题` : `全选 ${rows.length} 题`}</label>`,
@@ -298,7 +301,7 @@ export class QuestionLibrary {
           draw();
         };
       }
-      results.onclick = event => {
+    results.onclick = async event => {
         const target = event.target as HTMLElement;
         if (target.closest("[data-batch-cancel]")) {
           selected.clear();
@@ -306,6 +309,22 @@ export class QuestionLibrary {
           return;
         }
         if (target.closest("[data-practice]")) actions.practice(practiceItems(picked));
+        if (target.closest("[data-practice-pack]") && !exporting) {
+          exporting = true;
+          const packTitle = byPaper && paper ? paper.title : "重练包";
+          try {
+            const result = await actions.createPracticePack(packTitle, scopeLabel, picked.map(question => question.qid));
+            selected.clear();
+            draw();
+            new Notice(`已生成重练包：${result.count} 题\n学生卷：${result.studentPath}\n答案解析：${result.answerPath}`, 10000);
+          } catch (error) {
+            draw();
+            new Notice(`重练包生成失败：${error instanceof Error ? error.message : String(error)}`, 8000);
+          } finally {
+            exporting = false;
+          }
+          return;
+        }
         if (target.closest("[data-practice-point]")) actions.practice(due.map(item => ({ ...item, paperId: links.get(item.qid).paperId })));
         if (target.closest("[data-batch-remove]")) {
           new ConfirmActionModal(app, "移出分类？", `将清除所选 ${picked.length} 道题的知识点，保留题目和作答记录。`, "移出分类", async () => {

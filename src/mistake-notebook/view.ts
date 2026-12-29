@@ -2125,6 +2125,7 @@ export class MistakeNotebookView extends ItemView {
       save: this.knowledgeSaver(),
       detail: (id, paperId) => this.openQuestionDetail(id, paperId),
       practice: items => this.startReviewSubset(items),
+      createPracticePack: (title, scopeLabel, qids) => this.store.createPracticePackage(title, scopeLabel, qids),
       collapsed: this.collapsedCards,
       history: qid => this.openHistory(qid),
       learn: (question, attempt, tag) => this.openLearning({ source: "detail", inlineFeedback: true, question, attempt, tag }),
