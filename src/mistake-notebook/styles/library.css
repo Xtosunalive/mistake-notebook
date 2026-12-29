@@ -351,6 +351,12 @@
   padding: 14px 0;
 }
 
+.mn-library-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
 .mn-library-row + .mn-library-row {
   border-top: var(--mn-line);
 }

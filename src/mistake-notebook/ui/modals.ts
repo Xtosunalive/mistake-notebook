@@ -71,6 +71,7 @@ export interface QuestionDetailProps {
   onEdit?: (questionId: string) => void;
   onLearn?: (tag: string) => void;
   onStartPractice?: (questionId: string) => void;
+  onToggleArchive?: (questionId: string, archived: boolean) => void;
 }
 
 function questionTypeLabel(question: Question): string {
@@ -126,10 +127,19 @@ export class QuestionDetailModal extends AppModal {
     const lastAttempt = attempts[attempts.length - 1];
     const answerText = answerOneline(question);
     const practiceAttrs = links.length ? "data-detail-practice" : "data-detail-practice disabled";
+    const archived = card?.status === "archived";
     this.setFrame({
       header: `<h2 class="mn-app-modal-title">详情</h2>`,
-      footer: this.props.onStartPractice
-        ? `<div class="mn-modal-actions">${links.length ? "" : '<span class="mn-detail-hint">该题未关联卷子</span>'}${actionButton({ label: "练这题", variant: "primary", attrs: practiceAttrs })}</div>`
+      footer: this.props.onStartPractice || this.props.onToggleArchive
+        ? `<div class="mn-modal-actions">
+            ${links.length ? "" : '<span class="mn-detail-hint">该题未关联卷子</span>'}
+            ${this.props.onToggleArchive && card ? actionButton({
+              label: archived ? "恢复复习卡" : "归档复习卡",
+              variant: "subtle",
+              attrs: archived ? 'data-detail-restore' : 'data-detail-archive',
+            }) : ""}
+            ${this.props.onStartPractice ? actionButton({ label: "练这题", variant: "primary", attrs: practiceAttrs }) : ""}
+          </div>`
         : "",
       body: `
         <div class="mn-detail-meta">
@@ -197,6 +207,14 @@ export class QuestionDetailModal extends AppModal {
         onStart?.(this.props.questionId);
       });
     }
+    this.contentEl.querySelector("[data-detail-archive]")?.addEventListener("click", () => {
+      this.close();
+      this.props.onToggleArchive?.(this.props.questionId, true);
+    });
+    this.contentEl.querySelector("[data-detail-restore]")?.addEventListener("click", () => {
+      this.close();
+      this.props.onToggleArchive?.(this.props.questionId, false);
+    });
   }
 }
 
