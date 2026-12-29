@@ -10,6 +10,17 @@ import {
 import { writePracticeFiles } from "./practice-files";
 import { checkedMarks, checkPracticePackages, practiceEntries, type PaperMark } from "../domain/practice-package";
 import {
+  createBackupEnvelope,
+  invalidBackupPlan,
+  parseBackup,
+  planBackupImport,
+  type BackupAsset,
+  type BackupAssetRole,
+  type BackupEnvelope,
+  type BackupImportPlan,
+  type BackupImportResult,
+} from "../domain/backup";
+import {
   reconcileNotebookState,
   type FileStatus,
   type ReconciliationInput,
@@ -51,6 +62,7 @@ import {
   safeFileName,
   stemKey,
   stripBom,
+  hash16,
   todayString,
 } from "../utils";
 import {
@@ -453,7 +465,7 @@ export class MistakeNotebookStore {
   /** 流水已追加后，后续写入失败只重放保存步骤，不能让调用者再次判分。 */
   private async persist(
     next: NotebookState, qids: string[] = [], source?: PendingSave["source"], syncIds: string[] = [],
-    trackWorkflow = true,
+    trackWorkflow = true, extra?: PendingSave["extra"],
   ): Promise<void> {
     const transaction = new VaultTransaction(this.app.vault.adapter, this.dataFolder);
     const affected = new Set(qids);
@@ -467,7 +479,7 @@ export class MistakeNotebookStore {
     if (next.knowledge !== this.state.knowledge && !(await this.app.vault.adapter.exists(this.path("knowledge.json")))) {
       await writeAtomic(this.app.vault.adapter, this.path("knowledge.json"), JSON.stringify(this.state.knowledge) + "\n");
     }
-    const pending = await transaction.prepare(this.state, next, [...notebooks], source);
+    const pending = await transaction.prepare(this.state, next, [...notebooks], source, extra);
     this.state = next;
     if (trackWorkflow) this.workflowRevision += 1;
     try {
@@ -535,6 +547,156 @@ export class MistakeNotebookStore {
         pendingSave: await this.app.vault.adapter.exists(this.path("pending-save.json")),
         generatedAt: nowIso(),
       });
+    });
+  }
+
+  private async readBackupAsset(path: string, role: BackupAssetRole, ownerId: string): Promise<BackupAsset> {
+    const normalized = normalizePath(path);
+    if (!(await this.app.vault.adapter.exists(normalized))) {
+      return { role, owner_id: ownerId, path: normalized, content: null };
+    }
+    try {
+      return { role, owner_id: ownerId, path: normalized, content: await this.app.vault.adapter.read(normalized) };
+    } catch (error) {
+      throw new Error(`备份资产读取失败：${normalized}；${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  async createBackup(sourceVersion = ""): Promise<BackupEnvelope> {
+    return this.serialize(async () => {
+      const packages = await this.readPracticePackages();
+      const assets: BackupAsset[] = [];
+      for (const paper of this.state.papers) {
+        assets.push(await this.readBackupAsset(paper.path, "paper", paper.id));
+        assets.push(await this.readBackupAsset(paper.nb_path, "notebook", paper.id));
+      }
+      try {
+        const scan = await this.scanKnowledgeNotes();
+        const scannedById = new Map(scan.scanned.filter(item => item.note_id).map(item => [item.note_id!, item]));
+        for (const note of this.state.knowledge.notes ?? []) {
+          const path = scannedById.get(note.id)?.file_path || note.last_seen_path || note.preferred_path;
+          assets.push(await this.readBackupAsset(path, "topic_note", note.id));
+        }
+      } catch (error) {
+        throw new Error(`知识点笔记扫描失败，已停止备份：${error instanceof Error ? error.message : String(error)}`);
+      }
+      for (const pack of packages) {
+        assets.push(await this.readBackupAsset(pack.studentPath, "practice_student", pack.id));
+        assets.push(await this.readBackupAsset(pack.answerPath, "practice_answer", pack.id));
+      }
+      return createBackupEnvelope({
+        state: this.state,
+        packages,
+        assets,
+        exportedAt: nowIso(),
+        ...(sourceVersion ? { sourceVersion } : {}),
+      });
+    });
+  }
+
+  private async currentFiles(paths: string[]): Promise<Record<string, string | null>> {
+    const files: Record<string, string | null> = {};
+    for (const path of new Set(paths)) {
+      const normalized = normalizePath(path);
+      files[normalized] = await this.app.vault.adapter.exists(normalized)
+        ? await this.app.vault.adapter.read(normalized)
+        : null;
+    }
+    return files;
+  }
+
+  async previewBackupImport(raw: string): Promise<BackupImportPlan> {
+    return this.serialize(async () => {
+      try {
+        const backup = parseBackup(raw);
+        const files = await this.currentFiles(backup.assets.map(asset => asset.path));
+        return planBackupImport({ state: this.state, packages: await this.readPracticePackages(), backup, files });
+      } catch (error) {
+        return invalidBackupPlan(error instanceof Error ? error.message : String(error));
+      }
+    });
+  }
+
+  async importBackup(raw: string): Promise<BackupImportResult> {
+    return this.serialize(async () => {
+      const backup = parseBackup(raw);
+      const packages = await this.readPracticePackages();
+      const files = await this.currentFiles(backup.assets.map(asset => asset.path));
+      const plan = planBackupImport({ state: this.state, packages, backup, files });
+      if (!plan.valid) throw new Error(plan.error || "备份导回预检失败");
+      if (await this.app.vault.adapter.exists(this.path("pending-save.json"))) {
+        throw new Error("请先刷新，完成上一次保存");
+      }
+
+      const createPaths = backup.assets.filter(asset => {
+        const current = files[normalizePath(asset.path)];
+        return current === null && asset.content !== null && plan.selection.assets.includes(asset.path);
+      });
+      for (const asset of createPaths) {
+        const normalized = normalizePath(asset.path);
+        if (await this.app.vault.adapter.exists(normalized)) throw new Error(`${normalized} 在预检后新出现，请刷新后重新预检`);
+      }
+      let assetsCreated = 0;
+      for (const asset of createPaths) {
+        await this.writeMarkdown(asset.path, asset.content ?? "");
+        assetsCreated += 1;
+      }
+
+      const addedPapers = backup.data.papers.filter(item => plan.selection.papers.includes(item.id));
+      const addedQuestions = backup.data.questions.filter(item => plan.selection.questions.includes(item.qid));
+      const addedLinks = backup.data.paper_links.filter(item => plan.selection.paper_links.includes(`${item.paper_id}\n${item.qid}`));
+      const addedCards = backup.data.cards.filter(item => plan.selection.cards.includes(item.qid));
+      const addedAttempts = backup.data.attempts.filter(item => plan.selection.attempts.includes(item.attempt_id));
+      const addedRounds = backup.data.rounds.filter(item => plan.selection.rounds.includes(item.round_id));
+      const addedTopics = (backup.data.knowledge.topics ?? []).filter(item => plan.selection.topics.includes(item.id));
+      const addedNotes = (backup.data.knowledge.notes ?? []).filter(item => plan.selection.notes.includes(item.id));
+      const addedCauses = Object.fromEntries(Object.entries(backup.data.knowledge.causes)
+        .filter(([key]) => plan.selection.causes.includes(key)));
+      const addedPackages = backup.data.practice_packages.filter(item => plan.selection.practice_packages.includes(item.id));
+
+      const next: NotebookState = {
+        ...this.state,
+        papers: [...this.state.papers, ...structuredClone(addedPapers)],
+        questions: [...this.state.questions, ...structuredClone(addedQuestions)],
+        paper_links: [...this.state.paper_links, ...structuredClone(addedLinks)],
+        cards: [...this.state.cards, ...structuredClone(addedCards)],
+        knowledge: {
+          paths: [...new Set([...this.state.knowledge.paths, ...backup.data.knowledge.paths])],
+          causes: { ...this.state.knowledge.causes, ...structuredClone(addedCauses) },
+          topics: [...(this.state.knowledge.topics ?? []), ...structuredClone(addedTopics)],
+          notes: [...(this.state.knowledge.notes ?? []), ...structuredClone(addedNotes)],
+        },
+        attempts: [...this.state.attempts, ...structuredClone(addedAttempts)],
+        rounds: [...this.state.rounds, ...structuredClone(addedRounds)],
+        daily_log: {},
+        config: this.state.config,
+      };
+      next.daily_log = rebuildDailyLog(next.attempts);
+      const packageManifest = [...packages, ...structuredClone(addedPackages)];
+      const packageRaw = addedPackages.length
+        ? JSON.stringify(packageManifest, null, 2) + "\n"
+        : undefined;
+      const packageBefore = addedPackages.length
+        ? hash16(await this.app.vault.adapter.exists(this.path("practice_packages.json"))
+          ? await this.app.vault.adapter.read(this.path("practice_packages.json"))
+          : "")
+        : "";
+      const changed = addedPapers.length + addedQuestions.length + addedLinks.length + addedCards.length
+        + addedAttempts.length + addedRounds.length + addedTopics.length + addedNotes.length
+        + Object.keys(addedCauses).length + addedPackages.length;
+      const conflicts = Object.values(plan.counts).reduce((total, item) => total + item.conflicts, 0);
+      const invalid = Object.values(plan.counts).reduce((total, item) => total + item.invalid, 0);
+      if (!changed) return { added: 0, unchanged: 1, conflicts, invalid, assetsCreated };
+      await this.persist(next, [], undefined, [], true, packageRaw ? {
+        name: "practice_packages", before: packageBefore, text: packageRaw,
+      } : undefined);
+      return {
+        added: changed,
+        unchanged: 0,
+        conflicts,
+        invalid,
+        assetsCreated,
+      };
     });
   }
 

@@ -20,6 +20,7 @@ import { processedQids, receiptTopics } from "./domain/knowledge-learning";
 import { belongsTo, importPrompt, topics, UNCLASSIFIED, type KnowledgeChange } from "./domain/knowledge";
 import { TopicAnalysis } from "./adapters/topic-analysis";
 import { QuestionLibrary } from "./ui/question-library";
+import { BackupPanel } from "./ui/backup-panel";
 import { PracticePicker } from "./ui/practice-marks";
 import { QuestionEditor } from "./ui/question-editor";
 import { AnalysisCards } from "./ui/analysis-cards";
@@ -81,6 +82,7 @@ import {
 
 type VaultMode =
   | "reconcile"
+  | "backup"
   | "papers"
   | "knowledge"
   | "questions"
@@ -156,8 +158,9 @@ export class MistakeNotebookView extends ItemView {
   private homePager: PageState = { page: 0, size: 0 };
   private resizeObserver: ResizeObserver | null = null;
   private relayoutTimer: number | null = null;
+  private backupPanel: BackupPanel;
 
-  constructor(leaf: WorkspaceLeaf, store: MistakeNotebookStore) {
+  constructor(leaf: WorkspaceLeaf, store: MistakeNotebookStore, private pluginVersion = "") {
     super(leaf);
     this.store = store;
     this.topicAnalysis = new TopicAnalysis(this.app, store, (id, message) => {
@@ -168,6 +171,10 @@ export class MistakeNotebookView extends ItemView {
       void this.refreshDataFingerprint();
     });
     this.preferences = new Preferences(this.app);
+    this.backupPanel = new BackupPanel(this.app, store, {
+      version: this.pluginVersion,
+      reload: () => this.reload(),
+    });
     this.sessionKey = REVIEW_SESSION_STORAGE_KEY + ":" + store.dataFolder;
   }
 
@@ -653,6 +660,7 @@ export class MistakeNotebookView extends ItemView {
   }
 
   async reload(showNotice = false, quiet = false): Promise<void> {
+    this.backupPanel.clearImport();
     if (!quiet) {
       this.loading = true;
       this.render();
@@ -2348,7 +2356,7 @@ export class MistakeNotebookView extends ItemView {
 
   private async renderVaultContent(token: number): Promise<void> {
     if (!this.bodyEl) return;
-    const modes: Array<[VaultMode, string]> = [["reconcile", "对账"], ["paper_links", "卷子与题目"], ["questions", "题目"], ["knowledge", "知识点与错因"], ["cards", "复习计划"], ["attempts", "作答记录"], ["daily_log", "每日统计"], ["papers", "卷子"], ["config", "复习设置"], ["rounds", "复习记录"], ["notebook", "错题本 .md"], ["paper", "原卷 .md"]];
+    const modes: Array<[VaultMode, string]> = [["reconcile", "对账"], ["backup", "备份"], ["paper_links", "卷子与题目"], ["questions", "题目"], ["knowledge", "知识点与错因"], ["cards", "复习计划"], ["attempts", "作答记录"], ["daily_log", "每日统计"], ["papers", "卷子"], ["config", "复习设置"], ["rounds", "复习记录"], ["notebook", "错题本 .md"], ["paper", "原卷 .md"]];
     let report: ReconciliationReport | null = null;
     if (this.vaultMode === "reconcile") {
       try {
@@ -2361,7 +2369,11 @@ export class MistakeNotebookView extends ItemView {
       }
     }
     if (!this.bodyEl || token !== this.vaultRenderToken || this.activeTab !== "vault") return;
-    const content = report ? { path: "纯现算，不落库", body: "" } : await this.vaultContent();
+    const content = report
+      ? { path: "纯现算，不落库", body: "" }
+      : this.vaultMode === "backup"
+        ? { path: "本地导出 JSON，不写云端", body: "" }
+        : await this.vaultContent();
     if (!this.bodyEl || token !== this.vaultRenderToken || this.activeTab !== "vault") return;
     const paper = this.state.papers.find((item) => item.id === this.vaultPaperId) || this.state.papers[0];
     const needsPaper = this.vaultMode === "paper" || this.vaultMode === "notebook";
@@ -2389,6 +2401,7 @@ export class MistakeNotebookView extends ItemView {
         case "notebook": return paper ? `「${paper.title}」随卷错题本，${this.state.paper_links.filter(link => link.paper_id === paper.id).length} 道关联题` : "随卷错题本预览";
         case "paper": return paper ? `「${paper.title}」原卷，${this.state.paper_links.filter(link => link.paper_id === paper.id).length} 道关联题` : "原卷预览";
         case "reconcile": return report ? `只读对账，${report.issues.length} 类差异` : "只读对账";
+        case "backup": return `${this.state.papers.length} 份卷子，${this.state.questions.length} 道题目，${this.state.attempts.length} 条作答`;
       }
     })();
     const backupRange = (() => {
@@ -2407,6 +2420,7 @@ export class MistakeNotebookView extends ItemView {
         case "notebook":
         case "paper": return paper ? dateRange([paper.created_at]) : "—";
         case "reconcile": return report ? formatTime(report.generatedAt) : "—";
+        case "backup": return "导出时现算，导入显示备份时间";
         case "questions":
         case "paper_links":
         case "config": return "当前快照，无记录时间";
@@ -2425,7 +2439,7 @@ export class MistakeNotebookView extends ItemView {
         className: "mn-vault-paper-dropdown",
         searchable: true,
         align: "right",
-      }) : ""}</div><p class="mn-vault-summary" role="status" data-vault-summary><strong>备份范围：</strong>${escapeHtml(backupScope)}<br><strong>时间范围：</strong>${escapeHtml(backupRange)}</p>${report ? this.reconciliationHtml(report) : `<div class="mn-code-path"><code>${escapeHtml(content.path)}</code><div class="mn-button-row">${content.markdownPath ? linkButton({ label: "在 Obsidian 打开", attrs: 'id="mn-vault-open"' }) : ""}${linkButton({ label: "复制备份", attrs: 'id="mn-vault-copy"' })}</div></div><pre class="mn-code"><code>${escapeHtml(content.body || "（空文件）")}</code></pre>`}`,
+      }) : ""}</div><p class="mn-vault-summary" role="status" data-vault-summary><strong>备份范围：</strong>${escapeHtml(backupScope)}<br><strong>时间范围：</strong>${escapeHtml(backupRange)}</p>${report ? this.reconciliationHtml(report) : this.vaultMode === "backup" ? '<div data-backup-panel></div>' : `<div class="mn-code-path"><code>${escapeHtml(content.path)}</code><div class="mn-button-row">${content.markdownPath ? linkButton({ label: "在 Obsidian 打开", attrs: 'id="mn-vault-open"' }) : ""}${linkButton({ label: "复制备份", attrs: 'id="mn-vault-copy"' })}</div></div><pre class="mn-code"><code>${escapeHtml(content.body || "（空文件）")}</code></pre>`}`,
     });
     this.bind("[data-vault-mode]", "click", (element) => {
       this.vaultMode = element.dataset.vaultMode as VaultMode;
@@ -2453,6 +2467,7 @@ export class MistakeNotebookView extends ItemView {
       this.renderVault();
     });
     this.bindOne("#mn-vault-reconcile", "click", () => this.renderVault());
+    if (this.vaultMode === "backup") this.backupPanel.renderTo(this.bodyEl);
     this.bindOne("#mn-vault-open", "click", () => {
       if (content.markdownPath) void this.openMarkdown(content.markdownPath);
     });

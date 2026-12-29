@@ -1,0 +1,530 @@
+import type {
+  Attempt,
+  Card,
+  DailyRecord,
+  Knowledge,
+  KnowledgeNote,
+  KnowledgeTopic,
+  NotebookState,
+  Paper,
+  PaperLink,
+  PracticePackage,
+  Question,
+  ReviewConfig,
+  RoundLog,
+} from "../types";
+import { cleanFolder, stripBom } from "../utils";
+
+export const BACKUP_KIND = "mistake-notebook-backup";
+export const BACKUP_FORMAT_VERSION = 1;
+const BACKUP_STALE_DAYS = 90;
+
+export type BackupAssetRole = "paper" | "notebook" | "topic_note" | "practice_student" | "practice_answer";
+
+export interface BackupAsset {
+  role: BackupAssetRole;
+  owner_id: string;
+  path: string;
+  content: string | null;
+}
+
+export interface BackupData {
+  papers: Paper[];
+  questions: Question[];
+  paper_links: PaperLink[];
+  cards: Card[];
+  knowledge: Knowledge;
+  attempts: Attempt[];
+  rounds: RoundLog[];
+  daily_log: Record<string, DailyRecord>;
+  config: ReviewConfig;
+  practice_packages: PracticePackage[];
+}
+
+export interface BackupEnvelope {
+  kind: typeof BACKUP_KIND;
+  format_version: number;
+  exported_at: string;
+  source_version?: string;
+  counts: Record<string, number>;
+  data: BackupData;
+  assets: BackupAsset[];
+}
+
+export type BackupEntityKey =
+  | "papers" | "questions" | "paper_links" | "cards" | "attempts" | "rounds"
+  | "topics" | "notes" | "causes" | "config" | "practice_packages";
+
+export interface BackupImportStatus {
+  added: number;
+  unchanged: number;
+  conflicts: number;
+  invalid: number;
+}
+
+export interface BackupImportPlan {
+  valid: boolean;
+  error?: string;
+  exportedAt: string;
+  formatVersion: number;
+  sourceVersion: string;
+  ageDays: number;
+  stale: boolean;
+  counts: Record<BackupEntityKey | "assets", BackupImportStatus>;
+  selection: BackupImportSelection;
+  messages: string[];
+}
+
+export interface BackupImportSelection {
+  papers: string[];
+  questions: string[];
+  paper_links: string[];
+  cards: string[];
+  attempts: string[];
+  rounds: string[];
+  topics: string[];
+  notes: string[];
+  causes: string[];
+  practice_packages: string[];
+  assets: string[];
+}
+
+export interface BackupImportInput {
+  state: NotebookState;
+  packages: PracticePackage[];
+  backup: BackupEnvelope;
+  files: Record<string, string | null>;
+}
+
+export interface BackupImportResult {
+  added: number;
+  unchanged: number;
+  conflicts: number;
+  invalid: number;
+  assetsCreated: number;
+}
+
+type Status = "added" | "unchanged" | "conflicts" | "invalid";
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function array<T>(value: unknown, message: string): T[] {
+  if (!Array.isArray(value)) throw new Error(message);
+  return value as T[];
+}
+
+function id(value: unknown, message: string): string {
+  if (typeof value !== "string" || !value.trim()) throw new Error(message);
+  return value;
+}
+
+function backupPath(value: unknown): string {
+  const path = cleanFolder(id(value, "备份资产路径无效"));
+  if (!path || path.startsWith("/")) throw new Error("备份资产路径无效");
+  return path;
+}
+
+function same(left: unknown, right: unknown): boolean {
+  return JSON.stringify(left) === JSON.stringify(right);
+}
+
+function status(): BackupImportStatus {
+  return { added: 0, unchanged: 0, conflicts: 0, invalid: 0 };
+}
+
+function bump(counts: Record<BackupEntityKey | "assets", BackupImportStatus>, key: BackupEntityKey | "assets", value: Status): void {
+  counts[key][value] += 1;
+}
+
+function emptySelection(): BackupImportSelection {
+  return {
+    papers: [], questions: [], paper_links: [], cards: [], attempts: [], rounds: [],
+    topics: [], notes: [], causes: [], practice_packages: [], assets: [],
+  };
+}
+
+function assetStatus(current: string | null | undefined, backup: BackupAsset): Status {
+  if (backup.content === null) return "invalid";
+  if (current === null || current === undefined) return "added";
+  return current === backup.content ? "unchanged" : "conflicts";
+}
+
+function addDays(timestamp: string, days: number): string {
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) throw new Error("备份导出时间无效");
+  date.setDate(date.getDate() + days);
+  return date.toISOString();
+}
+
+export function backupCounts(data: BackupData): Record<string, number> {
+  return {
+    papers: data.papers.length,
+    questions: data.questions.length,
+    paper_links: data.paper_links.length,
+    cards: data.cards.length,
+    knowledge_topics: (data.knowledge.topics ?? []).length,
+    knowledge_notes: (data.knowledge.notes ?? []).length,
+    knowledge_causes: Object.keys(data.knowledge.causes).length,
+    attempts: data.attempts.length,
+    rounds: data.rounds.length,
+    practice_packages: data.practice_packages.length,
+    assets: 0,
+  };
+}
+
+export function createBackupEnvelope(input: {
+  state: NotebookState;
+  packages: PracticePackage[];
+  assets: BackupAsset[];
+  exportedAt: string;
+  sourceVersion?: string;
+}): BackupEnvelope {
+  const data: BackupData = {
+    papers: structuredClone(input.state.papers),
+    questions: structuredClone(input.state.questions),
+    paper_links: structuredClone(input.state.paper_links),
+    cards: structuredClone(input.state.cards),
+    knowledge: structuredClone(input.state.knowledge),
+    attempts: structuredClone(input.state.attempts),
+    rounds: structuredClone(input.state.rounds),
+    daily_log: structuredClone(input.state.daily_log),
+    config: structuredClone(input.state.config),
+    practice_packages: structuredClone(input.packages),
+  };
+  const counts = backupCounts(data);
+  counts.assets = input.assets.length;
+  return {
+    kind: BACKUP_KIND,
+    format_version: BACKUP_FORMAT_VERSION,
+    exported_at: input.exportedAt,
+    ...(input.sourceVersion ? { source_version: input.sourceVersion } : {}),
+    counts,
+    data,
+    assets: structuredClone(input.assets),
+  };
+}
+
+export function parseBackup(raw: string): BackupEnvelope {
+  let value: unknown;
+  try {
+    value = JSON.parse(stripBom(String(raw || "")));
+  } catch (error) {
+    throw new Error(`备份不是有效 JSON：${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (!isObject(value) || value.kind !== BACKUP_KIND) throw new Error("这不是错题本完整备份文件");
+  const version = Number(value.format_version);
+  if (!Number.isInteger(version) || version < 1) throw new Error("备份格式版本无效");
+  if (version > BACKUP_FORMAT_VERSION) {
+    throw new Error(`备份格式 v${version} 较新，请先升级插件后再导入`);
+  }
+  if (!isObject(value.data)) throw new Error("备份数据区块缺失");
+  const dataValue = value.data;
+  const data: BackupData = {
+    papers: array<Paper>(dataValue.papers, "备份缺少卷子数组"),
+    questions: array<Question>(dataValue.questions, "备份缺少题目数组"),
+    paper_links: array<PaperLink>(dataValue.paper_links, "备份缺少卷题关联数组"),
+    cards: array<Card>(dataValue.cards, "备份缺少复习卡数组"),
+    knowledge: isObject(dataValue.knowledge) ? dataValue.knowledge as unknown as Knowledge : { paths: [], causes: {} },
+    attempts: array<Attempt>(dataValue.attempts, "备份缺少作答数组"),
+    rounds: array<RoundLog>(dataValue.rounds, "备份缺少轮次数组"),
+    daily_log: isObject(dataValue.daily_log) ? dataValue.daily_log as Record<string, DailyRecord> : {},
+    config: isObject(dataValue.config) ? dataValue.config as unknown as ReviewConfig : {
+      wrong_delay_days: 2, wrong_repeat_count: 2, right_delay_days: 5, right_repeat_count: 1, leech_threshold: 3,
+    },
+    practice_packages: array<PracticePackage>(dataValue.practice_packages ?? [], "备份重练包数组无效"),
+  };
+  const exportedAt = id(value.exported_at, "备份缺少导出时间");
+  const date = new Date(exportedAt);
+  if (Number.isNaN(date.getTime())) throw new Error("备份导出时间无效");
+  const assetValue = array<Record<string, unknown>>(value.assets ?? [], "备份资产数组无效");
+  const assets: BackupAsset[] = assetValue.map(item => ({
+    role: id(item?.role, "备份资产缺少类型") as BackupAssetRole,
+    owner_id: id(item?.owner_id, "备份资产缺少所属 ID"),
+    path: backupPath(item?.path),
+    content: item?.content === null ? null : String(item?.content ?? ""),
+  }));
+  const seenPaths = new Map<string, string>();
+  for (const asset of assets) {
+    const previous = seenPaths.get(asset.path);
+    if (previous && previous !== asset.content) throw new Error(`备份中同一文件有两份不同内容：${asset.path}`);
+    seenPaths.set(asset.path, asset.content ?? "");
+  }
+  const uniqueIds = (rows: unknown[], key: string, message: string) => {
+    const seen = new Set<string>();
+    for (const row of rows) {
+      const rowId = id(isObject(row) ? row[key] : undefined, message);
+      if (seen.has(rowId)) throw new Error(`${message}（重复 ID：${rowId}）`);
+      seen.add(rowId);
+    }
+  };
+  uniqueIds(data.papers, "id", "卷子 ID 无效");
+  uniqueIds(data.questions, "qid", "题目 ID 无效");
+  uniqueIds(data.cards, "qid", "复习卡 ID 无效");
+  uniqueIds(data.attempts, "attempt_id", "作答 ID 无效");
+  uniqueIds(data.rounds, "round_id", "轮次 ID 无效");
+  uniqueIds(data.practice_packages, "id", "重练包 ID 无效");
+  const topics = array<KnowledgeTopic>(data.knowledge.topics ?? [], "知识点实体数组无效");
+  const notes = array<KnowledgeNote>(data.knowledge.notes ?? [], "知识点登记数组无效");
+  uniqueIds(topics, "id", "知识点 ID 无效");
+  uniqueIds(notes, "id", "知识点登记 ID 无效");
+  if (!isObject(value.counts)) throw new Error("备份计数区块缺失");
+  return {
+    kind: BACKUP_KIND,
+    format_version: version,
+    exported_at: exportedAt,
+    ...(typeof value.source_version === "string" ? { source_version: value.source_version } : {}),
+    counts: value.counts as Record<string, number>,
+    data,
+    assets,
+  };
+}
+
+export function planBackupImport(input: BackupImportInput): BackupImportPlan {
+  const counts = {
+    papers: status(), questions: status(), paper_links: status(), cards: status(), attempts: status(),
+    rounds: status(), topics: status(), notes: status(), causes: status(), config: status(),
+    practice_packages: status(), assets: status(),
+  };
+  const messages: string[] = [];
+  const selection = emptySelection();
+  const exportedAt = input.backup.exported_at;
+  const ageMs = Math.max(0, Date.now() - new Date(exportedAt).getTime());
+  const ageDays = Math.floor(ageMs / 86400000);
+  const stale = ageDays >= BACKUP_STALE_DAYS;
+  if (stale) messages.push(`备份已导出 ${ageDays} 天；请先核对是否仍是想要的版本。`);
+
+  const backupAssets = new Map<string, BackupAsset>();
+  const assetPlan = new Map<string, Status>();
+  for (const asset of input.backup.assets) {
+    const previous = backupAssets.get(asset.path);
+    if (previous && previous.content !== asset.content) {
+      assetPlan.set(asset.path, "conflicts");
+      continue;
+    }
+    backupAssets.set(asset.path, asset);
+    const value = assetStatus(input.files[asset.path], asset);
+    assetPlan.set(asset.path, value);
+    if (value === "added") selection.assets.push(asset.path);
+    bump(counts, "assets", assetPlan.get(asset.path)!);
+  }
+
+  const currentPaper = new Map(input.state.papers.map(item => [item.id, item]));
+  const paperOk = new Map<string, boolean>();
+  for (const paper of input.backup.data.papers) {
+    const current = currentPaper.get(paper.id);
+    if (current) {
+      const value = same(current, paper) ? "unchanged" : "conflicts";
+      bump(counts, "papers", value);
+      paperOk.set(paper.id, value !== "conflicts");
+      continue;
+      continue;
+    }
+    const paperAsset = assetStatusFor(backupAssets, assetPlan, "paper", paper.id);
+    const notebookAsset = assetStatusFor(backupAssets, assetPlan, "notebook", paper.id);
+    const ready = paperAsset !== "conflicts" && paperAsset !== "invalid"
+      && notebookAsset !== "conflicts" && notebookAsset !== "invalid";
+    const value = ready ? "added" : paperAsset === "conflicts" || notebookAsset === "conflicts" ? "conflicts" : "invalid";
+    bump(counts, "papers", value);
+    paperOk.set(paper.id, value === "added");
+    if (value === "added") selection.papers.push(paper.id);
+  }
+
+  const currentQuestion = new Map(input.state.questions.map(item => [item.qid, item]));
+  const questionOk = new Map<string, boolean>();
+  for (const question of input.backup.data.questions) {
+    const current = currentQuestion.get(question.qid);
+    if (current) {
+      const value = same(current, question) ? "unchanged" : "conflicts";
+      bump(counts, "questions", value);
+      questionOk.set(question.qid, value !== "conflicts");
+      continue;
+    }
+    const duplicateStem = input.state.questions.some(item => item.stem_key === question.stem_key && item.qid !== question.qid);
+    const requiredPapers = input.backup.data.paper_links
+      .filter(link => link.qid === question.qid).map(link => link.paper_id);
+    const papersReady = requiredPapers.every(paperId => paperOk.get(paperId) === true);
+    const value = duplicateStem || !papersReady ? duplicateStem ? "conflicts" : "invalid" : "added";
+    bump(counts, "questions", value);
+    questionOk.set(question.qid, value === "added");
+    if (value === "added") selection.questions.push(question.qid);
+  }
+
+  const currentLink = new Map(input.state.paper_links.map(item => [JSON.stringify([item.paper_id, item.qid]), item]));
+  for (const link of input.backup.data.paper_links) {
+    const key = JSON.stringify([link.paper_id, link.qid]);
+    const current = currentLink.get(key);
+    if (current) {
+      bump(counts, "paper_links", same(current, link) ? "unchanged" : "conflicts");
+      continue;
+    }
+    const ready = paperOk.get(link.paper_id) === true && questionOk.get(link.qid) === true;
+    bump(counts, "paper_links", ready ? "added" : "invalid");
+    if (ready) selection.paper_links.push(linkKey(link));
+  }
+
+  const currentCard = new Map(input.state.cards.map(item => [item.qid, item]));
+  for (const card of input.backup.data.cards) {
+    const current = currentCard.get(card.qid);
+    if (current) {
+      bump(counts, "cards", same(current, card) ? "unchanged" : "conflicts");
+      continue;
+    }
+    const value = questionOk.get(card.qid) === true ? "added" : "invalid";
+    bump(counts, "cards", value);
+    if (value === "added") selection.cards.push(card.qid);
+  }
+
+  const currentAttempt = new Map(input.state.attempts.map(item => [item.attempt_id, item]));
+  const attemptOk = new Map<string, boolean>();
+  for (const attempt of input.backup.data.attempts) {
+    const current = currentAttempt.get(attempt.attempt_id);
+    if (current) {
+      bump(counts, "attempts", same(current, attempt) ? "unchanged" : "conflicts");
+      continue;
+    }
+    const ready = questionOk.get(attempt.qid) === true && paperOk.get(attempt.paper_id) === true;
+    bump(counts, "attempts", ready ? "added" : "invalid");
+    if (ready) {
+      attemptOk.set(attempt.attempt_id, true);
+      selection.attempts.push(attempt.attempt_id);
+    }
+  }
+
+  const currentAttemptSet = new Set(currentAttempt.keys());
+
+  const currentRound = new Map(input.state.rounds.map(item => [item.round_id, item]));
+  for (const round of input.backup.data.rounds) {
+    const current = currentRound.get(round.round_id);
+    bump(counts, "rounds", current ? (same(current, round) ? "unchanged" : "conflicts") : "added");
+    if (!current) selection.rounds.push(round.round_id);
+  }
+
+  const currentTopic = new Map((input.state.knowledge.topics ?? []).map(item => [item.id, item]));
+  const topicOk = new Map<string, boolean>();
+  for (const topic of input.backup.data.knowledge.topics ?? []) {
+    const current = currentTopic.get(topic.id);
+    if (current) {
+      const value = same(current, topic) ? "unchanged" : "conflicts";
+      bump(counts, "topics", value);
+      topicOk.set(topic.id, value !== "conflicts");
+      continue;
+    }
+    bump(counts, "topics", "added");
+    topicOk.set(topic.id, true);
+    selection.topics.push(topic.id);
+  }
+
+  const currentNote = new Map((input.state.knowledge.notes ?? []).map(item => [item.id, item]));
+  for (const note of input.backup.data.knowledge.notes ?? []) {
+    const current = currentNote.get(note.id);
+    if (current) {
+      bump(counts, "notes", same(current, note) ? "unchanged" : "conflicts");
+      continue;
+    }
+    const asset = assetStatusFor(backupAssets, assetPlan, "topic_note", note.id);
+    const ready = topicOk.get(note.topic_id) === true && (asset === "added" || asset === "unchanged");
+    bump(counts, "notes", ready ? "added" : asset === "conflicts" ? "conflicts" : "invalid");
+    if (ready) selection.notes.push(note.id);
+  }
+
+  const currentCause = input.state.knowledge.causes;
+  for (const [attemptId, causes] of Object.entries(input.backup.data.knowledge.causes)) {
+    if (!Array.isArray(causes)) {
+      bump(counts, "causes", "invalid");
+      continue;
+    }
+    if (attemptId in currentCause) {
+      bump(counts, "causes", same(currentCause[attemptId], causes) ? "unchanged" : "conflicts");
+      continue;
+    }
+    const attemptReady = currentAttemptSet.has(attemptId) || attemptOk.get(attemptId) === true;
+    bump(counts, "causes", attemptReady ? "added" : "invalid");
+    if (attemptReady) selection.causes.push(attemptId);
+  }
+
+  bump(counts, "config", same(input.state.config, input.backup.data.config) ? "unchanged" : "conflicts");
+
+  const currentPackage = new Map(input.packages.map(item => [item.id, item]));
+  for (const pack of input.backup.data.practice_packages) {
+    const current = currentPackage.get(pack.id);
+    if (current) {
+      bump(counts, "practice_packages", same(current, pack) ? "unchanged" : "conflicts");
+      continue;
+    }
+    const referencesReady = pack.items.every(item => questionOk.get(item.qid) === true && paperOk.get(item.paperId) === true);
+    const studentAsset = assetStatusFor(backupAssets, assetPlan, "practice_student", pack.id);
+    const answerAsset = assetStatusFor(backupAssets, assetPlan, "practice_answer", pack.id);
+    const ready = referencesReady
+      && (studentAsset === "added" || studentAsset === "unchanged")
+      && (answerAsset === "added" || answerAsset === "unchanged");
+    const value = !referencesReady ? "invalid" : studentAsset === "conflicts" || answerAsset === "conflicts" ? "conflicts" : ready ? "added" : "invalid";
+    bump(counts, "practice_packages", value);
+    if (value === "added") selection.practice_packages.push(pack.id);
+  }
+
+  return {
+    valid: true,
+    exportedAt,
+    formatVersion: input.backup.format_version,
+    sourceVersion: input.backup.source_version || "",
+    ageDays,
+    stale,
+    counts,
+    selection,
+    messages,
+  };
+}
+
+export function invalidBackupPlan(error: string): BackupImportPlan {
+  const counts = {
+    papers: status(), questions: status(), paper_links: status(), cards: status(), attempts: status(),
+    rounds: status(), topics: status(), notes: status(), causes: status(), config: status(),
+    practice_packages: status(), assets: status(),
+  };
+  return { valid: false, error, exportedAt: "", formatVersion: 0, sourceVersion: "", ageDays: 0, stale: false, counts, selection: emptySelection(), messages: [] };
+}
+
+function assetStatusFor(
+  backupAssets: Map<string, BackupAsset>,
+  assetPlan: Map<string, Status>,
+  role: BackupAssetRole,
+  ownerId: string,
+): Status {
+  const paths = [...backupAssets.values()].filter(asset => asset.role === role && asset.owner_id === ownerId);
+  if (!paths.length) return "invalid";
+  const statuses = paths.map(asset => assetPlan.get(asset.path) ?? "invalid");
+  if (statuses.includes("conflicts")) return "conflicts";
+  if (statuses.includes("invalid")) return "invalid";
+  return statuses.includes("added") ? "added" : "unchanged";
+}
+
+function linkKey(link: PaperLink): string {
+  return `${link.paper_id}\n${link.qid}`;
+}
+
+export function isActionableBackupPlan(plan: BackupImportPlan): boolean {
+  const addable: BackupEntityKey[] = ["papers", "questions", "paper_links", "cards", "attempts", "rounds", "topics", "notes", "causes", "practice_packages"];
+  return plan.valid && (plan.counts.assets.added > 0 || addable.some(key => plan.counts[key].added > 0));
+}
+
+export function describeBackupPlan(plan: BackupImportPlan): string {
+  if (plan.error) return plan.error;
+  const parts = Object.entries(plan.counts).map(([key, value]) =>
+    `${labelForBackupKey(key as BackupEntityKey | "assets")}：新增 ${value.added}，相同 ${value.unchanged}，冲突 ${value.conflicts}，无效 ${value.invalid}`);
+  return parts.join("；");
+}
+
+export function labelForBackupKey(key: BackupEntityKey | "assets"): string {
+  const labels: Record<BackupEntityKey | "assets", string> = {
+    papers: "卷子", questions: "题目", paper_links: "卷题关联", cards: "复习卡", attempts: "作答",
+    rounds: "轮次", topics: "知识点实体", notes: "知识点笔记", causes: "逐次错因", config: "复习设置",
+    practice_packages: "重练包", assets: "Markdown 资产",
+  };
+  return labels[key];
+}
+
+export function staleCutoff(now = new Date()): string {
+  return addDays(now.toISOString(), -BACKUP_STALE_DAYS);
+}

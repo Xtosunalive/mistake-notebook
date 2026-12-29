@@ -1,0 +1,75 @@
+.mn-backup {
+  padding-top: 12px;
+}
+
+.mn-backup-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.mn-backup-file-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 12px;
+  border: var(--mn-line);
+  border-radius: var(--mn-button-radius);
+  color: var(--mn-text);
+  background: var(--mn-surface);
+  font-size: var(--mn-font-sm);
+  cursor: pointer;
+}
+
+.mn-backup-file-button:hover {
+  border-color: var(--mn-border-strong);
+  background: var(--mn-hover);
+}
+
+.mn-backup-file-button:focus-within {
+  outline: var(--mn-focus-ring);
+  outline-offset: var(--mn-focus-ring-offset);
+}
+
+.mn-backup-file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.mn-backup-meta {
+  padding: 10px 12px;
+  border: var(--mn-line);
+  border-radius: var(--mn-radius-sm);
+  color: var(--mn-muted);
+  background: var(--mn-canvas);
+  font-size: var(--mn-font-xs);
+  line-height: 1.6;
+}
+
+.mn-backup-meta strong,
+.mn-backup-error strong {
+  color: var(--mn-text);
+  font-weight: 600;
+}
+
+.mn-backup-error {
+  color: var(--mn-text);
+  font-size: var(--mn-font-xs);
+  line-height: 1.6;
+}
+
+.mn-backup-message {
+  margin: 10px 0;
+  color: var(--mn-text);
+  font-size: var(--mn-font-xs);
+}
+
+.mn-backup-plan .mn-table-wrap {
+  max-height: 360px;
+}

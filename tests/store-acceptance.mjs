@@ -870,6 +870,56 @@ test("新增单题并发去重，跨卷编辑保留原卷、题号和历史记�
   for (const paper of snapshot.papers) assert.match(files.get(paper.nb_path), /We ___ here/);
 });
 
+test("完整备份导回资产、流水和重练包，二次导入零新增", async () => {
+  const source = await withOneMistake();
+  const qid = source.store.snapshot.questions[0].qid;
+  const pack = await source.store.createPracticePackage("卷一", [{ qid, paperId: source.paper.id }], source.store.dataFolder);
+  const backup = await source.store.createBackup("2.5.0");
+  const destination = await memoryVault();
+  const raw = JSON.stringify(backup);
+  const plan = await destination.store.previewBackupImport(raw);
+  assert.equal(plan.valid, true);
+  assert.equal(plan.selection.papers.length, 1);
+  assert.equal(plan.selection.questions.length, 1);
+  assert.equal(plan.selection.cards.length, 1);
+  assert.equal(plan.selection.attempts.length, 1);
+  assert.equal(plan.selection.practice_packages.length, 1);
+  assert.equal(plan.selection.assets.length, 4);
+
+  const first = await destination.store.importBackup(raw);
+  assert.equal(first.added, 6);
+  assert.equal(first.assetsCreated, 4);
+  assert.deepEqual(await destination.store.listPracticePackages(), [pack]);
+  assert.equal(destination.store.snapshot.attempts.length, 1);
+  assert.equal(Object.keys(destination.store.snapshot.daily_log).length, 1);
+  for (const asset of backup.assets) {
+    assert.equal(destination.files.get(asset.path), asset.content);
+  }
+
+  const second = await destination.store.importBackup(raw);
+  assert.equal(second.added, 0);
+  assert.equal(second.assetsCreated, 0);
+  assert.deepEqual(destination.store.snapshot.attempts, source.store.snapshot.attempts);
+});
+
+test("备份资产冲突不覆盖当前 Markdown，登记数据不部分新增", async () => {
+  const source = await withOneMistake();
+  const backup = await source.store.createBackup();
+  const destination = await memoryVault();
+  const raw = JSON.stringify(backup);
+  const first = await destination.store.importBackup(JSON.stringify(backup));
+  assert.equal(first.added, 5);
+  const paper = destination.store.snapshot.papers[0];
+  destination.files.set(paper.path, "人工修改后的原卷");
+  const plan = await destination.store.previewBackupImport(JSON.stringify(backup));
+  assert.equal(plan.counts.assets.conflicts, 1);
+  assert.equal(plan.counts.papers.unchanged, 1);
+  const result = await destination.store.importBackup(JSON.stringify(backup));
+  assert.equal(result.added, 0);
+  assert.equal(result.conflicts >= 1, true);
+  assert.equal(destination.files.get(paper.path), "人工修改后的原卷");
+});
+
 test("对账面板现算差额，复习提交携带版本并给出写入回执", async () => {
   const { store, paper } = await withOneMistake();
   const qid = store.snapshot.questions[0].qid;
