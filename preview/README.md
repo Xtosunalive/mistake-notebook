@@ -50,6 +50,14 @@ python3 -m http.server 4173     # 在仓库根起服务
 | 旧包「失效 · 不计入待填」、「转到对账」 | 「失效」为契约五态之一；「对账」为仓内既有入口名（**待裁决是否改名**） |
 | 样稿标注（页面顶部灰条、面板「样稿快照 i/N」条） | 纯样稿脚手架（harness），不进产品 |
 
+## 数据 vs 程序边界（P/Q 双号制）
+
+- **落盘数据**（既有文件，零新增库表）：`questions.json`（qid＝题目唯一身份）、`paper_links.json`（`order`＝原卷题号 Q 号）、`practice_packages.json` 的 `items`（`{qid, paperId, order, fingerprint}`，后两项是生成时的**快照**，用于派生副本失效检测）、学生卷/答案卷 Markdown 本体（生成时印上 `### P01` 标题与作答槽）、`attempts.jsonl`（只追加流水）。
+- **程序现算（不落盘）**：包内显示序号 P＝`practiceHeading(index)`＝`P${index+1}`（`domain/practice-package.ts`，样稿直接 import 此真实函数）；五态计数、待回填数、失效/缺失判定均为打开时现场派生。
+- **无第二本账**：P→qid 不需要也不会发生「对账」——纸上 `### P01` 与登记来自同一次生成事务的同一个 items 数组（单写者）。失效检查比对的是 `order`/`fingerprint` 快照与当前题库，过期即提示重新生成，不猜、不改号。
+- **层级**：原卷（源材料）→ 题库（真身）→ 重练包（一级派生实例）。包的 items 只引用 `(qid, paperId)`，永不引用另一个包；重新生成只是新的 items 数组、新位次，qid 与 Q 号不变。
+- 样稿夹具 `preview/data.ts` 与真实类型 `types.ts:PracticePackage.items` 同构（修正史：v4 前夹具曾把 order 误建为位次，已纠正为 Q 号快照，P 号改由真实 `practiceHeading` 派生）。
+
 ## 复用与脚手架边界
 
 - 复用的真实件：`actionButton / iconButton / searchBox / emptyState / dataTable / collapsibleCard`、`choiceOptions / choiceKey`、`escapeHtml / formatTime / typeLabel / questionDisplayTitle`、`pagerHtml`、`.mn-option / .mn-text-answer / .mn-suggestion-row / .mn-library-row / .mn-library-view-seg / .mn-app-modal / .mn-plain-status` 等真实类名与 `--mn-*` 令牌。

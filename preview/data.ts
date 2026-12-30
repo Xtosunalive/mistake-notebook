@@ -55,8 +55,9 @@ export interface FixturePack {
   generatedAt: string;
   studentPath: string;
   answerPath: string;
-  /** 包内题号 P（order）→ 来源卷与来源 Q 号。 */
-  items: Array<{ order: number; qid: string; paperId: string; sourceOrder: number }>;
+  /** 与真实类型 types.ts:PracticePackage.items 同构：order 是原卷题号（Q 号）快照，fingerprint 是内容快照；
+   *  包内显示序号 P 不落盘，由展示层按下标现算（practiceHeading）。 */
+  items: Array<{ qid: string; paperId: string; order: number; fingerprint: string }>;
 }
 
 export const packA: FixturePack = {
@@ -65,9 +66,9 @@ export const packA: FixturePack = {
   studentPath: "重练包/英语重练-2026-01-02-A-学生卷.md",
   answerPath: "重练包/英语重练-2026-01-02-A-答案解析卷.md",
   items: [
-    { order: 1, qid: "q-jia-007", paperId: "paper_jia", sourceOrder: 7 },
-    { order: 2, qid: "q-jia-015", paperId: "paper_jia", sourceOrder: 15 },
-    { order: 3, qid: "q-yi-003", paperId: "paper_yi", sourceOrder: 3 },
+    { qid: "q-jia-007", paperId: "paper_jia", order: 7, fingerprint: "fp_jia007probe" },
+    { qid: "q-jia-015", paperId: "paper_jia", order: 15, fingerprint: "fp_jia015probe" },
+    { qid: "q-yi-003", paperId: "paper_yi", order: 3, fingerprint: "fp_yi003probe0" },
   ],
 };
 
@@ -78,16 +79,16 @@ export const packB: FixturePack = {
   studentPath: packA.studentPath,
   answerPath: packA.answerPath,
   items: [
-    { order: 1, qid: "q-yi-003", paperId: "paper_yi", sourceOrder: 3 },
-    { order: 2, qid: "q-jia-007", paperId: "paper_jia", sourceOrder: 7 },
+    { qid: "q-yi-003", paperId: "paper_yi", order: 3, fingerprint: "fp_yi003probe0" },
+    { qid: "q-jia-007", paperId: "paper_jia", order: 7, fingerprint: "fp_jia007probe" },
   ],
 };
 
-/** S2 场景里 pack A 已有 3 次历史（G1 走完后的状态），只读展示。 */
+/** S2 场景里 pack A 已有 3 次历史（G1 走完后的状态），只读展示；P 号由展示层按位次现算。 */
 export const packAHistory = [
-  { order: 1, type: "单选", responded: "are", result: "答对" },
-  { order: 2, type: "填空", responded: "at", result: "答对" },
-  { order: 3, type: "拼写", responded: "necesary", result: "答错" },
+  { type: "单选", responded: "are", result: "答对" },
+  { type: "填空", responded: "at", result: "答对" },
+  { type: "拼写", responded: "necesary", result: "答错" },
 ];
 
 export const folderLabel = "重练包/";

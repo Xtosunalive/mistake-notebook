@@ -140,6 +140,11 @@
     return normalizeChoice(answer);
   }
 
+  // src/mistake-notebook/domain/practice-package.ts
+  function practiceHeading(index) {
+    return `P${String(index + 1).padStart(2, "0")}`;
+  }
+
   // preview/data.ts
   var papers = [
     { id: "paper_jia", title: "\u793A\u4F8B\u5377\u4E00", count: 20, selected: 2 },
@@ -175,9 +180,9 @@
     studentPath: "\u91CD\u7EC3\u5305/\u82F1\u8BED\u91CD\u7EC3-2026-01-02-A-\u5B66\u751F\u5377.md",
     answerPath: "\u91CD\u7EC3\u5305/\u82F1\u8BED\u91CD\u7EC3-2026-01-02-A-\u7B54\u6848\u89E3\u6790\u5377.md",
     items: [
-      { order: 1, qid: "q-jia-007", paperId: "paper_jia", sourceOrder: 7 },
-      { order: 2, qid: "q-jia-015", paperId: "paper_jia", sourceOrder: 15 },
-      { order: 3, qid: "q-yi-003", paperId: "paper_yi", sourceOrder: 3 }
+      { qid: "q-jia-007", paperId: "paper_jia", order: 7, fingerprint: "fp_jia007probe" },
+      { qid: "q-jia-015", paperId: "paper_jia", order: 15, fingerprint: "fp_jia015probe" },
+      { qid: "q-yi-003", paperId: "paper_yi", order: 3, fingerprint: "fp_yi003probe0" }
     ]
   };
   var packB = {
@@ -186,14 +191,14 @@
     studentPath: packA.studentPath,
     answerPath: packA.answerPath,
     items: [
-      { order: 1, qid: "q-yi-003", paperId: "paper_yi", sourceOrder: 3 },
-      { order: 2, qid: "q-jia-007", paperId: "paper_jia", sourceOrder: 7 }
+      { qid: "q-yi-003", paperId: "paper_yi", order: 3, fingerprint: "fp_yi003probe0" },
+      { qid: "q-jia-007", paperId: "paper_jia", order: 7, fingerprint: "fp_jia007probe" }
     ]
   };
   var packAHistory = [
-    { order: 1, type: "\u5355\u9009", responded: "are", result: "\u7B54\u5BF9" },
-    { order: 2, type: "\u586B\u7A7A", responded: "at", result: "\u7B54\u5BF9" },
-    { order: 3, type: "\u62FC\u5199", responded: "necesary", result: "\u7B54\u9519" }
+    { type: "\u5355\u9009", responded: "are", result: "\u7B54\u5BF9" },
+    { type: "\u586B\u7A7A", responded: "at", result: "\u7B54\u5BF9" },
+    { type: "\u62FC\u5199", responded: "necesary", result: "\u7B54\u9519" }
   ];
 
   // preview/scenarios.ts
@@ -262,8 +267,18 @@
     <div class="mn-library-info"><span>${escapeHtml(opts.number)}</span><span>${escapeHtml(opts.context ?? "")}</span></div></div>
     <span class="mn-library-actions">${iconButton({ label: "\u7F16\u8F91\u9898\u76EE", icon: "pencil", attrs: "data-edit" })}</span></div>`;
   }
-  function itemOf(pack, order) {
-    return pack.items.find((entry) => entry.order === order);
+  function itemOf(pack, position) {
+    return pack.items[position - 1];
+  }
+  function packPos(pack, index) {
+    const item = pack.items[index];
+    const paper = papers.find((entry) => entry.id === item.paperId);
+    return {
+      item,
+      p: practiceHeading(index),
+      qidLabel: `\u5305\u5185\u7B2C ${index + 1} \u9898 \xB7 ${practiceHeading(index)}`,
+      source: `${paper.title}\u3000\u5377\u5185\u7B2C ${item.order} \u9898`
+    };
   }
   function s1() {
     const bulk = `<div class="mn-library-bulk">${chip("\u5DF2\u9009 3 \u9898")}${actionButton({ label: "\u7EC3\u4E60 3 \u9898", size: "sm", attrs: "disabled" })}${actionButton({ label: "\u751F\u6210\u91CD\u7EC3\u5305", variant: "primary", size: "sm", attrs: "data-practice-pack" })}${actionButton({ label: "\u53D6\u6D88\u9009\u62E9", size: "sm" })}</div>
@@ -333,8 +348,8 @@
           { key: "responded", label: TABLE_LABELS.responded },
           { key: "result", label: TABLE_LABELS.result }
         ],
-        rows: packAHistory.map((row) => ({
-          p: `P${String(row.order).padStart(2, "0")}`,
+        rows: packAHistory.map((row, index) => ({
+          p: practiceHeading(index),
           type: row.type,
           responded: escapeHtml(row.responded),
           result: row.result === "\u7B54\u5BF9" ? chip("\u7B54\u5BF9") : chip("\u7B54\u9519")
@@ -422,9 +437,9 @@
     const seg = (active, states) => queue(
       ["P01", "P02", "P03"].map((p, index) => ({ p, state: states[index], active: index === active - 1 }))
     );
-    const p1 = itemOf(packA, 1);
-    const p2 = itemOf(packA, 2);
-    const p3 = itemOf(packA, 3);
+    const a1 = packPos(packA, 0);
+    const a2 = packPos(packA, 1);
+    const a3 = packPos(packA, 2);
     const panel = (activeP, card) => modal({
       size: "lg",
       className: "mn-practice-marks",
@@ -432,32 +447,32 @@
       body: `${counts}${seg(activeP, ["\u672A\u63D0\u4EA4", "\u5F85\u56DE\u586B", "\u672A\u63D0\u4EA4"])}${card}`,
       footer: `${actionButton({ label: "\u8FD4\u56DE\u5217\u8868", size: "sm" })}${actionButton({ label: "\u63D0\u4EA4\u7B54\u6848\uFF082 \u9898\uFF09", variant: "primary" })}`
     });
-    const p01 = panel(1, questionCard(questions[p1.qid], {
-      qidLabel: "\u5305\u5185\u7B2C 1 \u9898 \xB7 P01",
-      source: "\u793A\u4F8B\u5377\u4E00\u3000\u5377\u5185\u7B2C 7 \u9898",
-      body: answerSlot(questions[p1.qid], "B", { name: "p01" }),
+    const p01 = panel(1, questionCard(questions[a1.item.qid], {
+      qidLabel: a1.qidLabel,
+      source: a1.source,
+      body: answerSlot(questions[a1.item.qid], "B", { name: "p01" }),
       hints: `${kbdHint("A\u2013C", "\u9009\u62E9")}${kbdHint("\u23CE", "\u4E0B\u4E00\u9898")}`,
       actions: `${actionButton({ label: "\u4E0A\u4E00\u9898", variant: "subtle", attrs: "disabled" })}${actionButton({ label: "\u4E0B\u4E00\u9898", variant: "subtle" })}`
     }));
-    const p02 = panel(2, questionCard(questions[p2.qid], {
-      qidLabel: "\u5305\u5185\u7B2C 2 \u9898 \xB7 P02",
-      source: "\u793A\u4F8B\u5377\u4E00\u3000\u5377\u5185\u7B2C 15 \u9898",
-      body: answerSlot(questions[p2.qid], "", { name: "p02" }),
+    const p02 = panel(2, questionCard(questions[a2.item.qid], {
+      qidLabel: a2.qidLabel,
+      source: a2.source,
+      body: answerSlot(questions[a2.item.qid], "", { name: "p02" }),
       hints: kbdHint("\u23CE", "\u4E0B\u4E00\u9898"),
       actions: `${actionButton({ label: "\u4E0A\u4E00\u9898", variant: "subtle" })}${actionButton({ label: "\u4E0B\u4E00\u9898", variant: "subtle" })}`
     }));
-    const p03 = panel(3, questionCard(questions[p3.qid], {
-      qidLabel: "\u5305\u5185\u7B2C 3 \u9898 \xB7 P03",
-      source: "\u4E59\u5377\u3000\u5377\u5185\u7B2C 3 \u9898",
-      body: answerSlot(questions[p3.qid], "necesary", { name: "p03" }),
+    const p03 = panel(3, questionCard(questions[a3.item.qid], {
+      qidLabel: a3.qidLabel,
+      source: a3.source,
+      body: answerSlot(questions[a3.item.qid], "necesary", { name: "p03" }),
       hints: kbdHint("\u23CE", "\u4E0B\u4E00\u9898"),
       actions: `${actionButton({ label: "\u4E0A\u4E00\u9898", variant: "subtle" })}${actionButton({ label: "\u4E0B\u4E00\u9898", variant: "subtle", attrs: "disabled" })}`
     }));
     return `${p01}${p02}${p03}`;
   }
   function s6() {
-    const p2 = itemOf(packA, 2);
-    const q2 = questions[p2.qid];
+    const a2 = packPos(packA, 1);
+    const q2 = questions[a2.item.qid];
     const conflict = modal({
       size: "lg",
       className: "mn-practice-marks",
@@ -466,8 +481,8 @@
       ${stateCounts({ check: 1, unsent: 1, blank: 1 })}
       ${queue([{ p: "P01", state: "\u672A\u63D0\u4EA4" }, { p: "P02", state: "\u9700\u6838\u5BF9", active: true }, { p: "P03", state: "\u672A\u63D0\u4EA4" }])}
       ${questionCard(q2, {
-        qidLabel: "\u5305\u5185\u7B2C 2 \u9898 \xB7 P02",
-        source: "\u793A\u4F8B\u5377\u4E00\u3000\u5377\u5185\u7B2C 15 \u9898",
+        qidLabel: a2.qidLabel,
+        source: a2.source,
         body: `<p role="status">\u5B66\u751F\u5377\u5728\u6253\u5F00\u540E\u88AB\u4FEE\u6539\u8FC7\uFF0C\u4E0E\u4F60\u586B\u5199\u7684\u7B54\u6848\u4E0D\u540C\u3002\u9009\u62E9\u4FDD\u7559\u54EA\u4E00\u4E2A\uFF0C\u53E6\u4E00\u8FB9\u4E0D\u4F1A\u4E22\u5931\uFF0C\u53EF\u4EE5\u518D\u6539\u3002</p>${feedbackCompare({ label: "\u5B66\u751F\u5377", value: "at" }, { label: "\u4F60\u7684\u4F5C\u7B54", value: "in" })}
           <p class="mn-library-info">\u89E3\u51B3\u524D\u8FD9\u4E00\u9898\u4E0D\u4F1A\u8BA1\u5165\u63D0\u4EA4\u8303\u56F4\u3002</p>`,
         actions: `${actionButton({ label: "\u7528\u5B66\u751F\u5377", variant: "subtle" })}${actionButton({ label: "\u7528\u6211\u7684\u4F5C\u7B54", variant: "subtle" })}`
@@ -496,6 +511,8 @@
     const p3 = itemOf(packA, 3);
     const q1 = questions[p1.qid];
     const q3 = questions[p3.qid];
+    const a1 = packPos(packA, 0);
+    const a3 = packPos(packA, 2);
     const feedback = (verdict, correct, cls, q) => `<div class="mn-session-feedback ${cls}"><div class="mn-feedback-verdict"><strong>${escapeHtml(verdict)}</strong></div>${feedbackCompare({ label: "\u4F60\u7684\u4F5C\u7B54", value: q.qid === p1.qid ? "are\uFF08B\uFF09" : "necesary" }, { label: "\u6B63\u786E\u7B54\u6848", value: correct })}${q.explain ? `<div class="mn-feedback-explanation"><span class="mn-feedback-label">\u89E3\u6790</span><p>${escapeHtml(q.explain)}</p></div>` : ""}</div>`;
     const result = modal({
       size: "lg",
@@ -505,14 +522,14 @@
       <div class="mn-suggestion-row" role="status"><strong>\u5DF2\u63D0\u4EA4 2 \u9898</strong><span>\u5269\u4F59\u5F85\u56DE\u586B 1 \u9898\uFF08P02\uFF09\u3002\u5DF2\u63D0\u4EA4\u7684\u9898\u5DF2\u9501\u5B9A\uFF0C\u53EA\u80FD\u67E5\u770B\u3002</span></div>
       ${stateCounts({ done: 2, blank: 1 })}
       ${questionCard(q1, {
-        qidLabel: "\u5305\u5185\u7B2C 1 \u9898 \xB7 P01",
-        source: "\u793A\u4F8B\u5377\u4E00\u3000\u5377\u5185\u7B2C 7 \u9898",
+        qidLabel: a1.qidLabel,
+        source: a1.source,
         body: `${answerSlot(q1, "B", { name: "r01", locked: true })}${feedback("\u7B54\u5BF9\u4E86", "B. are", "is-correct", q1)}`,
         actions: ""
       })}
       ${questionCard(q3, {
-        qidLabel: "\u5305\u5185\u7B2C 3 \u9898 \xB7 P03",
-        source: "\u4E59\u5377\u3000\u5377\u5185\u7B2C 3 \u9898",
+        qidLabel: a3.qidLabel,
+        source: a3.source,
         body: feedback("\u7B54\u9519\u4E86\uFF0C\u5DF2\u52A0\u5165\u9519\u9898\u672C", "necessary", "is-wrong", q3),
         actions: ""
       })}`,
@@ -529,8 +546,8 @@
       <p role="alert"><strong>\u63D0\u4EA4\u672A\u5B8C\u6210</strong>\uFF1A\u9898\u76EE P02 \u5728\u4F60\u786E\u8BA4\u540E\u88AB\u6539\u52A8\u8FC7\uFF0C\u9700\u8981\u91CD\u65B0\u6838\u5BF9\u518D\u63D0\u4EA4\uFF1B\u521A\u624D\u6CA1\u6709\u8BB0\u5F55\u4EFB\u4F55\u4F5C\u7B54\u3002</p>
       ${stateCounts({ check: 1, unsent: 1, blank: 1 })}
       ${questionCard(questions["q-jia-015"], {
-        qidLabel: "\u5305\u5185\u7B2C 2 \u9898 \xB7 P02",
-        source: "\u793A\u4F8B\u5377\u4E00\u3000\u5377\u5185\u7B2C 15 \u9898",
+        qidLabel: packPos(packA, 1).qidLabel,
+        source: packPos(packA, 1).source,
         body: `<p class="mn-library-info">\u4F60\u7684\u4F5C\u7B54\u5DF2\u4FDD\u7559\uFF1Ain</p>${answerSlot(questions["q-jia-015"], "in", { name: "s8" })}
           <p class="mn-library-info">\u4E0D\u4F1A\u81EA\u52A8\u63D0\u4EA4\u4F60\u521A\u624D\u586B\u7684\u7B54\u6848\uFF1B\u9898\u76EE\u5185\u5BB9\u6216\u6807\u51C6\u7B54\u6848\u4E4B\u540E\u6709\u53D8\u52A8\u65F6\uFF0C\u540C\u6837\u8981\u91CD\u65B0\u786E\u8BA4\u3002</p>`,
         actions: ""

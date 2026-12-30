@@ -16,6 +16,7 @@ import {
   searchBox,
 } from "../src/mistake-notebook/ui/components";
 import { choiceKey, choiceOptions } from "../src/mistake-notebook/domain/grading";
+import { practiceHeading } from "../src/mistake-notebook/domain/practice-package";
 import { escapeHtml, formatTime, questionDisplayTitle, typeLabel } from "../src/mistake-notebook/utils";
 import { packA, packAHistory, packB, papers, questions, type FixturePack } from "./data";
 
@@ -131,8 +132,20 @@ function libraryRow(opts: { number: string; stem: string; context?: string; curr
     <span class="mn-library-actions">${iconButton({ label: "编辑题目", icon: "pencil", attrs: "data-edit" })}</span></div>`;
 }
 
-function itemOf(pack: FixturePack, order: number) {
-  return pack.items.find(entry => entry.order === order)!;
+function itemOf(pack: FixturePack, position: number) {
+  return pack.items[position - 1];
+}
+
+/** 包内位次派生：P 号用真实 practiceHeading(index) 现算，来源行用 items.order（原卷题号快照）。 */
+function packPos(pack: FixturePack, index: number) {
+  const item = pack.items[index];
+  const paper = papers.find(entry => entry.id === item.paperId)!;
+  return {
+    item,
+    p: practiceHeading(index),
+    qidLabel: `包内第 ${index + 1} 题 · ${practiceHeading(index)}`,
+    source: `${paper.title}　卷内第 ${item.order} 题`,
+  };
 }
 
 // ---------- S1 生成确认与回执（UI-R1-01 / AC-R1-01） ----------
@@ -208,8 +221,8 @@ function s2(): string {
           { key: "responded", label: TABLE_LABELS.responded },
           { key: "result", label: TABLE_LABELS.result },
         ],
-        rows: packAHistory.map(row => ({
-          p: `P${String(row.order).padStart(2, "0")}`,
+        rows: packAHistory.map((row, index) => ({
+          p: practiceHeading(index),
           type: row.type,
           responded: escapeHtml(row.responded),
           result: row.result === "答对" ? chip("答对") : chip("答错"),
@@ -306,9 +319,9 @@ function s5(): string {
   const seg = (active: number, states: string[]) => queue(
     ["P01", "P02", "P03"].map((p, index) => ({ p, state: states[index], active: index === active - 1 })),
   );
-  const p1 = itemOf(packA, 1);
-  const p2 = itemOf(packA, 2);
-  const p3 = itemOf(packA, 3);
+  const a1 = packPos(packA, 0);
+  const a2 = packPos(packA, 1);
+  const a3 = packPos(packA, 2);
   const panel = (activeP: number, card: string) => modal({
     size: "lg",
     className: "mn-practice-marks",
@@ -316,24 +329,24 @@ function s5(): string {
     body: `${counts}${seg(activeP, ["未提交", "待回填", "未提交"])}${card}`,
     footer: `${actionButton({ label: "返回列表", size: "sm" })}${actionButton({ label: "提交答案（2 题）", variant: "primary" })}`,
   });
-  const p01 = panel(1, questionCard(questions[p1.qid], {
-    qidLabel: "包内第 1 题 · P01",
-    source: "示例卷一　卷内第 7 题",
-    body: answerSlot(questions[p1.qid], "B", { name: "p01" }),
+  const p01 = panel(1, questionCard(questions[a1.item.qid], {
+    qidLabel: a1.qidLabel,
+    source: a1.source,
+    body: answerSlot(questions[a1.item.qid], "B", { name: "p01" }),
     hints: `${kbdHint("A–C", "选择")}${kbdHint("⏎", "下一题")}`,
     actions: `${actionButton({ label: "上一题", variant: "subtle", attrs: "disabled" })}${actionButton({ label: "下一题", variant: "subtle" })}`,
   }));
-  const p02 = panel(2, questionCard(questions[p2.qid], {
-    qidLabel: "包内第 2 题 · P02",
-    source: "示例卷一　卷内第 15 题",
-    body: answerSlot(questions[p2.qid], "", { name: "p02" }),
+  const p02 = panel(2, questionCard(questions[a2.item.qid], {
+    qidLabel: a2.qidLabel,
+    source: a2.source,
+    body: answerSlot(questions[a2.item.qid], "", { name: "p02" }),
     hints: kbdHint("⏎", "下一题"),
     actions: `${actionButton({ label: "上一题", variant: "subtle" })}${actionButton({ label: "下一题", variant: "subtle" })}`,
   }));
-  const p03 = panel(3, questionCard(questions[p3.qid], {
-    qidLabel: "包内第 3 题 · P03",
-    source: "乙卷　卷内第 3 题",
-    body: answerSlot(questions[p3.qid], "necesary", { name: "p03" }),
+  const p03 = panel(3, questionCard(questions[a3.item.qid], {
+    qidLabel: a3.qidLabel,
+    source: a3.source,
+    body: answerSlot(questions[a3.item.qid], "necesary", { name: "p03" }),
     hints: kbdHint("⏎", "下一题"),
     actions: `${actionButton({ label: "上一题", variant: "subtle" })}${actionButton({ label: "下一题", variant: "subtle", attrs: "disabled" })}`,
   }));
@@ -343,8 +356,8 @@ function s5(): string {
 // ---------- S6 两值核对与关闭确认（UI-R2-03 / AC-R2-03）：两值块复用 .mn-feedback-compare 标准结构 ----------
 
 function s6(): string {
-  const p2 = itemOf(packA, 2);
-  const q2 = questions[p2.qid];
+  const a2 = packPos(packA, 1);
+  const q2 = questions[a2.item.qid];
   const conflict = modal({
     size: "lg",
     className: "mn-practice-marks",
@@ -353,8 +366,8 @@ function s6(): string {
       ${stateCounts({ check: 1, unsent: 1, blank: 1 })}
       ${queue([{ p: "P01", state: "未提交" }, { p: "P02", state: "需核对", active: true }, { p: "P03", state: "未提交" }])}
       ${questionCard(q2, {
-        qidLabel: "包内第 2 题 · P02",
-        source: "示例卷一　卷内第 15 题",
+        qidLabel: a2.qidLabel,
+        source: a2.source,
         body: `<p role="status">学生卷在打开后被修改过，与你填写的答案不同。选择保留哪一个，另一边不会丢失，可以再改。</p>${feedbackCompare({ label: "学生卷", value: "at" }, { label: "你的作答", value: "in" })}
           <p class="mn-library-info">解决前这一题不会计入提交范围。</p>`,
         actions: `${actionButton({ label: "用学生卷", variant: "subtle" })}${actionButton({ label: "用我的作答", variant: "subtle" })}`,
@@ -386,6 +399,8 @@ function s7(): string {
   const p3 = itemOf(packA, 3);
   const q1 = questions[p1.qid];
   const q3 = questions[p3.qid];
+  const a1 = packPos(packA, 0);
+  const a3 = packPos(packA, 2);
   const feedback = (verdict: string, correct: string, cls: string, q: typeof q1) =>
     `<div class="mn-session-feedback ${cls}"><div class="mn-feedback-verdict"><strong>${escapeHtml(verdict)}</strong></div>${feedbackCompare({ label: "你的作答", value: q.qid === p1.qid ? "are（B）" : "necesary" }, { label: "正确答案", value: correct })}${q.explain ? `<div class="mn-feedback-explanation"><span class="mn-feedback-label">解析</span><p>${escapeHtml(q.explain)}</p></div>` : ""}</div>`;
   const result = modal({
@@ -396,14 +411,14 @@ function s7(): string {
       <div class="mn-suggestion-row" role="status"><strong>已提交 2 题</strong><span>剩余待回填 1 题（P02）。已提交的题已锁定，只能查看。</span></div>
       ${stateCounts({ done: 2, blank: 1 })}
       ${questionCard(q1, {
-        qidLabel: "包内第 1 题 · P01",
-        source: "示例卷一　卷内第 7 题",
+        qidLabel: a1.qidLabel,
+        source: a1.source,
         body: `${answerSlot(q1, "B", { name: "r01", locked: true })}${feedback("答对了", "B. are", "is-correct", q1)}`,
         actions: "",
       })}
       ${questionCard(q3, {
-        qidLabel: "包内第 3 题 · P03",
-        source: "乙卷　卷内第 3 题",
+        qidLabel: a3.qidLabel,
+        source: a3.source,
         body: feedback("答错了，已加入错题本", "necessary", "is-wrong", q3),
         actions: "",
       })}`,
@@ -423,8 +438,8 @@ function s8(): string {
       <p role="alert"><strong>提交未完成</strong>：题目 P02 在你确认后被改动过，需要重新核对再提交；刚才没有记录任何作答。</p>
       ${stateCounts({ check: 1, unsent: 1, blank: 1 })}
       ${questionCard(questions["q-jia-015"], {
-        qidLabel: "包内第 2 题 · P02",
-        source: "示例卷一　卷内第 15 题",
+        qidLabel: packPos(packA, 1).qidLabel,
+        source: packPos(packA, 1).source,
         body: `<p class="mn-library-info">你的作答已保留：in</p>${answerSlot(questions["q-jia-015"], "in", { name: "s8" })}
           <p class="mn-library-info">不会自动提交你刚才填的答案；题目内容或标准答案之后有变动时，同样要重新确认。</p>`,
         actions: "",
