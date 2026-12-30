@@ -21,6 +21,24 @@ function injectIcons(root: ParentNode): void {
   });
 }
 
+/** 给堆叠的独立弹窗/视图快照面板加样稿标注条：说明它们是不同状态，不会同屏出现。 */
+function labelPanels(mount: ParentNode, panels: string[]): void {
+  const stages = [...mount.querySelectorAll<HTMLElement>(".hn-view-stage, .hn-modal-stage")];
+  stages.forEach((stage, index) => {
+    const name = panels[index] ?? `快照 ${index + 1}`;
+    const caption = document.createElement("div");
+    caption.className = "hn-panel-caption";
+    caption.textContent = `样稿快照 ${index + 1}/${stages.length} · ${name}（真实产品中同一时刻只显示其中一个弹窗）`;
+    if (stage.classList.contains("hn-view-stage") && stage.parentElement?.classList.contains("hn-grid3")) {
+      stage.style.display = "flex";
+      stage.style.flexDirection = "column";
+      stage.prepend(caption);
+    } else {
+      stage.parentElement?.insertBefore(caption, stage);
+    }
+  });
+}
+
 function boot(): void {
   const params = new URLSearchParams(location.search);
   const metaKey = document.querySelector<HTMLMetaElement>('meta[name="scenario"]')?.content ?? "S1";
@@ -39,6 +57,7 @@ function boot(): void {
   const render = scenarios[key];
   mount.innerHTML = render ? render() : `<p>未知场景 ${key}</p>`;
   injectIcons(mount);
+  labelPanels(mount, meta.panels);
   // 键盘焦点演示：？focus=1 时聚焦第一个输入控件，展示 :focus-visible 焦点环。
   if (params.get("focus")) {
     const first = mount.querySelector<HTMLElement>("input[type=search], input[type=text], input[type=radio]");

@@ -629,6 +629,22 @@
       span.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
     });
   }
+  function labelPanels(mount, panels) {
+    const stages = [...mount.querySelectorAll(".hn-view-stage, .hn-modal-stage")];
+    stages.forEach((stage, index) => {
+      const name = panels[index] ?? `\u5FEB\u7167 ${index + 1}`;
+      const caption = document.createElement("div");
+      caption.className = "hn-panel-caption";
+      caption.textContent = `\u6837\u7A3F\u5FEB\u7167 ${index + 1}/${stages.length} \xB7 ${name}\uFF08\u771F\u5B9E\u4EA7\u54C1\u4E2D\u540C\u4E00\u65F6\u523B\u53EA\u663E\u793A\u5176\u4E2D\u4E00\u4E2A\u5F39\u7A97\uFF09`;
+      if (stage.classList.contains("hn-view-stage") && stage.parentElement?.classList.contains("hn-grid3")) {
+        stage.style.display = "flex";
+        stage.style.flexDirection = "column";
+        stage.prepend(caption);
+      } else {
+        stage.parentElement?.insertBefore(caption, stage);
+      }
+    });
+  }
   function boot() {
     const params = new URLSearchParams(location.search);
     const metaKey = document.querySelector('meta[name="scenario"]')?.content ?? "S1";
@@ -646,6 +662,7 @@
     const render = scenarios[key];
     mount.innerHTML = render ? render() : `<p>\u672A\u77E5\u573A\u666F ${key}</p>`;
     injectIcons(mount);
+    labelPanels(mount, meta.panels);
     if (params.get("focus")) {
       const first = mount.querySelector("input[type=search], input[type=text], input[type=radio]");
       first?.focus();

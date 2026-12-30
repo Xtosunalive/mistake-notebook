@@ -105,6 +105,14 @@ body.theme-dark .hn-modal-chrome > .modal {
   box-shadow: 0 12px 42px rgba(0, 0, 0, 0.55);
 }
 
+/* 面板标注条：样稿脚手架，说明堆叠面板为不同状态快照，不进产品。 */
+.hn-panel-caption {
+  color: var(--hn-panel-label);
+  font-size: 12px;
+  text-align: center;
+  margin: 4px 0 10px;
+}
+
 /* ---- 场景布局 ---- */
 .hn-grid3 {
   display: grid;
