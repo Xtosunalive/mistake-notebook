@@ -138,5 +138,16 @@ export async function verifyPracticeMarks(app, pluginId) {
   await waitClosed();
   await waitFor(() => !modal.isConnected, '放弃标记后未关闭');
   if (view.state.attempts.length !== initial + 1) throw new Error('放弃草稿产生额外作答');
+  await openPracticePackage(app, pluginId);
+  const liveModal = document.querySelector('.mn-practice-marks');
+  const studentFile = app.vault.getAbstractFileByPath(pack.studentPath);
+  if (!studentFile) throw new Error('找不到生成的学生卷文件');
+  const studentText = await app.vault.read(studentFile);
+  await app.vault.delete(studentFile);
+  await waitFor(() => !document.querySelector('.mn-practice-marks [data-pack]'), '删除学生卷后回填列表未刷新');
+  if (liveModal.textContent.includes(pack.studentPath)) throw new Error('删除学生卷后仍显示回填卷');
+  await app.vault.create(pack.studentPath, studentText);
+  await waitFor(() => Boolean(document.querySelector('.mn-practice-marks [data-pack]')), '恢复学生卷后回填列表未恢复');
+  liveModal.mnModal.close();
   return 'PASS';
 }

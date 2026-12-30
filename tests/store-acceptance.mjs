@@ -156,6 +156,18 @@ test("重练包生成学生卷和答案解析，且不登记进题库状态", as
   assert.ok(answers.includes("**答案：** am"));
   assert.deepEqual(store.snapshot, before);
   assert.deepEqual(await store.listPracticePackages(), [result]);
+  files.delete(result.studentPath);
+  assert.deepEqual(await store.listPracticePackages(), []);
+  files.set(result.studentPath, student);
+  files.delete(result.answerPath);
+  assert.deepEqual(await store.listPracticePackages(), []);
+  files.set(result.answerPath, answers);
+  assert.deepEqual(await store.listPracticePackages(), [result]);
+  files.delete(result.studentPath);
+  await assert.rejects(
+    store.submitPracticeMarks(result, [{ qid: result.items[0].qid, correct: true }], store.dataFolder),
+    /文件已删除或移动/,
+  );
 });
 
 test("跨卷共用题保留本次所选原卷，连点不生成两份，同名重练不覆盖", async () => {

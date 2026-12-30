@@ -231,8 +231,19 @@ export class MistakeNotebookStore {
     return checkPracticePackages(await this.readJson<PracticePackage[]>(this.path("practice_packages.json"), []));
   }
 
+  private async readAvailablePracticePackages(): Promise<PracticePackage[]> {
+    const packages = await this.readPracticePackages();
+    const available: PracticePackage[] = [];
+    for (const pack of packages) {
+      if (await this.app.vault.adapter.exists(pack.studentPath) && await this.app.vault.adapter.exists(pack.answerPath)) {
+        available.push(pack);
+      }
+    }
+    return available;
+  }
+
   listPracticePackages(): Promise<PracticePackage[]> {
-    return this.serialize(() => this.readPracticePackages());
+    return this.serialize(() => this.readAvailablePracticePackages());
   }
 
   async createPracticePackage(scope: string, items: ReviewSessionItem[], folder: string): Promise<PracticePackage> {
@@ -263,6 +274,9 @@ export class MistakeNotebookStore {
       if (folder !== this.dataFolder) throw new Error("题库已切换，请重新打开重练包");
       const current = (await this.readPracticePackages()).find(item => item.id === pack.id);
       if (!current || JSON.stringify(current) !== JSON.stringify(pack)) throw new Error("重练包清单已变化，请重新打开");
+      if (!await this.app.vault.adapter.exists(current.studentPath) || !await this.app.vault.adapter.exists(current.answerPath)) {
+        throw new Error("回填卷文件已删除或移动，请重新生成重练包");
+      }
       await this.readState();
       const rows = checkedMarks(this.state, current, marks);
       const next = this.practiceDraft();

@@ -1,4 +1,4 @@
-import { App, Notice, setIcon } from "obsidian";
+import { App, Notice, setIcon, type EventRef } from "obsidian";
 import type { MistakeNotebookStore } from "../adapters/store";
 import { practiceRows } from "../domain/practice-package";
 import type { PracticePackage } from "../types";
@@ -59,19 +59,32 @@ export class PracticePicker extends AppModal {
   private search = "";
   private drafts = new Map<string, PracticeDraft>();
   private confirmation?: ConfirmActionModal;
+  private packageEventRefs: EventRef[] = [];
 
   constructor(app: App, private store: MistakeNotebookStore, private refresh: () => void) {
     super(app, { size: "lg", className: "mn-practice-marks" });
     this.folder = store.dataFolder;
+    const packageFolder = store.paperFolder.replace(/\/+$/, "") + "/重练包/";
+    const refreshIfPackageFile = (file: { path: string }) => {
+      if (file.path.startsWith(packageFolder)) void this.refreshPackages();
+    };
+    this.packageEventRefs.push(app.vault.on("create", refreshIfPackageFile));
+    this.packageEventRefs.push(app.vault.on("delete", refreshIfPackageFile));
+    this.packageEventRefs.push(app.vault.on("rename", (file, oldPath) => {
+      if (oldPath.startsWith(packageFolder) || file.path.startsWith(packageFolder)) void this.refreshPackages();
+    }));
+  }
+
+  onClose(): void {
+    this.packageEventRefs.forEach(ref => this.app.vault.offref(ref));
+    this.packageEventRefs = [];
+    super.onClose();
   }
 
   async onOpen(): Promise<void> {
     this.setFrame({ header, body: '<p role="status">正在读取重练包…</p>' });
     try {
-      this.packs = await this.store.listPracticePackages();
-      if (!this.contentEl.isConnected) return;
-      if (this.folder !== this.store.dataFolder) throw new Error("题库已切换，请重新打开");
-      this.renderList();
+      await this.refreshPackages();
     } catch (error) {
       this.setFrame({
         header,
@@ -79,6 +92,30 @@ export class PracticePicker extends AppModal {
       });
       this.contentEl.querySelector<HTMLButtonElement>("[data-retry]").onclick = () => void this.onOpen();
     }
+  }
+
+  private async refreshPackages(): Promise<void> {
+    if (!this.contentEl.isConnected || this.folder !== this.store.dataFolder) return;
+    const previousPackId = this.pack?.id;
+    const next = await this.store.listPracticePackages();
+    if (!this.contentEl.isConnected) return;
+    this.packs = next;
+    if (previousPackId && !next.some(pack => pack.id === previousPackId)) {
+      this.drafts.delete(previousPackId);
+      this.pack = undefined;
+      this.currentQid = null;
+      this.filter = "all";
+      this.renderList();
+      new Notice("回填卷文件已删除或移动，已从列表移除");
+      return;
+    }
+    if (this.pack) {
+      this.pack = next.find(pack => pack.id === this.pack?.id);
+      if (this.pack) this.renderPack();
+      else this.renderList();
+      return;
+    }
+    this.renderList();
   }
 
   close(): void {
