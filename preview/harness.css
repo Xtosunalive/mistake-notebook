@@ -1,0 +1,226 @@
+/*
+ * PRAC2 样稿脚手架（仅 preview 分支，不随产品发布、不改产品样式）。
+ * 模拟 Obsidian 宿主环境：页面背景、.modal 外壳、.theme-dark 主题类。
+ * 产品样式一律来自根 styles.css（styles/index.css 构建产物）。
+ */
+
+:root {
+  --hn-page-bg: #f2f2f3;
+  --hn-panel-label: #71717a;
+  /* Obsidian 语义色兜底：产品令牌引用 --color-*，宿主不提供时给样稿缺省值。 */
+  --color-orange: #d97706;
+  --color-red: #dc2626;
+  --color-green: #16a34a;
+}
+
+body.theme-dark {
+  --color-orange: #f59e0b;
+  --color-red: #ef4444;
+  --color-green: #22c55e;
+}
+
+body.theme-dark {
+  --hn-page-bg: #101012;
+  --hn-panel-label: #a1a1aa;
+  /* Obsidian 深色变量：modals.css 的 .modal 背景走 --modal-background / --background-primary。 */
+  --background-primary: #1e1e1e;
+  --modal-background: #1e1e1e;
+}
+
+body:not(.theme-dark) {
+  --background-primary: #ffffff;
+  --modal-background: #ffffff;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: var(--hn-page-bg);
+  font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  padding: 20px 24px 64px;
+}
+
+/* 顶栏：场景编号与引用 UI，属样稿标注，非产品 UI。 */
+#hn-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: baseline;
+  color: var(--hn-panel-label);
+  font-size: 13px;
+  margin: 0 auto 20px;
+  max-width: 1220px;
+  border-bottom: 1px dashed var(--hn-panel-label);
+  padding-bottom: 10px;
+}
+
+#hn-head strong {
+  color: inherit;
+  font-size: 14px;
+}
+
+.hn-head-panels::before {
+  content: "面板：";
+}
+
+/* ---- .mn-root 视图面板 ---- */
+.hn-view-stage {
+  margin: 0 auto 28px;
+}
+
+.hn-view-stage .mn-root {
+  padding: 20px 24px 28px;
+  border-radius: 12px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  min-height: 180px;
+}
+
+body.theme-dark .hn-view-stage .mn-root {
+  box-shadow: none;
+  border: 1px solid #2e2e33;
+}
+
+/* ---- .modal 外壳：模拟 Obsidian 弹窗定位 ---- */
+.hn-modal-stage {
+  margin: 0 auto 28px;
+  display: flex;
+  justify-content: center;
+}
+
+.hn-modal-chrome > .modal {
+  position: static;
+  transform: none;
+  margin: 0;
+  max-width: calc(100vw - 32px);
+  border-radius: 10px;
+  box-shadow: 0 12px 42px rgba(0, 0, 0, 0.22);
+  overflow: hidden;
+}
+
+body.theme-dark .hn-modal-chrome > .modal {
+  box-shadow: 0 12px 42px rgba(0, 0, 0, 0.55);
+}
+
+/* ---- 场景布局 ---- */
+.hn-grid3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(300px, 1fr));
+  gap: 16px;
+  max-width: 1180px;
+  margin: 0 auto 28px;
+}
+
+.hn-grid3 .hn-view-stage {
+  margin: 0;
+  max-width: none;
+}
+
+.hn-grid2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.hn-value-card {
+  border: var(--sh-border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: var(--sh-subtle);
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
+.hn-value-card .hn-stem {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 0;
+}
+
+/* ---- 样稿内的少量标注辅助（非产品语义） ---- */
+.hn-stem {
+  margin: 8px 0;
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+.hn-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+  flex-wrap: wrap;
+}
+
+.hn-muted {
+  color: var(--sh-muted-foreground);
+}
+
+.hn-reason {
+  color: var(--sh-muted-foreground);
+  font-size: 13px;
+  line-height: 1.6;
+  width: 100%;
+}
+
+.hn-stale-row {
+  border-inline-start: 3px solid var(--sh-warning);
+  padding-inline-start: 10px;
+}
+
+.hn-warnline {
+  border: 1px solid var(--sh-warning);
+  background: color-mix(in srgb, var(--sh-warning) 12%, transparent);
+  border-radius: 8px;
+  padding: 8px 12px;
+  margin: 0 0 12px;
+}
+
+.hn-current-row {
+  outline: 2px solid var(--accent-primary, #18181b);
+  outline-offset: -2px;
+  border-radius: 8px;
+}
+
+.mn-practice-queue-demo {
+  margin: 10px 0 16px;
+}
+
+/* 让 .mn-root 令牌与选择器作用域进入弹窗，而不产生盒子（样稿脚手架手段）。 */
+.hn-inline-scope {
+  display: contents;
+}
+
+.hn-pick-demo {
+  padding: 2px 16px 6px;
+  border: var(--sh-border);
+  border-radius: 10px;
+  margin-top: 10px;
+  background: var(--sh-card);
+}
+
+.mn-practice-state-demo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+/* 窄屏：与 responsive.css 断点一致（640px），390px 实拍走这一段。 */
+@media (max-width: 640px) {
+  body {
+    padding: 12px 8px 48px;
+  }
+
+  .hn-grid3 {
+    grid-template-columns: 1fr;
+  }
+
+  .hn-grid2 {
+    grid-template-columns: 1fr;
+  }
+}

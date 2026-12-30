@@ -1,0 +1,50 @@
+/**
+ * 样稿脚手架引导：读 s / theme 参数，注入 lucide 等效图标，渲染场景。
+ * 仅 preview 分支使用，不是产品代码。
+ */
+
+import { scenarios, scenarioMeta } from "./scenarios";
+
+/** lucide 图标（ISC 许可）等效内联 SVG，模拟 Obsidian setIcon 注入。 */
+const icons: Record<string, string> = {
+  search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+  plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+  pencil: '<path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/>',
+};
+
+function injectIcons(root: ParentNode): void {
+  root.querySelectorAll<HTMLElement>("[data-icon]").forEach(span => {
+    const name = span.dataset.icon ?? "";
+    const path = icons[name];
+    if (!path) return;
+    span.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+  });
+}
+
+function boot(): void {
+  const params = new URLSearchParams(location.search);
+  const metaKey = document.querySelector<HTMLMetaElement>('meta[name="scenario"]')?.content ?? "S1";
+  const key = (params.get("s") ?? metaKey).toUpperCase();
+  const theme = params.get("theme") === "dark" ? "dark" : "light";
+  if (theme === "dark") document.body.classList.add("theme-dark");
+  const meta = scenarioMeta[key] ?? { title: key, ui: "", panels: [] };
+  // 标题附带页高，供出图脚本精确设定窗口高度（仅样稿使用）。
+  const reportHeight = () => {
+    document.title = `${key} ${meta.title} · PRAC2 样稿 · h=${document.body.scrollHeight}`;
+  };
+  reportHeight();
+  const head = document.getElementById("hn-head")!;
+  head.innerHTML = `<strong>${key} ${meta.title}</strong><span>引用 ${meta.ui} · 合成占位数据 · 真实组件与样式 · 样稿分支不合入产品</span><span class="hn-head-panels">${meta.panels.join(" / ")}</span>`;
+  const mount = document.getElementById("mount")!;
+  const render = scenarios[key];
+  mount.innerHTML = render ? render() : `<p>未知场景 ${key}</p>`;
+  injectIcons(mount);
+  // 键盘焦点演示：？focus=1 时聚焦第一个输入控件，展示 :focus-visible 焦点环。
+  if (params.get("focus")) {
+    const first = mount.querySelector<HTMLElement>("input[type=search], input[type=text], input[type=radio]");
+    first?.focus();
+  }
+  window.addEventListener("load", reportHeight);
+}
+
+document.addEventListener("DOMContentLoaded", boot);
