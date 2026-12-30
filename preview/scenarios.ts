@@ -15,7 +15,8 @@ import {
   iconButton,
   searchBox,
 } from "../src/mistake-notebook/ui/components";
-import { choiceKey, choiceOptions } from "../src/mistake-notebook/domain/grading";
+import { answerField, feedback } from "../src/mistake-notebook/ui/library-answers";
+import type { Attempt } from "../src/mistake-notebook/types";
 import { practiceHeading } from "../src/mistake-notebook/domain/practice-package";
 import { escapeHtml, formatTime, questionDisplayTitle, typeLabel } from "../src/mistake-notebook/utils";
 import { packA, packAHistory, packB, papers, questions, type FixturePack } from "./data";
@@ -27,31 +28,30 @@ function chip(text: string): string {
   return `<span class="mn-plain-status">${escapeHtml(text)}</span>`;
 }
 
-/** 作答槽：与 view.ts renderReviewSession / ui/library-answers.ts answerField 同构（W2 提取共享控件）。
- *  锁定态与标记复用标准写法（.mn-options.is-disabled、.mn-option-mark 纯文字）。
- *  真实样式作用域在 .mn-root 下；样稿用 display:contents 的 mn-root 提供作用域，不引入新样式。 */
-function answerSlot(
-  question: (typeof questions)[string],
-  value: string,
-  opts: { name: string; locked?: boolean; readFrom?: string } = { name: "p" },
-): string {
-  const disabled = opts.locked ? " disabled" : "";
-  if (question.type !== "single_choice") {
-    const placeholder = question.type === "spelling" ? "输入英文拼写" : "填入缺少的词";
-    return `<span class="mn-root hn-inline-scope"><input class="mn-text-answer" data-slot="${opts.name}" type="text" placeholder="${placeholder}" aria-label="${placeholder}" value="${escapeHtml(value)}" autocomplete="off" autocapitalize="off"${disabled}></span>`;
-  }
-  const correct = choiceKey(question.options!, question.answer);
-  return `<span class="mn-root hn-inline-scope"><div class="mn-options${opts.locked ? " is-disabled" : ""}">${choiceOptions(question.options!).map(({ key, text }) => {
-    const selected = value === key;
-    const style = opts.locked
-      ? key === correct ? "is-correct" : selected ? "is-wrong" : "is-dimmed"
-      : selected ? "is-selected" : "";
-    const mark = opts.locked
-      ? key === correct ? `<span class="mn-option-mark">正确答案</span>` : selected ? `<span class="mn-option-mark">你的作答</span>` : ""
-      : "";
-    return `<label class="mn-option${style ? ` ${style}` : ""}"><input type="radio" name="mn-slot-${opts.name}" data-slot-option="${key}" value="${escapeHtml(key)}"${selected ? " checked" : ""}${disabled}${opts.locked ? "" : ` aria-keyshortcuts="${key === "A" ? 1 : key === "B" ? 2 : 3}"`}>
-      <span class="mn-option-letter">${escapeHtml(key)}</span><span class="mn-option-copy">${escapeHtml(text)}</span>${mark}</label>`;
-  }).join("")}</div></span>`;
+/** 共享作答槽：直接调用 ui/library-answers.ts 的真实 answerField / feedback（本样稿分支临时 export，
+ *  W2-B 签收后正式提取为三入口共享控件并按宿主参数化 radio name）。样稿只换数据，不复制模板。 */
+function slot(qidKey: string, value: string, attempt?: Attempt): string {
+  const question = questions[qidKey];
+  return `<span class="mn-root hn-inline-scope">${answerField(question, { value, attempt })}</span>`;
+}
+
+/** 合成作答流水（G1 占位数据），供已交题的锁定态与标准反馈使用。 */
+function syntheticAttempt(qid: string, studentAnswer: string, isCorrect: boolean): Attempt {
+  return {
+    attempt_id: `att_preview_${qid}`,
+    practice_id: "practice_fixture_A",
+    qid,
+    timestamp: "2026-01-02T10:05:00.000Z",
+    scene: "notebook_review",
+    judge_mode: "auto",
+    paper_id: "paper_jia",
+    source_ref: "",
+    student_answer: studentAnswer,
+    is_correct: isCorrect,
+    action_taken: "",
+    due_after: null,
+    tags: [],
+  };
 }
 
 /** 标准题卡头：与 view.ts renderReviewSession 的 .mn-question-head 同构（qid 槽 + 题型 + 来源 + 作答记录）。
@@ -78,13 +78,6 @@ function questionCard(question: (typeof questions)[string], opts: {
 /** 标准 kbd 提示组：与 renderReviewSession 的 .mn-session-hint-group 同构。 */
 function kbdHint(key: string, label: string): string {
   return `<span class="mn-session-hint-group"><kbd class="mn-kbd">${escapeHtml(key)}</kbd><span>${escapeHtml(label)}</span></span>`;
-}
-
-/** 标准反馈块：与 .mn-session-feedback .mn-feedback-compare 同构（你的作答/正确答案 成对标签）。 */
-function feedbackCompare(left: { label: string; value: string }, right?: { label: string; value: string }): string {
-  const block = (entry: { label: string; value: string }) =>
-    `<div class="mn-feedback-block"><span class="mn-feedback-label">${escapeHtml(entry.label)}</span><strong>${escapeHtml(entry.value)}</strong></div>`;
-  return `<div class="mn-feedback-compare">${block(left)}${right ? block(right) : ""}</div>`;
 }
 
 /** 题号队列：复用题库视图分段按钮 mn-text-seg-btn（.mn-library-view-seg）。
@@ -293,7 +286,7 @@ function s4(): string {
       ${questionCard(q, {
         qidLabel: "题库第 7 题",
         source: "示例卷一　卷内第 7 题",
-        body: answerSlot(q, "", { name: "review" }),
+        body: slot("q-jia-007"),
         hints: `${kbdHint("A–C", "选择")}${kbdHint("⏎", "提交")}${kbdHint("Esc", "结束")}`,
         actions: `${actionButton({ label: "跳过本题", variant: "subtle" })}${actionButton({ label: "提交答案", variant: "primary" })}`,
       })}
@@ -305,7 +298,7 @@ function s4(): string {
     subtitle: "示例卷一",
     actions: iconButton({ icon: "history", label: "作答记录" }),
     body: `<div class="mn-stack"><p class="mn-stem-text">${escapeHtml(q.stem)}</p>
-      ${answerSlot(q, "", { name: "library" })}
+      ${slot("q-jia-007")}
       <div class="mn-session-actions">${actionButton({ label: "解析", variant: "subtle" })}${actionButton({ label: "提交答案", variant: "primary" })}</div></div>`,
   }), 360);
   const practice = view(`
@@ -313,7 +306,7 @@ function s4(): string {
       qidLabel: "包内第 1 题 · P01",
       source: "示例卷一　卷内第 7 题",
       jump: { paperId: "paper_jia", qid: "q-jia-007" },
-      body: answerSlot(q, "B", { name: "practice" }),
+      body: slot("q-jia-007", "B"),
       hints: `${kbdHint("A–C", "选择")}${kbdHint("⏎", "下一题")}`,
       actions: `${actionButton({ label: "上一题", variant: "subtle", attrs: "disabled" })}${actionButton({ label: "下一题", variant: "subtle" })}${actionButton({ label: "提交答案（2 题）", variant: "primary" })}`,
     })}`, 360);
@@ -341,7 +334,7 @@ function s5(): string {
     qidLabel: a1.qidLabel,
     source: a1.source,
     jump: a1.jump,
-    body: answerSlot(questions[a1.item.qid], "B", { name: "p01" }),
+    body: slot(a1.item.qid, "B"),
     hints: `${kbdHint("A–C", "选择")}${kbdHint("⏎", "下一题")}`,
     actions: `${actionButton({ label: "上一题", variant: "subtle", attrs: "disabled" })}${actionButton({ label: "下一题", variant: "subtle" })}`,
   }));
@@ -349,7 +342,7 @@ function s5(): string {
     qidLabel: a2.qidLabel,
     source: a2.source,
     jump: a2.jump,
-    body: answerSlot(questions[a2.item.qid], "", { name: "p02" }),
+    body: slot(a2.item.qid, ""),
     hints: kbdHint("⏎", "下一题"),
     actions: `${actionButton({ label: "上一题", variant: "subtle" })}${actionButton({ label: "下一题", variant: "subtle" })}`,
   }));
@@ -357,7 +350,7 @@ function s5(): string {
     qidLabel: a3.qidLabel,
     source: a3.source,
     jump: a3.jump,
-    body: answerSlot(questions[a3.item.qid], "necesary", { name: "p03" }),
+    body: slot(a3.item.qid, "necesary"),
     hints: kbdHint("⏎", "下一题"),
     actions: `${actionButton({ label: "上一题", variant: "subtle" })}${actionButton({ label: "下一题", variant: "subtle", attrs: "disabled" })}`,
   }));
@@ -379,7 +372,11 @@ function s6(): string {
       ${questionCard(q2, {
         qidLabel: a2.qidLabel,
         source: a2.source,
-        body: `<p role="status">学生卷在打开后被修改过，与你填写的答案不同。选择保留哪一个，另一边不会丢失，可以再改。</p>${feedbackCompare({ label: "学生卷", value: "at" }, { label: "你的作答", value: "in" })}
+        body: `<p role="status">学生卷在打开后被修改过，与你填写的答案不同。选择保留哪一个，另一边不会丢失，可以再改。</p>
+          <div class="mn-feedback-compare">
+            <div class="mn-feedback-block"><span class="mn-feedback-label">学生卷</span><strong>at</strong></div>
+            <div class="mn-feedback-block"><span class="mn-feedback-label">你的作答</span><strong>in</strong></div>
+          </div>
           <p class="mn-library-info">解决前这一题不会计入提交范围。</p>`,
         actions: `${actionButton({ label: "用学生卷", variant: "subtle" })}${actionButton({ label: "用我的作答", variant: "subtle" })}`,
       })}`,
@@ -412,8 +409,6 @@ function s7(): string {
   const q3 = questions[p3.qid];
   const a1 = packPos(packA, 0);
   const a3 = packPos(packA, 2);
-  const feedback = (verdict: string, correct: string, cls: string, q: typeof q1) =>
-    `<div class="mn-session-feedback ${cls}"><div class="mn-feedback-verdict"><strong>${escapeHtml(verdict)}</strong></div>${feedbackCompare({ label: "你的作答", value: q.qid === p1.qid ? "are（B）" : "necesary" }, { label: "正确答案", value: correct })}${q.explain ? `<div class="mn-feedback-explanation"><span class="mn-feedback-label">解析</span><p>${escapeHtml(q.explain)}</p></div>` : ""}</div>`;
   const result = modal({
     size: "lg",
     className: "mn-practice-marks",
@@ -424,14 +419,14 @@ function s7(): string {
       ${questionCard(q1, {
         qidLabel: a1.qidLabel,
         source: a1.source,
-        body: `${answerSlot(q1, "B", { name: "r01", locked: true })}${feedback("答对了", "B. are", "is-correct", q1)}`,
+        body: `${slot(q1.qid, "B", syntheticAttempt(q1.qid, "are", true))}${feedback(q1, syntheticAttempt(q1.qid, "are", true))}`,
         actions: "",
       })}
       ${questionCard(q3, {
         qidLabel: a3.qidLabel,
         source: a3.source,
         jump: a3.jump,
-        body: feedback("答错了，已加入错题本", "necessary", "is-wrong", q3),
+        body: feedback(q3, syntheticAttempt(q3.qid, "necesary", false)),
         actions: "",
       })}`,
     footer: `${actionButton({ label: "返回列表", size: "sm" })}${actionButton({ label: "继续补录 P02", variant: "primary" })}`,
@@ -453,7 +448,7 @@ function s8(): string {
         qidLabel: packPos(packA, 1).qidLabel,
         source: packPos(packA, 1).source,
         jump: packPos(packA, 1).jump,
-        body: `<p class="mn-library-info">你的作答已保留：in</p>${answerSlot(questions["q-jia-015"], "in", { name: "s8" })}
+        body: `<p class="mn-library-info">你的作答已保留：in</p>${slot("q-jia-015", "in")}
           <p class="mn-library-info">不会自动提交你刚才填的答案；题目内容或标准答案之后有变动时，同样要重新确认。</p>`,
         actions: "",
       })}`,

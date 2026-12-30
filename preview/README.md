@@ -1,6 +1,6 @@
 # PRAC2 样稿（preview/prac2-ui-samples 分支，不合入产品）
 
-负责人：xtosun。基线：origin/main `a085b8a`（2.9.2）。截图版本：**v5**（v2 经独立只读审稿清零 26 处文案问题；v3 补堆叠面板「样稿快照 i/N」标注条；v4 答题面板整体对齐现行标准答题页结构（mn-question-card 题卡头、mn-session-actions kbd 提示行、mn-session-feedback 反馈块）；v5 按负责人要求把题卡来源行改为**单题跳转控件**——点击「示例卷一　卷内第 7 题」直达原卷该题（jumpToNotebook(paperId, qid)，草稿保留可返回）；保留「对账」为仓内既有入口名，五态「已回填/失效/需核对/未提交/待回填」为 contracts/07 待签收用语）。
+负责人：xtosun。基线：origin/main `a085b8a`（2.9.2）。截图版本：**v6**（v5 按负责人要求把题卡来源行改为**单题跳转控件**；v6 按负责人要求删去样稿手抄的作答槽/反馈模板，**直接调用 ui/library-answers.ts 的真实 answerField / feedback 换数据渲染**（样稿分支临时 export 这两个纯函数，W2-B 签收后正式提取为共享控件并按宿主参数化 radio name＝07 既有要求）；v2 经独立只读审稿清零 26 处文案问题；v3 补堆叠面板「样稿快照 i/N」标注条；v4 答题面板整体对齐现行标准答题页结构（mn-question-card 题卡头、mn-session-actions kbd 提示行、mn-session-feedback 反馈块）；保留「对账」为仓内既有入口名，五态「已回填/失效/需核对/未提交/待回填」为 contracts/07 待签收用语）。
 
 ## 这是什么
 
@@ -14,7 +14,7 @@ python3 -m http.server 4173     # 在仓库根起服务
 # http://127.0.0.1:4173/preview/out/S5.html?theme=dark
 ```
 
-截图在 `preview/shots/`，命名 `S编号-主题-宽度-图号.png`（主题 light/dark；宽度 1280/390；修订重拍递增 v5）。
+截图在 `preview/shots/`，命名 `S编号-主题-宽度-图号.png`（主题 light/dark；宽度 1280/390；修订重拍递增 v6）。
 
 ## 场景索引
 
@@ -36,8 +36,7 @@ python3 -m http.server 4173     # 在仓库根起服务
 
 | 样稿元素 | 出处 |
 |---|---|
-| 选项卡 `mn-option`（含 is-selected/is-correct/is-wrong/is-dimmed、`mn-option-mark` 标记） | 复用 `view.ts:renderReviewSession` 与 `ui/library-answers.ts:answerField` 的现行结构 |
-| 文本作答框 `mn-text-answer`（占位「输入英文拼写」「填入缺少的词」） | 同上，现行占位文案 |
+| 选项卡 `mn-option`、文本作答框 `mn-text-answer`、提交后反馈（verdict/知识点标签/正确答案/解析/已记录作答） | **直接调用真实函数**：`ui/library-answers.ts` 的 `answerField` / `feedback`（样稿分支临时 export，W2-B 正式提取为三入口共享控件；radio name 按宿主隔离为 07 既有要求，样稿脚手架按面板加后缀防同页联动） |
 | 标准题卡 `mn-question-card`（`mn-qid` + `mn-question-type` + `mn-session-source`「卷名　卷内第 N 题」+ 作答记录图标） | 复用 `renderReviewSession` 题卡头结构；回填把 qid 槽改为「包内第 N 题 · PNN」 |
 | 题干 `mn-stem-text` | 复用现行类 |
 | 键盘提示行 `mn-session-actions has-hint`（`mn-kbd` A–C 选择 / ⏎ / Esc） | 复用现行结构；⏎ 在回填中显示「下一题」＝07 契约「Enter 只切到下一题，不默交」 |
@@ -61,7 +60,7 @@ python3 -m http.server 4173     # 在仓库根起服务
 
 ## 复用与脚手架边界
 
-- 复用的真实件：`actionButton / iconButton / searchBox / emptyState / dataTable / collapsibleCard`、`choiceOptions / choiceKey`、`escapeHtml / formatTime / typeLabel / questionDisplayTitle`、`pagerHtml`、`.mn-option / .mn-text-answer / .mn-suggestion-row / .mn-library-row / .mn-library-view-seg / .mn-app-modal / .mn-plain-status` 等真实类名与 `--mn-*` 令牌。
+- 复用的真实件：`answerField / feedback`（真实调用）、`actionButton / iconButton / searchBox / emptyState / dataTable / collapsibleCard`、`choiceOptions / choiceKey`、`practiceHeading`、`escapeHtml / formatTime / typeLabel / questionDisplayTitle`、`pagerHtml`、`.mn-option / .mn-text-answer / .mn-suggestion-row / .mn-library-row / .mn-library-view-seg / .mn-app-modal / .mn-plain-status` 等真实类名与 `--mn-*` 令牌。
 - 脚手架（`preview/harness.css`，不随产品发布）：宿主模拟（页面底色、`.modal` 外壳、`.theme-dark` 切换、Obsidian 语义色兜底）、场景标注、`display:contents` 的 `.mn-root` 作用域包装。
 
 ## 给 W3 的两个实现注记（样稿过程中发现）

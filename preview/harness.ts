@@ -40,6 +40,16 @@ function labelPanels(mount: ParentNode, panels: string[]): void {
   });
 }
 
+/** 脚手架：多面板共用真实 answerField 的 radio name（mn-lib-qid），按面板加后缀防跨面板联动。
+ *  07 契约本就要求 radio name 按宿主与题隔离（W2-B 参数化），此处仅为样稿同页多快照的展示隔离。 */
+function isolateRadioNames(mount: ParentNode): void {
+  mount.querySelectorAll<HTMLElement>(".hn-view-stage, .hn-modal-stage").forEach((stage, index) => {
+    stage.querySelectorAll<HTMLInputElement>('input[type="radio"][name^="mn-lib-"]').forEach(input => {
+      input.name = `${input.name}-${index + 1}`;
+    });
+  });
+}
+
 function boot(): void {
   const params = new URLSearchParams(location.search);
   const metaKey = document.querySelector<HTMLMetaElement>('meta[name="scenario"]')?.content ?? "S1";
@@ -56,9 +66,15 @@ function boot(): void {
   head.innerHTML = `<strong>${key} ${meta.title}</strong><span>引用 ${meta.ui} · 合成占位数据 · 真实组件与样式 · 样稿分支不合入产品</span><span class="hn-head-panels">${meta.panels.join(" / ")}</span>`;
   const mount = document.getElementById("mount")!;
   const render = scenarios[key];
-  mount.innerHTML = render ? render() : `<p>未知场景 ${key}</p>`;
+  try {
+    mount.innerHTML = render ? render() : `<p>未知场景 ${key}</p>`;
+  } catch (error) {
+    mount.textContent = `样稿渲染失败：${error instanceof Error ? error.message : String(error)}`;
+    mount.classList.add("hn-render-error");
+  }
   injectIcons(mount);
   labelPanels(mount, meta.panels);
+  isolateRadioNames(mount);
   // 键盘焦点演示：？focus=1 时聚焦第一个输入控件，展示 :focus-visible 焦点环。
   if (params.get("focus")) {
     const first = mount.querySelector<HTMLElement>("input[type=search], input[type=text], input[type=radio]");

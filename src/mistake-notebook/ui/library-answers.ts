@@ -20,7 +20,7 @@ interface Draft {
   attempt?: Attempt;
 }
 
-function answerField(question: Question, draft: Draft): string {
+export function answerField(question: Question, draft: Draft): string {
   const qid = escapeHtml(question.qid);
   const disabled = draft.saving || draft.attempt ? " disabled" : "";
   if (question.type !== "single_choice") {
@@ -37,7 +37,7 @@ function answerField(question: Question, draft: Draft): string {
   }).join("")}</div>`;
 }
 
-function feedback(question: Question, attempt: Attempt | null, revealed = false): string {
+export function feedback(question: Question, attempt: Attempt | null, revealed = false): string {
   const tags = topics(question.tags).map(tag => linkButton({ label: escapeHtml(tag), attrs: `data-lib-learn="${escapeHtml(tag)}"` })).join("");
   const correct = question.type === "single_choice" ? choiceOptions(question.options).find(option => option.key === choiceKey(question.options, question.answer)) : undefined;
   const verdict = revealed ? "" : `<div class="mn-feedback-verdict"><strong>${attempt!.is_correct ? "答对了" : "答错了"}</strong>${tags}</div>`;

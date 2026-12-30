@@ -33,6 +33,7 @@ export const questions: Record<string, FixtureQuestion> = {
     options: ["is", "are", "was"],
     answer: "are",
     explain: "主语 two books 是复数，一般现在时的 be 动词用 are。",
+    tags: ["英语/语法/主谓一致"],
   },
   "q-jia-015": {
     qid: "q-jia-015",
@@ -40,6 +41,7 @@ export const questions: Record<string, FixtureQuestion> = {
     stem: "I am interested ___ history and usually get up ___ six.",
     answer: "in，at",
     explain: "be interested in 为固定搭配；具体到某时刻用 at。",
+    tags: ["英语/语法/固定搭配"],
   },
   "q-yi-003": {
     qid: "q-yi-003",
@@ -47,6 +49,7 @@ export const questions: Record<string, FixtureQuestion> = {
     stem: "根据中文提示写出英文单词：必不可少的（形容词）",
     answer: "necessary",
     explain: "necessary：必不可少的，注意中间的 c 和双 s。",
+    tags: ["英语/词汇"],
   },
 };
 
