@@ -221,8 +221,9 @@
     }).join("")}</div></span>`;
   }
   function questionCard(question, opts) {
+    const source = opts.jump ? `<button class="mn-session-source mn-source-link" type="button" data-jump-paper="${escapeHtml(opts.jump.paperId)}" data-jump-qid="${escapeHtml(opts.jump.qid)}" title="\u5728\u539F\u5377\u4E2D\u5B9A\u4F4D\u8FD9\u9053\u9898\uFF08\u8349\u7A3F\u4FDD\u7559\uFF0C\u53EF\u8FD4\u56DE\uFF09">${escapeHtml(opts.source)}</button>` : `<span class="mn-session-source">${escapeHtml(opts.source)}</span>`;
     return `<article class="mn-question-card mn-review-session-card">
-    <div class="mn-question-head"><div class="mn-question-heading"><span class="mn-qid">${escapeHtml(opts.qidLabel)}</span><span class="mn-question-type">${escapeHtml(typeLabel(question.type))}</span><span class="mn-session-source">${escapeHtml(opts.source)}</span></div>${iconButton({ icon: "history", label: "\u4F5C\u7B54\u8BB0\u5F55" })}</div>
+    <div class="mn-question-head"><div class="mn-question-heading"><span class="mn-qid">${escapeHtml(opts.qidLabel)}</span><span class="mn-question-type">${escapeHtml(typeLabel(question.type))}</span>${source}</div>${iconButton({ icon: "history", label: "\u4F5C\u7B54\u8BB0\u5F55" })}</div>
     <div class="mn-question-body"><p class="mn-stem-text">${escapeHtml(question.stem)}</p>${opts.body}</div>
     <div class="mn-session-actions${opts.hints ? " has-hint" : ""}">${opts.hints ? `<div class="mn-session-hint">${opts.hints}</div>` : ""}<div class="mn-session-action-group">${opts.actions}</div></div>
   </article>`;
@@ -277,7 +278,8 @@
       item,
       p: practiceHeading(index),
       qidLabel: `\u5305\u5185\u7B2C ${index + 1} \u9898 \xB7 ${practiceHeading(index)}`,
-      source: `${paper.title}\u3000\u5377\u5185\u7B2C ${item.order} \u9898`
+      source: `${paper.title}\u3000\u5377\u5185\u7B2C ${item.order} \u9898`,
+      jump: { paperId: item.paperId, qid: item.qid }
     };
   }
   function s1() {
@@ -426,6 +428,7 @@
     ${questionCard(q, {
       qidLabel: "\u5305\u5185\u7B2C 1 \u9898 \xB7 P01",
       source: "\u793A\u4F8B\u5377\u4E00\u3000\u5377\u5185\u7B2C 7 \u9898",
+      jump: { paperId: "paper_jia", qid: "q-jia-007" },
       body: answerSlot(q, "B", { name: "practice" }),
       hints: `${kbdHint("A\u2013C", "\u9009\u62E9")}${kbdHint("\u23CE", "\u4E0B\u4E00\u9898")}`,
       actions: `${actionButton({ label: "\u4E0A\u4E00\u9898", variant: "subtle", attrs: "disabled" })}${actionButton({ label: "\u4E0B\u4E00\u9898", variant: "subtle" })}${actionButton({ label: "\u63D0\u4EA4\u7B54\u6848\uFF082 \u9898\uFF09", variant: "primary" })}`
@@ -450,6 +453,7 @@
     const p01 = panel(1, questionCard(questions[a1.item.qid], {
       qidLabel: a1.qidLabel,
       source: a1.source,
+      jump: a1.jump,
       body: answerSlot(questions[a1.item.qid], "B", { name: "p01" }),
       hints: `${kbdHint("A\u2013C", "\u9009\u62E9")}${kbdHint("\u23CE", "\u4E0B\u4E00\u9898")}`,
       actions: `${actionButton({ label: "\u4E0A\u4E00\u9898", variant: "subtle", attrs: "disabled" })}${actionButton({ label: "\u4E0B\u4E00\u9898", variant: "subtle" })}`
@@ -457,6 +461,7 @@
     const p02 = panel(2, questionCard(questions[a2.item.qid], {
       qidLabel: a2.qidLabel,
       source: a2.source,
+      jump: a2.jump,
       body: answerSlot(questions[a2.item.qid], "", { name: "p02" }),
       hints: kbdHint("\u23CE", "\u4E0B\u4E00\u9898"),
       actions: `${actionButton({ label: "\u4E0A\u4E00\u9898", variant: "subtle" })}${actionButton({ label: "\u4E0B\u4E00\u9898", variant: "subtle" })}`
@@ -464,6 +469,7 @@
     const p03 = panel(3, questionCard(questions[a3.item.qid], {
       qidLabel: a3.qidLabel,
       source: a3.source,
+      jump: a3.jump,
       body: answerSlot(questions[a3.item.qid], "necesary", { name: "p03" }),
       hints: kbdHint("\u23CE", "\u4E0B\u4E00\u9898"),
       actions: `${actionButton({ label: "\u4E0A\u4E00\u9898", variant: "subtle" })}${actionButton({ label: "\u4E0B\u4E00\u9898", variant: "subtle", attrs: "disabled" })}`
@@ -530,6 +536,7 @@
       ${questionCard(q3, {
         qidLabel: a3.qidLabel,
         source: a3.source,
+        jump: a3.jump,
         body: feedback("\u7B54\u9519\u4E86\uFF0C\u5DF2\u52A0\u5165\u9519\u9898\u672C", "necessary", "is-wrong", q3),
         actions: ""
       })}`,
@@ -548,6 +555,7 @@
       ${questionCard(questions["q-jia-015"], {
         qidLabel: packPos(packA, 1).qidLabel,
         source: packPos(packA, 1).source,
+        jump: packPos(packA, 1).jump,
         body: `<p class="mn-library-info">\u4F60\u7684\u4F5C\u7B54\u5DF2\u4FDD\u7559\uFF1Ain</p>${answerSlot(questions["q-jia-015"], "in", { name: "s8" })}
           <p class="mn-library-info">\u4E0D\u4F1A\u81EA\u52A8\u63D0\u4EA4\u4F60\u521A\u624D\u586B\u7684\u7B54\u6848\uFF1B\u9898\u76EE\u5185\u5BB9\u6216\u6807\u51C6\u7B54\u6848\u4E4B\u540E\u6709\u53D8\u52A8\u65F6\uFF0C\u540C\u6837\u8981\u91CD\u65B0\u786E\u8BA4\u3002</p>`,
         actions: ""

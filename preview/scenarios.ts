@@ -54,16 +54,22 @@ function answerSlot(
   }).join("")}</div></span>`;
 }
 
-/** 标准题卡头：与 view.ts renderReviewSession 的 .mn-question-head 同构（qid 槽 + 题型 + 来源 + 作答记录）。 */
+/** 标准题卡头：与 view.ts renderReviewSession 的 .mn-question-head 同构（qid 槽 + 题型 + 来源 + 作答记录）。
+ *  来源行可点击：单题跳转＝D4 裁决「插件定位整卷/单题」＝现行 jumpToNotebook(paperId, qid)（题目详情 mn-detail-paper 同一命令）。
+ *  学生卷 Markdown 文件本身仍不含链接（07：来源用纯文字，仅指文件内容）。 */
 function questionCard(question: (typeof questions)[string], opts: {
   qidLabel: string;
   source: string;
+  jump?: { paperId: string; qid: string };
   body: string;
   actions: string;
   hints?: string;
 }): string {
+  const source = opts.jump
+    ? `<button class="mn-session-source mn-source-link" type="button" data-jump-paper="${escapeHtml(opts.jump.paperId)}" data-jump-qid="${escapeHtml(opts.jump.qid)}" title="在原卷中定位这道题（草稿保留，可返回）">${escapeHtml(opts.source)}</button>`
+    : `<span class="mn-session-source">${escapeHtml(opts.source)}</span>`;
   return `<article class="mn-question-card mn-review-session-card">
-    <div class="mn-question-head"><div class="mn-question-heading"><span class="mn-qid">${escapeHtml(opts.qidLabel)}</span><span class="mn-question-type">${escapeHtml(typeLabel(question.type))}</span><span class="mn-session-source">${escapeHtml(opts.source)}</span></div>${iconButton({ icon: "history", label: "作答记录" })}</div>
+    <div class="mn-question-head"><div class="mn-question-heading"><span class="mn-qid">${escapeHtml(opts.qidLabel)}</span><span class="mn-question-type">${escapeHtml(typeLabel(question.type))}</span>${source}</div>${iconButton({ icon: "history", label: "作答记录" })}</div>
     <div class="mn-question-body"><p class="mn-stem-text">${escapeHtml(question.stem)}</p>${opts.body}</div>
     <div class="mn-session-actions${opts.hints ? " has-hint" : ""}">${opts.hints ? `<div class="mn-session-hint">${opts.hints}</div>` : ""}<div class="mn-session-action-group">${opts.actions}</div></div>
   </article>`;
@@ -136,7 +142,7 @@ function itemOf(pack: FixturePack, position: number) {
   return pack.items[position - 1];
 }
 
-/** 包内位次派生：P 号用真实 practiceHeading(index) 现算，来源行用 items.order（原卷题号快照）。 */
+/** 包内位次派生：P 号用真实 practiceHeading(index) 现算，来源行用 items.order（原卷题号快照），并携带单题跳转定位。 */
 function packPos(pack: FixturePack, index: number) {
   const item = pack.items[index];
   const paper = papers.find(entry => entry.id === item.paperId)!;
@@ -145,6 +151,7 @@ function packPos(pack: FixturePack, index: number) {
     p: practiceHeading(index),
     qidLabel: `包内第 ${index + 1} 题 · ${practiceHeading(index)}`,
     source: `${paper.title}　卷内第 ${item.order} 题`,
+    jump: { paperId: item.paperId, qid: item.qid },
   };
 }
 
@@ -305,6 +312,7 @@ function s4(): string {
     ${questionCard(q, {
       qidLabel: "包内第 1 题 · P01",
       source: "示例卷一　卷内第 7 题",
+      jump: { paperId: "paper_jia", qid: "q-jia-007" },
       body: answerSlot(q, "B", { name: "practice" }),
       hints: `${kbdHint("A–C", "选择")}${kbdHint("⏎", "下一题")}`,
       actions: `${actionButton({ label: "上一题", variant: "subtle", attrs: "disabled" })}${actionButton({ label: "下一题", variant: "subtle" })}${actionButton({ label: "提交答案（2 题）", variant: "primary" })}`,
@@ -332,6 +340,7 @@ function s5(): string {
   const p01 = panel(1, questionCard(questions[a1.item.qid], {
     qidLabel: a1.qidLabel,
     source: a1.source,
+    jump: a1.jump,
     body: answerSlot(questions[a1.item.qid], "B", { name: "p01" }),
     hints: `${kbdHint("A–C", "选择")}${kbdHint("⏎", "下一题")}`,
     actions: `${actionButton({ label: "上一题", variant: "subtle", attrs: "disabled" })}${actionButton({ label: "下一题", variant: "subtle" })}`,
@@ -339,6 +348,7 @@ function s5(): string {
   const p02 = panel(2, questionCard(questions[a2.item.qid], {
     qidLabel: a2.qidLabel,
     source: a2.source,
+    jump: a2.jump,
     body: answerSlot(questions[a2.item.qid], "", { name: "p02" }),
     hints: kbdHint("⏎", "下一题"),
     actions: `${actionButton({ label: "上一题", variant: "subtle" })}${actionButton({ label: "下一题", variant: "subtle" })}`,
@@ -346,6 +356,7 @@ function s5(): string {
   const p03 = panel(3, questionCard(questions[a3.item.qid], {
     qidLabel: a3.qidLabel,
     source: a3.source,
+    jump: a3.jump,
     body: answerSlot(questions[a3.item.qid], "necesary", { name: "p03" }),
     hints: kbdHint("⏎", "下一题"),
     actions: `${actionButton({ label: "上一题", variant: "subtle" })}${actionButton({ label: "下一题", variant: "subtle", attrs: "disabled" })}`,
@@ -419,6 +430,7 @@ function s7(): string {
       ${questionCard(q3, {
         qidLabel: a3.qidLabel,
         source: a3.source,
+        jump: a3.jump,
         body: feedback("答错了，已加入错题本", "necessary", "is-wrong", q3),
         actions: "",
       })}`,
@@ -440,6 +452,7 @@ function s8(): string {
       ${questionCard(questions["q-jia-015"], {
         qidLabel: packPos(packA, 1).qidLabel,
         source: packPos(packA, 1).source,
+        jump: packPos(packA, 1).jump,
         body: `<p class="mn-library-info">你的作答已保留：in</p>${answerSlot(questions["q-jia-015"], "in", { name: "s8" })}
           <p class="mn-library-info">不会自动提交你刚才填的答案；题目内容或标准答案之后有变动时，同样要重新确认。</p>`,
         actions: "",

@@ -1,6 +1,6 @@
 # PRAC2 样稿（preview/prac2-ui-samples 分支，不合入产品）
 
-负责人：xtosun。基线：origin/main `a085b8a`（2.9.2）。截图版本：**v4**（v1 经独立只读审稿清零 26 处文案问题得 v2；v2 经负责人反馈为堆叠快照面板补「样稿快照 i/N · 状态名」标注条，答题面板再按负责人要求整体对齐现行标准答题页结构（mn-question-card 题卡头、mn-session-actions kbd 提示行、mn-session-feedback 反馈块、mn-option-mark 标记），删除样稿自造呈现；保留「对账」为仓内既有入口名，五态「已回填/失效/需核对/未提交/待回填」为 contracts/07 待签收用语）。
+负责人：xtosun。基线：origin/main `a085b8a`（2.9.2）。截图版本：**v5**（v2 经独立只读审稿清零 26 处文案问题；v3 补堆叠面板「样稿快照 i/N」标注条；v4 答题面板整体对齐现行标准答题页结构（mn-question-card 题卡头、mn-session-actions kbd 提示行、mn-session-feedback 反馈块）；v5 按负责人要求把题卡来源行改为**单题跳转控件**——点击「示例卷一　卷内第 7 题」直达原卷该题（jumpToNotebook(paperId, qid)，草稿保留可返回）；保留「对账」为仓内既有入口名，五态「已回填/失效/需核对/未提交/待回填」为 contracts/07 待签收用语）。
 
 ## 这是什么
 
@@ -14,7 +14,7 @@ python3 -m http.server 4173     # 在仓库根起服务
 # http://127.0.0.1:4173/preview/out/S5.html?theme=dark
 ```
 
-截图在 `preview/shots/`，命名 `S编号-主题-宽度-图号.png`（主题 light/dark；宽度 1280/390；修订重拍递增 v4）。
+截图在 `preview/shots/`，命名 `S编号-主题-宽度-图号.png`（主题 light/dark；宽度 1280/390；修订重拍递增 v5）。
 
 ## 场景索引
 
@@ -43,6 +43,7 @@ python3 -m http.server 4173     # 在仓库根起服务
 | 键盘提示行 `mn-session-actions has-hint`（`mn-kbd` A–C 选择 / ⏎ / Esc） | 复用现行结构；⏎ 在回填中显示「下一题」＝07 契约「Enter 只切到下一题，不默交」 |
 | 提交后反馈 `mn-session-feedback`（`mn-feedback-verdict` + `mn-feedback-compare` 你的作答/正确答案 + 解析） | 复用现行结构；verdict 文案「答对了 / 答错了，已加入错题本」为现行文案 |
 | 两值核对 `mn-feedback-compare`（学生卷 / 你的作答） | 复用 compare 结构；两个标签词为 07 契约 UI-R2-03 定义 |
+| 题卡来源行**可点击**（示例卷一　卷内第 7 题 → 原卷该题） | D4 裁决「插件定位整卷/单题」＋ 07 实作路由 `jumpToNotebook(paperId, qid?)`；与题目详情「打开」（`mn-detail-paper`）同一命令、同一层级纪律（样稿用下划线示意可点击，产品实现复用 mn-detail-paper 的命令接线）。边界：**学生卷 Markdown 文件本身仍无链接**（07「来源用纯文字」仅指文件内容），跳转只存在于插件界面；返回入口见 S10 |
 | 提交按钮 `提交答案（N 题）` | 07 契约「状态与提交范围」原文 |
 | 题号队列 P01–P03（分段按钮 + 状态） | #98 题号队列意图（07 实作路由：选择性承接，不复制第二套） |
 | 五态计数「已回填/失效/需核对/未提交/待回填，全部=五项之和」 | 07 契约「题号互斥状态优先级」原文（**待签收用语**） |

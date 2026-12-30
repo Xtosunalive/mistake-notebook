@@ -127,6 +127,22 @@ body.theme-dark .hn-modal-chrome > .modal {
   max-width: none;
 }
 
+/* 单题跳转链接的可点击示意（脚手架）：产品实现复用题目详情 mn-detail-paper 的同一 jumpToNotebook 命令。 */
+.mn-source-link {
+  cursor: pointer;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.mn-source-link:hover {
+  color: var(--mn-accent, var(--sh-primary));
+}
+
 /* ---- 样稿内的少量标注辅助（非产品语义） ---- */
 .hn-muted {
   color: var(--sh-muted-foreground);
