@@ -26,6 +26,7 @@ await build({
 mkdirSync(join(here, "out"), { recursive: true });
 
 const scenarioIds = ["S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "S10", "S11"];
+const cacheBust = Date.now().toString(36);
 for (const id of scenarioIds) {
   const html = `<!doctype html>
 <html lang="zh-CN">
@@ -34,13 +35,13 @@ for (const id of scenarioIds) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="scenario" content="${id}">
 <title>${id} · PRAC2 样稿</title>
-<link rel="stylesheet" href="../../styles.css">
-<link rel="stylesheet" href="../harness.css">
+<link rel="stylesheet" href="../../styles.css?v=${cacheBust}">
+<link rel="stylesheet" href="../harness.css?v=${cacheBust}">
 </head>
 <body>
 <header id="hn-head"></header>
 <main id="mount"></main>
-<script src="app.js"></script>
+<script src="app.js?v=${cacheBust}"></script>
 </body>
 </html>
 `;
