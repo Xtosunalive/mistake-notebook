@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
+import { openPracticePackage, verifyPracticeMarks } from "./practice-marks-smoke.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const vault = "obsidian-sample-vault";
@@ -146,8 +147,8 @@ function assertRuntime(label) {
   console.log(`PASS ${label}`);
 }
 
-function assertContrast(label) {
-  evaluate(`(()=>{const r=${ACTIVE_ROOT};const parse=s=>(s.match(/[\\d.]+/g)||[]).map(Number);const lum=c=>{const v=c.slice(0,3).map(x=>{x/=255;return x<=.03928?x/12.92:Math.pow((x+.055)/1.055,2.4)});return .2126*v[0]+.7152*v[1]+.0722*v[2]};const ratio=(a,b)=>{a=lum(parse(a));b=lum(parse(b));return (Math.max(a,b)+.05)/(Math.min(a,b)+.05)};const opaque=s=>!/rgba?\\([^)]*,\\s*0(?:\\.0+)?\\s*\\)/.test(s)&&s!=='transparent';const backdrop=el=>{let node=el;while(node){const bg=getComputedStyle(node).backgroundColor;if(opaque(bg))return bg;node=node.parentElement}return getComputedStyle(r).backgroundColor};for(const selector of ['.mn-library-info span','.mn-question-link']){const el=r.querySelector(selector);if(!el)throw new Error('${label}: 找不到 '+selector+'，对比度断言被跳过');const value=ratio(getComputedStyle(el).color,backdrop(el));if(value<4.5)throw new Error('${label}: '+selector+' 对比度 '+value.toFixed(2))}return 'PASS'})()`);
+function assertContrast(label, container = ACTIVE_ROOT, selectors = [".mn-library-info span", ".mn-question-link"]) {
+  evaluate(`(()=>{const r=${container};const parse=s=>(s.match(/[\\d.]+/g)||[]).map(Number);const lum=c=>{const v=c.slice(0,3).map(x=>{x/=255;return x<=.03928?x/12.92:Math.pow((x+.055)/1.055,2.4)});return .2126*v[0]+.7152*v[1]+.0722*v[2]};const ratio=(a,b)=>{a=lum(parse(a));b=lum(parse(b));return (Math.max(a,b)+.05)/(Math.min(a,b)+.05)};const opaque=s=>!/rgba?\\([^)]*,\\s*0(?:\\.0+)?\\s*\\)/.test(s)&&s!=='transparent';const backdrop=el=>{let node=el;while(node){const bg=getComputedStyle(node).backgroundColor;if(opaque(bg))return bg;node=node.parentElement}return getComputedStyle(r).backgroundColor};for(const selector of ${JSON.stringify(selectors)}){const el=r.querySelector(selector);if(!el)throw new Error('${label}: 找不到 '+selector+'，对比度断言被跳过');const value=ratio(getComputedStyle(el).color,backdrop(el));if(value<4.5)throw new Error('${label}: '+selector+' 对比度 '+value.toFixed(2))}return 'PASS'})()`);
   console.log(`PASS ${label} 辅助文字对比度`);
 }
 
@@ -931,80 +932,13 @@ try {
   })()`);
   console.log("PASS A-I 高风险回归：换题版本、父级稳定 ID 与路径保护");
 
-  evaluate(`(async () => {
-    const view = app.workspace.getLeavesOfType('${pluginId}')[0].view;
-    const root = view.contentEl;
-    const wait = async selector => {
-      const started = Date.now();
-      while (!document.querySelector(selector)) {
-        if (Date.now() - started > 5000) throw new Error('重练包等待超时：' + selector + ' body=' + document.querySelector('.mn-practice-marks')?.innerHTML);
-        await new Promise(resolve => setTimeout(resolve, 60));
-      }
-      return document.querySelector(selector);
-    };
-    view.library.scopeId = '';
-    view.library.open();
-    view.render();
-    const initial = view.state.attempts.length;
-    root.querySelector('[data-all]').click();
-    root.querySelector('[data-practice-pack]').click();
-    const create = await wait('.mn-confirm-modal [data-confirm]');
-    create.click();
-    create.click();
-    const packs = await view.store.listPracticePackages();
-    if (packs.length !== 1 || packs[0].items.length < 3) throw new Error('重练包数量错误');
-    const [pack] = packs;
-    const student = await app.vault.adapter.read(pack.studentPath);
-    const answers = await app.vault.adapter.read(pack.answerPath);
-    if (student.includes('**答案：**') || !answers.includes('**答案：**')) throw new Error('学生卷未隔离答案');
-    for (const text of [student, answers]) {
-      const numbers = text.match(/^### P[0-9]+/gm);
-      if (numbers.length !== pack.items.length || numbers.some((number, index) => number !== '### P' + String(index + 1).padStart(2, '0'))) throw new Error('重练题号不连续');
-    }
-    const openPack = async () => {
-      const confirmClose = Date.now();
-      while (document.querySelector('.mn-confirm-modal')) {
-        if (Date.now() - confirmClose > 5000) throw new Error('重练包确认框未关闭');
-        await new Promise(resolve => setTimeout(resolve, 60));
-      }
-      root.querySelector('[data-paper-marks]').click();
-      (await wait('.mn-practice-marks [data-pack]')).click();
-      return wait('.mn-practice-marks .mn-practice-focus');
-    };
-    (await wait('.mn-practice-marks [data-pack]')).click();
-    await wait('.mn-practice-marks .mn-practice-focus');
-    if (document.querySelector('.mn-practice-marks [data-save-marks]')) throw new Error('不能提交全部未做');
-    const current = () => document.querySelector('.mn-practice-marks .mn-practice-focus h3')?.textContent;
-    const first = current();
-    document.querySelector('.mn-practice-marks [data-mark=wrong]').click();
-    if (current() === first) throw new Error('标记后未跳到下一题');
-    const modal = document.querySelector('.mn-practice-marks');
-    modal.querySelector('[data-back]').click();
-    const row = await wait('.mn-practice-marks .mn-practice-row');
-    if (!row.textContent.includes('已标 1（未提交）')) throw new Error('返回列表未保留草稿');
-    (await wait('.mn-practice-marks [data-pack]')).click();
-    await wait('.mn-practice-marks .mn-practice-focus');
-    if (!document.querySelector('.mn-practice-marks [data-save-marks]')) throw new Error('重开包后草稿丢失');
-    const save = document.querySelector('.mn-practice-marks [data-save-marks]');
-    save.click();
-    (await wait('.mn-confirm-modal [data-cancel]')).click();
-    if (view.state.attempts.length !== initial || !document.querySelector('.mn-practice-marks [data-save-marks]')) throw new Error('取消后入账或丢失输入');
-    save.click();
-    const confirm = await wait('.mn-confirm-modal [data-confirm]');
-    confirm.click();
-    confirm.click();
-    await view.store.load();
-    if (view.state.attempts.length !== initial + 1 || view.state.attempts.at(-1).practice_id !== pack.id) throw new Error('纸面成绩未准确记账');
-    const savedRow = await wait('.mn-practice-marks .mn-practice-row');
-    if (!savedRow.textContent.includes('已回填 1')) throw new Error('提交后列表进度未同步');
-    await openPack();
-    const reopened = document.querySelector('.mn-practice-marks');
-    if (!reopened.textContent.includes('已回填：错')) throw new Error('已回填未锁定');
-    if ([...reopened.querySelectorAll('.mn-practice-tile')].some(tile => tile.title.startsWith('P01') && !tile.title.includes('已回填：错'))) throw new Error('队列状态未锁定');
-    reopened.mnModal.close();
-    return 'PASS';
-  })()`);
-  console.log('PASS 题库生成双卷、连续编号、回填取消与连点、重读锁定');
+  evaluate(`(${openPracticePackage})(app, '${pluginId}')`);
+  paint();
+  assertContrast("纸面回填深色", "document.querySelector('.mn-practice-marks')", [".mn-practice-stem", ".mn-practice-source span"]);
+  screenshot("practice-marks-dark.png", "dark");
+  evaluate(`(${verifyPracticeMarks})(app, '${pluginId}')`);
+  console.log('PASS 重练双卷、纸面回填键盘与撤销、草稿保护、提交防重和补填');
+
 
   evaluate(`(async () => {
     const root = ${ACTIVE_ROOT};
@@ -1096,6 +1030,7 @@ try {
     "history-modal-light.png",
     "notebook-dark.png",
     "notebook-1024-dark.png",
+    "practice-marks-dark.png",
   ];
   for (const name of expected) {
     const stat = statSync(join(shots, name));

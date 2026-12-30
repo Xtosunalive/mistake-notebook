@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { PracticeDraft, nextPending } from "../src/mistake-notebook/ui/practice-queue";
 import { catalog, changeKnowledge, importPrompt, readKnowledge, topicIndex, topicNotePath, topicNoteTemplate, topicPath, topics } from "../src/mistake-notebook/domain/knowledge";
 import { parseSuggestions, suggestionPrompt } from "../src/mistake-notebook/domain/topic-suggestions";
 import { prepareQuestion } from "../src/mistake-notebook/domain/question-edit";
@@ -360,6 +361,60 @@ test("指标、错误分布与 Markdown 双向链接", () => {
   assert.ok(clearedMd.includes("## 巩固中（"));
   assert.ok(clearedMd.includes("多次答错"));
   assert.ok(clearedMd.includes("- [ ] [[04-项目/英语/试卷/周测#^q01-0001|Q1 现在完成时]]"));
+});
+
+function practiceSource() {
+  return ["one", "two", "three", "four", "five"].map((qid, index) => ({
+    item: { qid, order: index + 1, fingerprint: "", paperId: "p1" },
+    entry: null, heading: "P0" + (index + 1), problem: index === 2 ? "已失效" : "",
+    attempt: index === 3 ? attemptOf(qid, today, true) : undefined,
+  }));
+}
+
+test("纸面回填按卷序找下一题，跳过已回填、失效和草稿，最后从头补漏", () => {
+  const draft = new PracticeDraft();
+  const source = practiceSource();
+  const { rows } = draft.queue(source);
+  assert.equal(nextPending(rows, "two")?.item.qid, "five");
+  assert.equal(nextPending(rows, "five")?.item.qid, "one");
+  draft.change("one", "skip");
+  assert.equal(nextPending(draft.queue(source).rows, "five")?.item.qid, "two");
+  draft.change("two", "right");
+  assert.equal(nextPending(draft.queue(source).rows, "five"), undefined);
+});
+
+test("纸面回填只入账显式对错，失效和已回填优先于未提交标记", () => {
+  const draft = new PracticeDraft();
+  const source = practiceSource();
+  draft.change("one", "wrong");
+  draft.change("two", "skip");
+  draft.change("three", "wrong");
+  draft.change("four", "wrong");
+  const { counts, batch, recorded, rows } = draft.queue(source);
+  assert.deepEqual(counts, { all: 5, pending: 1, marked: 2, recorded: 1, invalid: 1, right: 0, wrong: 1, skip: 1 });
+  assert.deepEqual(batch, [{ qid: "one", correct: false }]);
+  assert.equal(rows[2].choice, undefined);
+  assert.equal(rows[3].choice, "right");
+  assert.deepEqual(recorded, { right: 1, wrong: 0 });
+  source[3].problem = "已失效";
+  assert.equal(draft.queue(source).counts.invalid, 2);
+});
+
+test("纸面回填清除和改判可逐步撤销，重复标记不增加历史", () => {
+  const draft = new PracticeDraft();
+  const source = practiceSource();
+  draft.change("one", "right");
+  draft.change("one", "right");
+  draft.change("one", "wrong");
+  draft.change("one");
+  assert.equal(draft.size, 0);
+  assert.equal(draft.undo(), "one");
+  assert.equal(draft.queue(source).counts.wrong, 1);
+  draft.undo();
+  assert.deepEqual(draft.queue(source).batch, [{ qid: "one", correct: true }]);
+  draft.undo();
+  assert.equal(draft.canUndo, false);
+  assert.equal(draft.size, 0);
 });
 
 test("重练包分离学生卷和答案解析，保留题库身份与原卷来源", () => {

@@ -10,6 +10,7 @@ import { actionButton, appliedFilterTags, collapsibleCard, emptyState, filterPop
 import { LibraryAnswers, type AnswerActions } from "./library-answers";
 import { bindLibrarySearch } from "./library-search";
 import { ConfirmActionModal } from "./modals";
+import { PRACTICE_LABELS } from "./practice-labels";
 import { ManualTopicModal, TopicPicker, type SaveKnowledge } from "./topic-editor";
 import { TopicSuggestions } from "./topic-suggestions";
 import { pagerHtml, paginate, pagerStep, type PageMetrics, type PageState } from "./paging";
@@ -137,7 +138,7 @@ export class QuestionLibrary {
     const top = root.createDiv({ cls: "mn-library-top" });
     const scopeLabel = byPaper ? paper?.title || "全部卷子" : "全部卷子";
     const scopeCount = scopeQuestions.length;
-    top.innerHTML = `<div class="mn-page-head mn-library-page-head"><h1>题库</h1><div class="mn-library-coverage">${actionButton({ label: "纸面回填", size: "sm", attrs: "data-paper-marks" })}${iconButton({ label: "新增题目", icon: "plus", attrs: "data-new-question" })}</div></div>
+    top.innerHTML = `<div class="mn-page-head mn-library-page-head"><h1>题库</h1><div class="mn-library-coverage">${actionButton({ label: PRACTICE_LABELS.title, size: "sm", attrs: "data-paper-marks" })}${iconButton({ label: "新增题目", icon: "plus", attrs: "data-new-question" })}</div></div>
       <div class="mn-library-bar">
         <button class="mn-scope-button" type="button" data-scope aria-label="选择卷子范围：${escapeHtml(scopeLabel)}" title="${escapeHtml(scopeLabel)}"><span class="mn-scope-name">${escapeHtml(scopeLabel)}</span><span class="mn-scope-count">${scopeCount} 题</span></button>
         ${filterPopover({
@@ -326,7 +327,7 @@ export class QuestionLibrary {
             const result = await actions.createPracticePack(scopeLabel, items);
             selected.clear();
             draw();
-            new Notice(`已生成 ${items.length} 题，可在题库「纸面回填」登记成绩。\n学生卷：${result.studentPath}\n答案解析：${result.answerPath}`, 10000);
+            new Notice(`已生成 ${items.length} 题，可在题库「${PRACTICE_LABELS.title}」${PRACTICE_LABELS.enter}。\n学生卷：${result.studentPath}\n答案解析：${result.answerPath}`, 10000);
           }).open();
           return;
         }

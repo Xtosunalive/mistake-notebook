@@ -22,6 +22,7 @@ import { TopicAnalysis } from "./adapters/topic-analysis";
 import { QuestionLibrary } from "./ui/question-library";
 import { BackupPanel } from "./ui/backup-panel";
 import { PracticePicker } from "./ui/practice-marks";
+import { PRACTICE_LABELS } from "./ui/practice-labels";
 import { QuestionEditor } from "./ui/question-editor";
 import { AnalysisCards } from "./ui/analysis-cards";
 import { pagerHtml, paginate, pagerStep, type PageState } from "./ui/paging";
@@ -2407,7 +2408,7 @@ export class MistakeNotebookView extends ItemView {
         ${report.pendingSave ? '<div class="mn-reconcile-issue"><strong>存在未完成保存</strong><p>请先刷新完成 pending-save.json，再解读其他差额。</p></div>' : ""}
         <div class="mn-reconcile-counts">${counts}</div>
         <div class="mn-reconcile-summary">
-          <span>重练包：${report.practice.packs} 包 / ${report.practice.items} 题；已回填 ${report.practice.recorded}，待回填 ${report.practice.pending}，失效 ${report.practice.invalid}。</span>
+          <span>重练包：${report.practice.packs} 包 / ${report.practice.items} 题；${PRACTICE_LABELS.filters.recorded} ${report.practice.recorded}，${PRACTICE_LABELS.filters.pending} ${report.practice.pending}，${PRACTICE_LABELS.filters.invalid} ${report.practice.invalid}。</span>
           <span>知识点笔记：登记 ${report.knowledge.registeredNotes}，扫描 ${report.knowledge.scannedNotes}，已关联 ${report.knowledge.linkedNotes}，冲突 ${report.knowledge.conflicts}。</span>
         </div>
         ${issueHtml}
