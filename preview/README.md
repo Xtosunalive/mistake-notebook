@@ -1,6 +1,6 @@
 # PRAC2 样稿（preview/prac2-ui-samples 分支，不合入产品）
 
-负责人：xtosun。基线：origin/main `a085b8a`（2.9.2）。截图版本：**v3**（v1 经独立只读审稿清零 26 处文案问题得 v2；v2 经负责人反馈，为堆叠快照面板补「样稿快照 i/N · 状态名」标注条——各面板是不同状态的独立弹窗快照，真实产品同一时刻只显示其中一个；保留「对账」为仓内既有入口名，五态「已回填/失效/需核对/未提交/待回填」为 contracts/07 待签收用语）。
+负责人：xtosun。基线：origin/main `a085b8a`（2.9.2）。截图版本：**v4**（v1 经独立只读审稿清零 26 处文案问题得 v2；v2 经负责人反馈为堆叠快照面板补「样稿快照 i/N · 状态名」标注条，答题面板再按负责人要求整体对齐现行标准答题页结构（mn-question-card 题卡头、mn-session-actions kbd 提示行、mn-session-feedback 反馈块、mn-option-mark 标记），删除样稿自造呈现；保留「对账」为仓内既有入口名，五态「已回填/失效/需核对/未提交/待回填」为 contracts/07 待签收用语）。
 
 ## 这是什么
 
@@ -14,7 +14,7 @@ python3 -m http.server 4173     # 在仓库根起服务
 # http://127.0.0.1:4173/preview/out/S5.html?theme=dark
 ```
 
-截图在 `preview/shots/`，命名 `S编号-主题-宽度-图号.png`（主题 light/dark；宽度 1280/390；修订重拍递增 v3）。
+截图在 `preview/shots/`，命名 `S编号-主题-宽度-图号.png`（主题 light/dark；宽度 1280/390；修订重拍递增 v4）。
 
 ## 场景索引
 
@@ -31,6 +31,24 @@ python3 -m http.server 4173     # 在仓库根起服务
 | S9 | 两种失败 | UI-R3-03 | 未入账可重试 / 已记录待同步 |
 | S10 | 来源与整卷 | UI-R4-01 | 来源区 / 题库指定卷定位 |
 | S11 | 空错与小屏 | UI-R4-02 | 空态与缺卷警示 / 搜索无匹配 / 加载态 |
+
+## 字段出处对照表（每个元素都有出处，无自造字段）
+
+| 样稿元素 | 出处 |
+|---|---|
+| 选项卡 `mn-option`（含 is-selected/is-correct/is-wrong/is-dimmed、`mn-option-mark` 标记） | 复用 `view.ts:renderReviewSession` 与 `ui/library-answers.ts:answerField` 的现行结构 |
+| 文本作答框 `mn-text-answer`（占位「输入英文拼写」「填入缺少的词」） | 同上，现行占位文案 |
+| 标准题卡 `mn-question-card`（`mn-qid` + `mn-question-type` + `mn-session-source`「卷名　卷内第 N 题」+ 作答记录图标） | 复用 `renderReviewSession` 题卡头结构；回填把 qid 槽改为「包内第 N 题 · PNN」 |
+| 题干 `mn-stem-text` | 复用现行类 |
+| 键盘提示行 `mn-session-actions has-hint`（`mn-kbd` A–C 选择 / ⏎ / Esc） | 复用现行结构；⏎ 在回填中显示「下一题」＝07 契约「Enter 只切到下一题，不默交」 |
+| 提交后反馈 `mn-session-feedback`（`mn-feedback-verdict` + `mn-feedback-compare` 你的作答/正确答案 + 解析） | 复用现行结构；verdict 文案「答对了 / 答错了，已加入错题本」为现行文案 |
+| 两值核对 `mn-feedback-compare`（学生卷 / 你的作答） | 复用 compare 结构；两个标签词为 07 契约 UI-R2-03 定义 |
+| 提交按钮 `提交答案（N 题）` | 07 契约「状态与提交范围」原文 |
+| 题号队列 P01–P03（分段按钮 + 状态） | #98 题号队列意图（07 实作路由：选择性承接，不复制第二套） |
+| 五态计数「已回填/失效/需核对/未提交/待回填，全部=五项之和」 | 07 契约「题号互斥状态优先级」原文（**待签收用语**） |
+| 来源行「本包选中 N 题 · 全卷 N 题」（S10） | 07 UI-R4-01「按 paperId 去重汇总选取数/登记题数」 |
+| 旧包「失效 · 不计入待填」、「转到对账」 | 「失效」为契约五态之一；「对账」为仓内既有入口名（**待裁决是否改名**） |
+| 样稿标注（页面顶部灰条、面板「样稿快照 i/N」条） | 纯样稿脚手架（harness），不进产品 |
 
 ## 复用与脚手架边界
 

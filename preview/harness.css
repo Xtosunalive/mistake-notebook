@@ -127,43 +127,7 @@ body.theme-dark .hn-modal-chrome > .modal {
   max-width: none;
 }
 
-.hn-grid2 {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-  margin: 12px 0;
-}
-
-.hn-value-card {
-  border: var(--sh-border);
-  border-radius: 10px;
-  padding: 12px 14px;
-  background: var(--sh-subtle);
-  display: grid;
-  gap: 8px;
-  justify-items: start;
-}
-
-.hn-value-card .hn-stem {
-  font-size: 16px;
-  font-weight: 600;
-  margin: 0;
-}
-
 /* ---- 样稿内的少量标注辅助（非产品语义） ---- */
-.hn-stem {
-  margin: 8px 0;
-  font-size: 15px;
-  line-height: 1.6;
-}
-
-.hn-actions {
-  display: flex;
-  gap: 8px;
-  margin-top: 14px;
-  flex-wrap: wrap;
-}
-
 .hn-muted {
   color: var(--sh-muted-foreground);
 }
@@ -225,10 +189,6 @@ body.theme-dark .hn-modal-chrome > .modal {
   }
 
   .hn-grid3 {
-    grid-template-columns: 1fr;
-  }
-
-  .hn-grid2 {
     grid-template-columns: 1fr;
   }
 }

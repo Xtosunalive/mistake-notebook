@@ -207,13 +207,27 @@
       return `<span class="mn-root hn-inline-scope"><input class="mn-text-answer" data-slot="${opts.name}" type="text" placeholder="${placeholder}" aria-label="${placeholder}" value="${escapeHtml(value)}" autocomplete="off" autocapitalize="off"${disabled}></span>`;
     }
     const correct = choiceKey(question.options, question.answer);
-    return `<span class="mn-root hn-inline-scope"><div class="mn-options">${choiceOptions(question.options).map(({ key, text }) => {
-      const selected = value === key || !value && key === correct && opts.readFrom === key;
+    return `<span class="mn-root hn-inline-scope"><div class="mn-options${opts.locked ? " is-disabled" : ""}">${choiceOptions(question.options).map(({ key, text }) => {
+      const selected = value === key;
       const style = opts.locked ? key === correct ? "is-correct" : selected ? "is-wrong" : "is-dimmed" : selected ? "is-selected" : "";
-      const mark = opts.locked ? key === correct ? chip("\u6B63\u786E\u7B54\u6848") : selected ? chip("\u4F60\u9009\u7684") : "" : "";
-      return `<label class="mn-option ${style}"><input type="radio" name="mn-slot-${opts.name}" data-slot-option="${key}" value="${escapeHtml(key)}"${selected ? " checked" : ""}${disabled}${opts.locked ? "" : ` aria-keyshortcuts="${key === "A" ? 1 : key === "B" ? 2 : 3}"`}>
+      const mark = opts.locked ? key === correct ? `<span class="mn-option-mark">\u6B63\u786E\u7B54\u6848</span>` : selected ? `<span class="mn-option-mark">\u4F60\u7684\u4F5C\u7B54</span>` : "" : "";
+      return `<label class="mn-option${style ? ` ${style}` : ""}"><input type="radio" name="mn-slot-${opts.name}" data-slot-option="${key}" value="${escapeHtml(key)}"${selected ? " checked" : ""}${disabled}${opts.locked ? "" : ` aria-keyshortcuts="${key === "A" ? 1 : key === "B" ? 2 : 3}"`}>
       <span class="mn-option-letter">${escapeHtml(key)}</span><span class="mn-option-copy">${escapeHtml(text)}</span>${mark}</label>`;
     }).join("")}</div></span>`;
+  }
+  function questionCard(question, opts) {
+    return `<article class="mn-question-card mn-review-session-card">
+    <div class="mn-question-head"><div class="mn-question-heading"><span class="mn-qid">${escapeHtml(opts.qidLabel)}</span><span class="mn-question-type">${escapeHtml(typeLabel(question.type))}</span><span class="mn-session-source">${escapeHtml(opts.source)}</span></div>${iconButton({ icon: "history", label: "\u4F5C\u7B54\u8BB0\u5F55" })}</div>
+    <div class="mn-question-body"><p class="mn-stem-text">${escapeHtml(question.stem)}</p>${opts.body}</div>
+    <div class="mn-session-actions${opts.hints ? " has-hint" : ""}">${opts.hints ? `<div class="mn-session-hint">${opts.hints}</div>` : ""}<div class="mn-session-action-group">${opts.actions}</div></div>
+  </article>`;
+  }
+  function kbdHint(key, label) {
+    return `<span class="mn-session-hint-group"><kbd class="mn-kbd">${escapeHtml(key)}</kbd><span>${escapeHtml(label)}</span></span>`;
+  }
+  function feedbackCompare(left, right) {
+    const block = (entry) => `<div class="mn-feedback-block"><span class="mn-feedback-label">${escapeHtml(entry.label)}</span><strong>${escapeHtml(entry.value)}</strong></div>`;
+    return `<div class="mn-feedback-compare">${block(left)}${right ? block(right) : ""}</div>`;
   }
   function queue(items) {
     return `<span class="mn-root hn-inline-scope"><span class="mn-library-view-seg mn-practice-queue-demo" role="tablist" aria-label="\u5305\u5185\u9898\u53F7">${items.map((item) => `<button class="mn-text-seg-btn${item.active ? " is-active" : ""}" type="button" role="tab" aria-selected="${item.active ? "true" : "false"}"><span>${escapeHtml(item.p)}</span><span class="mn-text-seg-count">${escapeHtml(item.state)}</span></button>`).join("")}</span></span>`;
@@ -247,11 +261,6 @@
     <div><button class="mn-question-link" type="button">${escapeHtml(questionDisplayTitle(opts.stem))}</button>
     <div class="mn-library-info"><span>${escapeHtml(opts.number)}</span><span>${escapeHtml(opts.context ?? "")}</span></div></div>
     <span class="mn-library-actions">${iconButton({ label: "\u7F16\u8F91\u9898\u76EE", icon: "pencil", attrs: "data-edit" })}</span></div>`;
-  }
-  function questionHead(item, extra = "") {
-    const paper = papers.find((p) => p.id === item.paperId);
-    const question = questions[item.qid];
-    return `<div class="mn-library-info"><span>P${String(item.order).padStart(2, "0")}</span><span>${escapeHtml(typeLabel(question.type))}</span><span>\u6765\u6E90 ${escapeHtml(paper.title)} Q${item.sourceOrder}</span>${extra}</div>`;
   }
   function itemOf(pack, order) {
     return pack.items.find((entry) => entry.order === order);
@@ -372,23 +381,40 @@
   }
   function s4() {
     const q = questions["q-jia-007"];
-    const stem = `<div class="mn-library-info"><span>\u5355\u9009</span><span>\u6765\u6E90 \u793A\u4F8B\u5377\u4E00 Q7</span></div><p class="hn-stem">${escapeHtml(q.stem)}</p>`;
     const review = view(`
-    <p class="mn-page-meta">\u4ECA\u65E5\u590D\u4E60 \xB7 \u5F85\u91CD\u505A 5</p>
-    ${stem}
-    ${answerSlot(q, "", { name: "review" })}
-    <div class="hn-actions">${actionButton({ label: "\u6682\u505C", size: "sm" })}${actionButton({ label: "\u7FFB\u9875", size: "sm" })}${actionButton({ label: "\u63D0\u4EA4\u7B54\u6848", variant: "primary", size: "sm" })}</div>`, 340);
-    const library = view(`
-    <p class="mn-page-meta">\u9898\u5E93 \xB7 \u9519\u9898\u4F5C\u7B54</p>
-    ${stem}
-    ${answerSlot(q, "", { name: "library" })}
-    <div class="hn-actions">${actionButton({ label: "\u67E5\u770B\u89E3\u6790", size: "sm" })}${actionButton({ label: "\u4F5C\u7B54\u8BB0\u5F55", size: "sm" })}${actionButton({ label: "\u63D0\u4EA4\u7B54\u6848", variant: "primary", size: "sm" })}</div>`, 340);
+    <div class="mn-review-session">
+      <div class="mn-session-top">
+        ${actionButton({ label: "\u6682\u505C", variant: "subtle" })}
+        <div class="mn-session-progress" role="progressbar" aria-label="\u590D\u4E60\u8FDB\u5EA6" aria-valuemin="0" aria-valuemax="5" aria-valuenow="1"><i style="width:20%"></i></div>
+        <span class="mn-session-count">\u7B2C 1 / 5 \u9898</span>
+        ${actionButton({ label: "\u7ED3\u675F\u590D\u4E60", variant: "subtle" })}
+      </div>
+      ${questionCard(q, {
+      qidLabel: "\u9898\u5E93\u7B2C 7 \u9898",
+      source: "\u793A\u4F8B\u5377\u4E00\u3000\u5377\u5185\u7B2C 7 \u9898",
+      body: answerSlot(q, "", { name: "review" }),
+      hints: `${kbdHint("A\u2013C", "\u9009\u62E9")}${kbdHint("\u23CE", "\u63D0\u4EA4")}${kbdHint("Esc", "\u7ED3\u675F")}`,
+      actions: `${actionButton({ label: "\u8DF3\u8FC7\u672C\u9898", variant: "subtle" })}${actionButton({ label: "\u63D0\u4EA4\u7B54\u6848", variant: "primary" })}`
+    })}
+    </div>`, 360);
+    const library = view(collapsibleCard({
+      id: "solve-q-jia-007",
+      className: "mn-library-answer-card",
+      title: "Q7",
+      subtitle: "\u793A\u4F8B\u5377\u4E00",
+      actions: iconButton({ icon: "history", label: "\u4F5C\u7B54\u8BB0\u5F55" }),
+      body: `<div class="mn-stack"><p class="mn-stem-text">${escapeHtml(q.stem)}</p>
+      ${answerSlot(q, "", { name: "library" })}
+      <div class="mn-session-actions">${actionButton({ label: "\u89E3\u6790", variant: "subtle" })}${actionButton({ label: "\u63D0\u4EA4\u7B54\u6848", variant: "primary" })}</div></div>`
+    }), 360);
     const practice = view(`
-    <p class="mn-page-meta">\u7EB8\u9762\u56DE\u586B \xB7 P01</p>
-    ${stem}
-    <p class="mn-library-info">\u5DF2\u6309\u5B66\u751F\u5377\u586B\u5165\uFF0C\u53EF\u4FEE\u6539\u3002</p>
-    ${answerSlot(q, "B", { name: "practice" })}
-    <div class="hn-actions">${actionButton({ label: "\u4E0A\u4E00\u9898", size: "sm", attrs: "disabled" })}${actionButton({ label: "\u4E0B\u4E00\u9898", size: "sm" })}${actionButton({ label: "\u63D0\u4EA4\u7B54\u6848\uFF082 \u9898\uFF09", variant: "primary", size: "sm" })}</div>`, 340);
+    ${questionCard(q, {
+      qidLabel: "\u5305\u5185\u7B2C 1 \u9898 \xB7 P01",
+      source: "\u793A\u4F8B\u5377\u4E00\u3000\u5377\u5185\u7B2C 7 \u9898",
+      body: answerSlot(q, "B", { name: "practice" }),
+      hints: `${kbdHint("A\u2013C", "\u9009\u62E9")}${kbdHint("\u23CE", "\u4E0B\u4E00\u9898")}`,
+      actions: `${actionButton({ label: "\u4E0A\u4E00\u9898", variant: "subtle", attrs: "disabled" })}${actionButton({ label: "\u4E0B\u4E00\u9898", variant: "subtle" })}${actionButton({ label: "\u63D0\u4EA4\u7B54\u6848\uFF082 \u9898\uFF09", variant: "primary" })}`
+    })}`, 360);
     return `<div class="hn-grid3">${review}${library}${practice}</div>`;
   }
   function s5() {
@@ -399,32 +425,34 @@
     const p1 = itemOf(packA, 1);
     const p2 = itemOf(packA, 2);
     const p3 = itemOf(packA, 3);
-    const panel = (activeP, body, extraFooter = "") => modal({
+    const panel = (activeP, card) => modal({
       size: "lg",
       className: "mn-practice-marks",
       header: `\u7EB8\u9762\u56DE\u586B \xB7 \u82F1\u8BED\u91CD\u7EC3-2026-01-02-A`,
-      body: `${counts}${seg(activeP, ["\u672A\u63D0\u4EA4", "\u5F85\u56DE\u586B", "\u672A\u63D0\u4EA4"])}${body}
-      <p class="mn-library-info">Enter \u5207\u5230\u4E0B\u4E00\u9898\uFF0C\u4E0D\u4F1A\u63D0\u4EA4\uFF1B\u6570\u5B57\u952E\u9009\u62E9\u9009\u9879\u4EC5\u5728\u9009\u62E9\u9898\u53EF\u7528\u3002</p>`,
-      footer: `${actionButton({ label: "\u8FD4\u56DE\u5217\u8868", size: "sm" })}${actionButton({ label: "\u4E0A\u4E00\u9898", size: "sm", attrs: activeP === 1 ? "disabled" : "" })}${actionButton({ label: "\u4E0B\u4E00\u9898", size: "sm", attrs: activeP === 3 ? "disabled" : "" })}${extraFooter}${actionButton({ label: "\u63D0\u4EA4\u7B54\u6848\uFF082 \u9898\uFF09", variant: "primary" })}`
+      body: `${counts}${seg(activeP, ["\u672A\u63D0\u4EA4", "\u5F85\u56DE\u586B", "\u672A\u63D0\u4EA4"])}${card}`,
+      footer: `${actionButton({ label: "\u8FD4\u56DE\u5217\u8868", size: "sm" })}${actionButton({ label: "\u63D0\u4EA4\u7B54\u6848\uFF082 \u9898\uFF09", variant: "primary" })}`
     });
-    const q1 = questions[p1.qid];
-    const q2 = questions[p2.qid];
-    const q3 = questions[p3.qid];
-    const p01 = panel(1, `
-    ${questionHead(p1)}
-    <p class="hn-stem">${escapeHtml(q1.stem)}</p>
-    <p class="mn-library-info">\u4F60\u7684\u4F5C\u7B54 \xB7 \u5DF2\u6309\u5B66\u751F\u5377\u586B\u5165\uFF0C\u53EF\u4FEE\u6539</p>
-    ${answerSlot(q1, "B", { name: "p01" })}`);
-    const p02 = panel(2, `
-    ${questionHead(p2)}
-    <p class="hn-stem">${escapeHtml(q2.stem)}</p>
-    <p class="mn-library-info">\u4F60\u7684\u4F5C\u7B54 \xB7 \u5B66\u751F\u5377\u4E0A\u8FD9\u9898\u662F\u7A7A\u7740\u7684\uFF0C\u8FD8\u6CA1\u6709\u4F5C\u7B54\uFF1B\u8865\u5F55\u6216\u8DF3\u8FC7\u90FD\u53EF\u4EE5</p>
-    ${answerSlot(q2, "", { name: "p02" })}`);
-    const p03 = panel(3, `
-    ${questionHead(p3)}
-    <p class="hn-stem">${escapeHtml(q3.stem)}</p>
-    <p class="mn-library-info">\u4F60\u7684\u4F5C\u7B54 \xB7 \u5DF2\u6309\u5B66\u751F\u5377\u586B\u5165\uFF0C\u539F\u6837\u4FDD\u7559\uFF0C\u63D0\u4EA4\u540E\u624D\u5224\u5206</p>
-    ${answerSlot(q3, "necesary", { name: "p03" })}`);
+    const p01 = panel(1, questionCard(questions[p1.qid], {
+      qidLabel: "\u5305\u5185\u7B2C 1 \u9898 \xB7 P01",
+      source: "\u793A\u4F8B\u5377\u4E00\u3000\u5377\u5185\u7B2C 7 \u9898",
+      body: answerSlot(questions[p1.qid], "B", { name: "p01" }),
+      hints: `${kbdHint("A\u2013C", "\u9009\u62E9")}${kbdHint("\u23CE", "\u4E0B\u4E00\u9898")}`,
+      actions: `${actionButton({ label: "\u4E0A\u4E00\u9898", variant: "subtle", attrs: "disabled" })}${actionButton({ label: "\u4E0B\u4E00\u9898", variant: "subtle" })}`
+    }));
+    const p02 = panel(2, questionCard(questions[p2.qid], {
+      qidLabel: "\u5305\u5185\u7B2C 2 \u9898 \xB7 P02",
+      source: "\u793A\u4F8B\u5377\u4E00\u3000\u5377\u5185\u7B2C 15 \u9898",
+      body: answerSlot(questions[p2.qid], "", { name: "p02" }),
+      hints: kbdHint("\u23CE", "\u4E0B\u4E00\u9898"),
+      actions: `${actionButton({ label: "\u4E0A\u4E00\u9898", variant: "subtle" })}${actionButton({ label: "\u4E0B\u4E00\u9898", variant: "subtle" })}`
+    }));
+    const p03 = panel(3, questionCard(questions[p3.qid], {
+      qidLabel: "\u5305\u5185\u7B2C 3 \u9898 \xB7 P03",
+      source: "\u4E59\u5377\u3000\u5377\u5185\u7B2C 3 \u9898",
+      body: answerSlot(questions[p3.qid], "necesary", { name: "p03" }),
+      hints: kbdHint("\u23CE", "\u4E0B\u4E00\u9898"),
+      actions: `${actionButton({ label: "\u4E0A\u4E00\u9898", variant: "subtle" })}${actionButton({ label: "\u4E0B\u4E00\u9898", variant: "subtle", attrs: "disabled" })}`
+    }));
     return `${p01}${p02}${p03}`;
   }
   function s6() {
@@ -437,14 +465,13 @@
       body: `
       ${stateCounts({ check: 1, unsent: 1, blank: 1 })}
       ${queue([{ p: "P01", state: "\u672A\u63D0\u4EA4" }, { p: "P02", state: "\u9700\u6838\u5BF9", active: true }, { p: "P03", state: "\u672A\u63D0\u4EA4" }])}
-      ${questionHead(p2)}
-      <p class="hn-stem">${escapeHtml(q2.stem)}</p>
-      <p role="status">\u5B66\u751F\u5377\u5728\u6253\u5F00\u540E\u88AB\u4FEE\u6539\u8FC7\uFF0C\u4E0E\u4F60\u586B\u5199\u7684\u7B54\u6848\u4E0D\u540C\u3002\u9009\u62E9\u4FDD\u7559\u54EA\u4E00\u4E2A\uFF0C\u53E6\u4E00\u8FB9\u4E0D\u4F1A\u4E22\u5931\uFF0C\u53EF\u4EE5\u518D\u6539\u3002</p>
-      <div class="hn-grid2">
-        <div class="hn-value-card"><p class="mn-page-meta">\u5B66\u751F\u5377</p><p class="hn-stem">at</p>${actionButton({ label: "\u7528\u5B66\u751F\u5377", size: "sm" })}</div>
-        <div class="hn-value-card"><p class="mn-page-meta">\u4F60\u7684\u4F5C\u7B54</p><p class="hn-stem">in</p>${actionButton({ label: "\u7528\u6211\u7684\u4F5C\u7B54", size: "sm" })}</div>
-      </div>
-      <p class="mn-library-info">\u89E3\u51B3\u524D\u8FD9\u4E00\u9898\u4E0D\u4F1A\u8BA1\u5165\u63D0\u4EA4\u8303\u56F4\u3002</p>`,
+      ${questionCard(q2, {
+        qidLabel: "\u5305\u5185\u7B2C 2 \u9898 \xB7 P02",
+        source: "\u793A\u4F8B\u5377\u4E00\u3000\u5377\u5185\u7B2C 15 \u9898",
+        body: `<p role="status">\u5B66\u751F\u5377\u5728\u6253\u5F00\u540E\u88AB\u4FEE\u6539\u8FC7\uFF0C\u4E0E\u4F60\u586B\u5199\u7684\u7B54\u6848\u4E0D\u540C\u3002\u9009\u62E9\u4FDD\u7559\u54EA\u4E00\u4E2A\uFF0C\u53E6\u4E00\u8FB9\u4E0D\u4F1A\u4E22\u5931\uFF0C\u53EF\u4EE5\u518D\u6539\u3002</p>${feedbackCompare({ label: "\u5B66\u751F\u5377", value: "at" }, { label: "\u4F60\u7684\u4F5C\u7B54", value: "in" })}
+          <p class="mn-library-info">\u89E3\u51B3\u524D\u8FD9\u4E00\u9898\u4E0D\u4F1A\u8BA1\u5165\u63D0\u4EA4\u8303\u56F4\u3002</p>`,
+        actions: `${actionButton({ label: "\u7528\u5B66\u751F\u5377", variant: "subtle" })}${actionButton({ label: "\u7528\u6211\u7684\u4F5C\u7B54", variant: "subtle" })}`
+      })}`,
       footer: `${actionButton({ label: "\u8FD4\u56DE\u5217\u8868", size: "sm" })}${actionButton({ label: "\u4E0B\u4E00\u9898", size: "sm" })}${actionButton({ label: "\u63D0\u4EA4\u7B54\u6848\uFF081 \u9898\uFF09", variant: "primary" })}`
     });
     const closeConfirm = modal({
@@ -469,12 +496,7 @@
     const p3 = itemOf(packA, 3);
     const q1 = questions[p1.qid];
     const q3 = questions[p3.qid];
-    const explain = (q) => collapsibleCard({
-      id: `exp-${q.qid}`,
-      className: "mn-library-answer-card",
-      headLead: "\u89E3\u6790",
-      body: `<p>${escapeHtml(q.explain)}</p>`
-    });
+    const feedback = (verdict, correct, cls, q) => `<div class="mn-session-feedback ${cls}"><div class="mn-feedback-verdict"><strong>${escapeHtml(verdict)}</strong></div>${feedbackCompare({ label: "\u4F60\u7684\u4F5C\u7B54", value: q.qid === p1.qid ? "are\uFF08B\uFF09" : "necesary" }, { label: "\u6B63\u786E\u7B54\u6848", value: correct })}${q.explain ? `<div class="mn-feedback-explanation"><span class="mn-feedback-label">\u89E3\u6790</span><p>${escapeHtml(q.explain)}</p></div>` : ""}</div>`;
     const result = modal({
       size: "lg",
       className: "mn-practice-marks",
@@ -482,19 +504,18 @@
       body: `
       <div class="mn-suggestion-row" role="status"><strong>\u5DF2\u63D0\u4EA4 2 \u9898</strong><span>\u5269\u4F59\u5F85\u56DE\u586B 1 \u9898\uFF08P02\uFF09\u3002\u5DF2\u63D0\u4EA4\u7684\u9898\u5DF2\u9501\u5B9A\uFF0C\u53EA\u80FD\u67E5\u770B\u3002</span></div>
       ${stateCounts({ done: 2, blank: 1 })}
-      <section class="mn-suggestion-row">
-        ${questionHead(p1, `${chip("\u7B54\u5BF9")}`)}
-        <p class="hn-stem">${escapeHtml(q1.stem)}</p>
-        ${answerSlot(q1, "B", { name: "r01", locked: true })}
-        <div class="mn-library-info"><span>\u4F60\u7684\u4F5C\u7B54 are\uFF08B\uFF09</span></div>
-        ${explain(q1)}
-      </section>
-      <section class="mn-suggestion-row">
-        ${questionHead(p3, `${chip("\u7B54\u9519")}`)}
-        <p class="hn-stem">${escapeHtml(q3.stem)}</p>
-        <div class="mn-library-info"><span>\u4F60\u7684\u4F5C\u7B54 necesary</span><span>\u6B63\u786E\u7B54\u6848 necessary</span></div>
-        ${explain(q3)}
-      </section>`,
+      ${questionCard(q1, {
+        qidLabel: "\u5305\u5185\u7B2C 1 \u9898 \xB7 P01",
+        source: "\u793A\u4F8B\u5377\u4E00\u3000\u5377\u5185\u7B2C 7 \u9898",
+        body: `${answerSlot(q1, "B", { name: "r01", locked: true })}${feedback("\u7B54\u5BF9\u4E86", "B. are", "is-correct", q1)}`,
+        actions: ""
+      })}
+      ${questionCard(q3, {
+        qidLabel: "\u5305\u5185\u7B2C 3 \u9898 \xB7 P03",
+        source: "\u4E59\u5377\u3000\u5377\u5185\u7B2C 3 \u9898",
+        body: feedback("\u7B54\u9519\u4E86\uFF0C\u5DF2\u52A0\u5165\u9519\u9898\u672C", "necessary", "is-wrong", q3),
+        actions: ""
+      })}`,
       footer: `${actionButton({ label: "\u8FD4\u56DE\u5217\u8868", size: "sm" })}${actionButton({ label: "\u7EE7\u7EED\u8865\u5F55 P02", variant: "primary" })}`
     });
     return `${confirm}${result}`;
@@ -507,11 +528,13 @@
       body: `
       <p role="alert"><strong>\u63D0\u4EA4\u672A\u5B8C\u6210</strong>\uFF1A\u9898\u76EE P02 \u5728\u4F60\u786E\u8BA4\u540E\u88AB\u6539\u52A8\u8FC7\uFF0C\u9700\u8981\u91CD\u65B0\u6838\u5BF9\u518D\u63D0\u4EA4\uFF1B\u521A\u624D\u6CA1\u6709\u8BB0\u5F55\u4EFB\u4F55\u4F5C\u7B54\u3002</p>
       ${stateCounts({ check: 1, unsent: 1, blank: 1 })}
-      ${questionHead(itemOf(packA, 2))}
-      <p class="hn-stem">${escapeHtml(questions["q-jia-015"].stem)}</p>
-      <p class="mn-library-info">\u4F60\u7684\u4F5C\u7B54\u5DF2\u4FDD\u7559\uFF1Ain</p>
-      ${answerSlot(questions["q-jia-015"], "in", { name: "s8" })}
-      <p class="mn-library-info">\u4E0D\u4F1A\u81EA\u52A8\u63D0\u4EA4\u4F60\u521A\u624D\u586B\u7684\u7B54\u6848\uFF1B\u9898\u76EE\u5185\u5BB9\u6216\u6807\u51C6\u7B54\u6848\u4E4B\u540E\u6709\u53D8\u52A8\u65F6\uFF0C\u540C\u6837\u8981\u91CD\u65B0\u786E\u8BA4\u3002</p>`,
+      ${questionCard(questions["q-jia-015"], {
+        qidLabel: "\u5305\u5185\u7B2C 2 \u9898 \xB7 P02",
+        source: "\u793A\u4F8B\u5377\u4E00\u3000\u5377\u5185\u7B2C 15 \u9898",
+        body: `<p class="mn-library-info">\u4F60\u7684\u4F5C\u7B54\u5DF2\u4FDD\u7559\uFF1Ain</p>${answerSlot(questions["q-jia-015"], "in", { name: "s8" })}
+          <p class="mn-library-info">\u4E0D\u4F1A\u81EA\u52A8\u63D0\u4EA4\u4F60\u521A\u624D\u586B\u7684\u7B54\u6848\uFF1B\u9898\u76EE\u5185\u5BB9\u6216\u6807\u51C6\u7B54\u6848\u4E4B\u540E\u6709\u53D8\u52A8\u65F6\uFF0C\u540C\u6837\u8981\u91CD\u65B0\u786E\u8BA4\u3002</p>`,
+        actions: ""
+      })}`,
       footer: `${actionButton({ label: "\u8FD4\u56DE\u5217\u8868", size: "sm" })}${actionButton({ label: "\u91CD\u65B0\u8BFB\u53D6" })}${actionButton({ label: "\u91CD\u65B0\u751F\u6210\u91CD\u7EC3\u5305" })}`
     });
     return `${stale}`;
@@ -619,7 +642,8 @@
   var icons = {
     search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
     plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
-    pencil: '<path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/>'
+    pencil: '<path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/>',
+    history: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>'
   };
   function injectIcons(root) {
     root.querySelectorAll("[data-icon]").forEach((span) => {
