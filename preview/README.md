@@ -1,6 +1,6 @@
 # PRAC2 样稿（preview/prac2-ui-samples 分支，不合入产品）
 
-负责人：xtosun。基线：origin/main `a085b8a`（2.9.2）。截图版本：v1。
+负责人：xtosun。基线：origin/main `a085b8a`（2.9.2）。截图版本：**v2**（v1 经不读方案的独立只读审稿人检查，26 处文案问题已清零重拍；保留「对账」为仓内既有入口名，五态「已回填/失效/需核对/未提交/待回填」为 contracts/07 待签收用语）。
 
 ## 这是什么
 
@@ -14,7 +14,7 @@ python3 -m http.server 4173     # 在仓库根起服务
 # http://127.0.0.1:4173/preview/out/S5.html?theme=dark
 ```
 
-截图在 `preview/shots/`，命名 `S编号-主题-宽度-v1.png`（主题 light/dark；宽度 1280/390）。
+截图在 `preview/shots/`，命名 `S编号-主题-宽度-图号.png`（主题 light/dark；宽度 1280/390；修订重拍递增 v2）。
 
 ## 场景索引
 

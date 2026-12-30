@@ -147,7 +147,7 @@ function s1(): string {
       <div class="mn-suggestion-row" role="status"><strong>已生成学生卷和答案解析卷</strong>
         <span>共 3 题：示例卷一 2 题、乙卷 1 题。保存在 ${escapeHtml("重练包/")} 目录。</span>
         ${actionButton({ label: "打开纸面回填", variant: "primary", attrs: "data-open-practice" })}${actionButton({ label: "回题库继续选题" })}</div>
-      <p class="mn-library-info">勾选已清空，卷子范围仍为「全部卷子」。任一份文件写入失败时，已生成的文件会保留并提示重试。</p>`,
+      <p class="mn-library-info">勾选已清空。</p>`,
     footer: actionButton({ label: "关闭" }),
   });
   return `${view(`<div class="mn-page-head mn-library-page-head"><h1>题库</h1><div class="mn-library-coverage">${actionButton({ label: "纸面回填", size: "sm" })}${iconButton({ label: "新增题目", icon: "plus" })}</div></div>${bulk}`, 900)}${confirm}${receipt}`;
@@ -169,16 +169,16 @@ function s2(): string {
           ${actionButton({ label: "回填成绩", variant: "primary" })}</div>
         <div class="mn-suggestion-row hn-stale-row"><strong>${escapeHtml(packA.studentPath)}</strong>
           <span>${escapeHtml(formatTime(packA.generatedAt))} · 来自 示例卷一、乙卷 · 共 3 题 · ${chip("失效 · 不计入待填")}</span>
-          <span class="hn-reason">这个位置的文件属于 2026-01-05 重新生成的同名包，旧包身份不符，不能提交或补录。历史 3 次作答仍可查看。</span>
+          <span class="hn-reason">这个位置的文件属于 2026-01-05 重新生成的同名包，旧记录已失效，不能提交或补录。历史 3 次作答仍可查看。</span>
           ${actionButton({ label: "查看详情" })}${actionButton({ label: "转到对账", size: "sm" })}</div>
       </div>`,
   });
   const staleDetail = modal({
     size: "lg",
     className: "mn-practice-marks",
-    header: "纸面回填 · 旧包（只读）",
+    header: "纸面回填 · 旧包（只能查看）",
     body: `
-      <p role="alert"><strong>文件身份与登记不符</strong>：这对路径已被同名新包使用。旧包不能补录或提交；草稿已保留，可核对后再决定是否重新生成。</p>
+      <p role="alert"><strong>旧包和现在的文件对不上</strong>：这个位置的文件属于同名的新包。旧包不能补录或提交；草稿已保留，可核对后再决定是否重新生成。</p>
       ${stateCounts({ done: 3 })}
       ${dataTable({
         columns: [
@@ -195,7 +195,7 @@ function s2(): string {
         })),
         empty: "",
       })}
-      <p class="mn-library-info">找不到文件的原因和恢复入口见「对账」；恢复唯一匹配后才能继续回填。</p>`,
+      <p class="mn-library-info">文件缺失的原因和恢复方法见「对账」；找回正确的那份文件后才能继续回填。</p>`,
     footer: `${actionButton({ label: "转到对账" })}${actionButton({ label: "关闭", attrs: "data-close" })}`,
   });
   return `${list}${staleDetail}`;
@@ -206,13 +206,13 @@ function s2(): string {
 function s3(): string {
   const reconcile = view(`
     <div class="mn-page-head mn-library-page-head"><h1>对账</h1><div class="mn-library-coverage">${actionButton({ label: "重新扫描", variant: "primary", size: "sm" })}</div></div>
-    <p class="mn-library-info">登记 <span class="mn-num">3</span> 个重练包 · 可用 <span class="mn-num">2</span> 个 · 异常 <span class="mn-num">1</span> 个。对账只读检查，不移动、不删除文件。</p>
+    <p class="mn-library-info">共记录 <span class="mn-num">3</span> 个重练包 · 可用 <span class="mn-num">2</span> 个 · 有问题 <span class="mn-num">1</span> 个。对账只做检查，不会移动、删除文件。</p>
     <div class="mn-suggestion-row hn-stale-row"><strong>${escapeHtml(packA.studentPath)}</strong>
       <span>${chip("缺失")} 学生卷与答案解析卷都不在库内（可能被移出或重命名）</span>
-      <span class="hn-reason">历史 3 次作答保留只读；找回文件后放回原位置即可恢复回填，不会重复计分。</span>
+      <span class="hn-reason">历史 3 次作答仍可查看，但不能改；找回文件后放回原位置即可恢复回填，不会重复计分。</span>
       ${actionButton({ label: "扫描文件", size: "sm" })}</div>
     <div class="mn-suggestion-row"><strong>${escapeHtml(packB.studentPath)}</strong>
-      <span>${chip("正常")} 登记与文件身份一致，与旧包按生成时间区分</span>
+      <span>${chip("正常")} 记录和文件对得上，与旧包按生成时间区分</span>
       ${actionButton({ label: "查看详情", size: "sm" })}</div>`, 760);
   const history = modal({
     size: "lg",
@@ -255,7 +255,7 @@ function s4(): string {
   const practice = view(`
     <p class="mn-page-meta">纸面回填 · P01</p>
     ${stem}
-    <p class="mn-library-info">你的作答已从学生卷读取：are → 显示为 B。可修改。</p>
+    <p class="mn-library-info">已按学生卷填入，可修改。</p>
     ${answerSlot(q, "B", { name: "practice" })}
     <div class="hn-actions">${actionButton({ label: "上一题", size: "sm", attrs: "disabled" })}${actionButton({ label: "下一题", size: "sm" })}${actionButton({ label: "提交答案（2 题）", variant: "primary", size: "sm" })}</div>`, 340);
   return `<div class="hn-grid3">${review}${library}${practice}</div>`;
@@ -283,19 +283,19 @@ function s5(): string {
   const q2 = questions[p2.qid];
   const q3 = questions[p3.qid];
   const p01 = panel(1, `
-    ${questionHead(p1, chip("未提交"))}
+    ${questionHead(p1)}
     <p class="hn-stem">${escapeHtml(q1.stem)}</p>
-    <p class="mn-library-info">你的作答 · 已从学生卷读取（are 显示为 B），可修改</p>
+    <p class="mn-library-info">你的作答 · 已按学生卷填入，可修改</p>
     ${answerSlot(q1, "B", { name: "p01" })}`);
   const p02 = panel(2, `
-    ${questionHead(p2, chip("待回填"))}
+    ${questionHead(p2)}
     <p class="hn-stem">${escapeHtml(q2.stem)}</p>
-    <p class="mn-library-info">你的作答 · 学生卷留了占位，还没有作答；补录或跳过都可以</p>
+    <p class="mn-library-info">你的作答 · 学生卷上这题是空着的，还没有作答；补录或跳过都可以</p>
     ${answerSlot(q2, "", { name: "p02" })}`);
   const p03 = panel(3, `
-    ${questionHead(p3, chip("未提交"))}
+    ${questionHead(p3)}
     <p class="hn-stem">${escapeHtml(q3.stem)}</p>
-    <p class="mn-library-info">你的作答 · 已从学生卷读取，原样保留，提交后才判分</p>
+    <p class="mn-library-info">你的作答 · 已按学生卷填入，原样保留，提交后才判分</p>
     ${answerSlot(q3, "necesary", { name: "p03" })}`);
   return `${p01}${p02}${p03}`;
 }
@@ -312,7 +312,7 @@ function s6(): string {
     body: `
       ${stateCounts({ check: 1, unsent: 1, blank: 1 })}
       ${queue([{ p: "P01", state: "未提交" }, { p: "P02", state: "需核对", active: true }, { p: "P03", state: "未提交" }])}
-      ${questionHead(p2, chip("需核对"))}
+      ${questionHead(p2)}
       <p class="hn-stem">${escapeHtml(q2.stem)}</p>
       <p role="status">学生卷在打开后被修改过，与你填写的答案不同。选择保留哪一个，另一边不会丢失，可以再改。</p>
       <div class="hn-grid2">
@@ -364,7 +364,7 @@ function s7(): string {
         ${questionHead(p1, `${chip("答对")}`)}
         <p class="hn-stem">${escapeHtml(q1.stem)}</p>
         ${answerSlot(q1, "B", { name: "r01", locked: true })}
-        <div class="mn-library-info"><span>你的作答 are（B）</span><span>正确答案 B. are</span></div>
+        <div class="mn-library-info"><span>你的作答 are（B）</span></div>
         ${explain(q1)}
       </section>
       <section class="mn-suggestion-row">
@@ -386,13 +386,13 @@ function s8(): string {
     className: "mn-practice-marks",
     header: "纸面回填 · 英语重练-2026-01-02-A",
     body: `
-      <p role="alert"><strong>确认已失效，没有提交任何作答</strong>：题目 P02 的内容在确认后被修改过，需要重新核对后再提交。</p>
+      <p role="alert"><strong>提交未完成</strong>：题目 P02 在你确认后被改动过，需要重新核对再提交；刚才没有记录任何作答。</p>
       ${stateCounts({ check: 1, unsent: 1, blank: 1 })}
-      ${questionHead(itemOf(packA, 2), chip("需核对"))}
+      ${questionHead(itemOf(packA, 2))}
       <p class="hn-stem">${escapeHtml(questions["q-jia-015"].stem)}</p>
       <p class="mn-library-info">你的作答已保留：in</p>
       ${answerSlot(questions["q-jia-015"], "in", { name: "s8" })}
-      <p class="mn-library-info">不会带着刚才的选择静默提交；标准答案或关联变化时同样需要重新确认。</p>`,
+      <p class="mn-library-info">不会自动提交你刚才填的答案；题目内容或标准答案之后有变动时，同样要重新确认。</p>`,
     footer: `${actionButton({ label: "返回列表", size: "sm" })}${actionButton({ label: "重新读取" })}${actionButton({ label: "重新生成重练包" })}`,
   });
   return `${stale}`;
@@ -416,7 +416,7 @@ function s9(): string {
       <p role="status">P01、P03 的作答<strong>已记录</strong>（各 1 次，不会重复计分），复习计划同步还没有完成。</p>
       <p class="mn-library-info">重新打开这个包会自动核对并补齐；在完成前提交按钮保持停用，避免重复提交。</p>
       <p>${actionButton({ label: "提交答案（0 题）", variant: "primary", attrs: "disabled" })}</p>`,
-    footer: `${actionButton({ label: "重新打开核验", variant: "primary" })}`,
+    footer: `${actionButton({ label: "重新打开并检查", variant: "primary" })}`,
   });
   return `${failed}${recovering}`;
 }
@@ -429,10 +429,9 @@ function s10(): string {
     className: "mn-practice-marks",
     header: "纸面回填 · 英语重练-2026-01-02-A",
     body: `
-      <p class="mn-page-meta">来源（纯文字，学生卷内不含链接）</p>
+      <p class="mn-page-meta">来源</p>
       <div class="mn-suggestion-row"><strong>示例卷一</strong><span>本包选中 2 题 · 全卷 20 题</span>${actionButton({ label: "查看这 2 题", size: "sm" })}</div>
-      <div class="mn-suggestion-row"><strong>乙卷</strong><span>本包选中 1 题 · 全卷 3 题</span>${actionButton({ label: "查看这 1 题", size: "sm" })}</div>
-      <p class="mn-library-info">「在题库查看原卷」由插件定位并保留草稿；与直接打开原卷文件是两个入口。</p>`,
+      <div class="mn-suggestion-row"><strong>乙卷</strong><span>本包选中 1 题 · 全卷 3 题</span>${actionButton({ label: "查看这 1 题", size: "sm" })}</div>`,
     footer: `${actionButton({ label: "返回回填", size: "sm" })}${actionButton({ label: "在题库查看原卷", variant: "primary" })}`,
   });
   const paperView = view(`
@@ -455,7 +454,7 @@ function s11(): string {
     className: "mn-practice-marks",
     header: "纸面回填",
     body: `
-      <p role="alert" class="hn-warnline">1 个登记的重练包缺少文件，原因和恢复入口见「对账」。</p>
+      <p role="alert" class="hn-warnline">1 个之前生成的重练包缺少文件，原因和恢复方法见「对账」。</p>
       ${emptyState("暂无可回填的重练包", "在题库的题目列表勾选题目，点「生成重练包」。旧版重练包需要重新生成。",
         `${actionButton({ label: "生成重练包", variant: "primary" })}${actionButton({ label: "打开对账" })}`)}`,
   });
@@ -465,14 +464,14 @@ function s11(): string {
     header: "纸面回填",
     body: `
       ${searchBox({ placeholder: "搜索学生卷文件名或路径", ariaLabel: "搜索学生卷文件名或路径", value: "物理" })}
-      <p role="status">没有匹配的重练包，请清空搜索（共 2 份，均未匹配）。</p>
+      <p role="status">没有匹配的重练包（共 2 份）。</p>
       ${actionButton({ label: "清空搜索", size: "sm" })}`,
   });
   const loading = modal({
     size: "lg",
     className: "mn-practice-marks",
     header: "纸面回填",
-    body: `<p role="status">正在读取重练包…</p><p class="mn-library-info">读取完成前不能提交，也不会误报为空库。</p>`,
+    body: `<p role="status">正在读取重练包…</p>`,
   });
   return `${empty}${noMatch}${loading}`;
 }
