@@ -73,13 +73,18 @@ function isPaperLink(value: unknown): value is PaperLink {
     && nonEmptyString(value.local_block_id);
 }
 
+function optionalTimestamp(value: unknown): boolean {
+  return value === null || value === undefined || typeof value === "string";
+}
+
 function isCard(value: unknown): value is Card {
   if (!isRecord(value)) return false;
   return nonEmptyString(value.qid) && nonEmptyString(value.status) && typeof value.in_notebook === "boolean"
     && typeof value.is_leech === "boolean" && typeof value.last_student_answer === "string"
-    && isRecord(value.schedule) && (value.cleared_at === null || value.cleared_at === undefined)
-    && (value.mastered_at === null || value.mastered_at === undefined)
-    && (value.archived_at === null || value.archived_at === undefined);
+    && isRecord(value.schedule)
+    && optionalTimestamp(value.cleared_at)
+    && optionalTimestamp(value.mastered_at)
+    && optionalTimestamp(value.archived_at);
 }
 
 export function createDeletedPaperRecord(

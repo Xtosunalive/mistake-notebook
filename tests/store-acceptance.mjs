@@ -9,6 +9,8 @@ const bundle = await build({
       export { MistakeNotebookStore } from "./src/mistake-notebook/adapters/store";
       export { MESSAGES, setLocaleForTest, t } from "./src/mistake-notebook/i18n";
       export { parseBatchInput } from "./src/mistake-notebook/domain/parser";
+      export { filterQueueRows } from "./src/mistake-notebook/domain/review-queue";
+      export { matchesQuestionSearch } from "./src/mistake-notebook/domain/question-search";
       export { practiceRevision, practiceRows } from "./src/mistake-notebook/domain/practice-package";
       export { readPracticeAnswers, generatePracticePackageMarkdown } from "./src/mistake-notebook/adapters/markdown";
       export { matchesOriginal, resolveOriginal } from "./src/mistake-notebook/adapters/paper-source";
@@ -52,7 +54,7 @@ const bundle = await build({
 });
 
 const source = Buffer.from(bundle.outputFiles[0].contents).toString("base64");
-const { MESSAGES, setLocaleForTest, t, parseBatchInput, readPracticeAnswers, practiceRevision, generatePracticePackageMarkdown, practiceRows, matchesOriginal, resolveOriginal, MistakeNotebookStore, TFile, TopicAnalysis, completionUrl, saveConnection, setResponder, planKnowledgeChangeNotes, todayString } = await import("data:text/javascript;base64," + source);
+const { MESSAGES, setLocaleForTest, t, parseBatchInput, filterQueueRows, matchesQuestionSearch, readPracticeAnswers, practiceRevision, generatePracticePackageMarkdown, practiceRows, matchesOriginal, resolveOriginal, MistakeNotebookStore, TFile, TopicAnalysis, completionUrl, saveConnection, setResponder, planKnowledgeChangeNotes, todayString } = await import("data:text/javascript;base64," + source);
 
 const question = {
   order: 1, type: "fill_blank", stem: "I ___ here.", answer: "am", student_answer: "is",
@@ -2384,4 +2386,36 @@ test("删除原卷勾选清理孤儿作答时同步清空学习分析流水，�
   await second.store.removeDeletedPaper(second.paper.path, second.paper.id, "2.10.0", false);
   assert.equal(second.store.snapshot.papers.length, 0);
   assert.equal(second.store.snapshot.attempts.length, 1);
+});
+
+test("删除含已答对/已掌握/已归档时间戳卡片的原卷后，删除恢复登记校验有效且可正常恢复", async () => {
+  const { adapter, store, paper } = await withOneMistake();
+  const qid = store.snapshot.questions[0].qid;
+  await store.markMastered(qid, store.revision);
+  await store.setCardArchived(qid, true, store.revision);
+  assert.ok(store.snapshot.cards[0].cleared_at);
+  assert.ok(store.snapshot.cards[0].mastered_at);
+  assert.ok(store.snapshot.cards[0].archived_at);
+
+  const originalMarkdown = await adapter.read(paper.path);
+  await adapter.remove(paper.path);
+  await store.removeDeletedPaper(paper.path, paper.id, "2.10.0", false);
+  await adapter.write(paper.path, originalMarkdown);
+  const [entry] = await store.listDeletedPapers();
+  assert.ok(entry, "Expected deletion record to be listed");
+  assert.equal(entry.plan.valid, true, `Unexpected invalid plan: ${entry.plan.error}`);
+
+  const restored = await store.restoreDeletedPaper(entry);
+  assert.equal(restored.paper, 1);
+  assert.equal(restored.cards, 1);
+  assert.equal(store.snapshot.cards[0].status, "archived");
+});
+
+test("题库与复盘库统一支持按 #题号 和 第 N 题 搜索", async () => {
+  const { store } = await withOneMistake();
+  const q = store.snapshot.questions[0];
+  assert.equal(filterQueueRows(store.snapshot, "review", "all", `#${q.question_no}`).length, 1);
+  assert.equal(filterQueueRows(store.snapshot, "review", "all", "第 1 题").length, 1);
+  assert.equal(matchesQuestionSearch(store.snapshot, q, `#${q.question_no}`, { numbers: ["第 1 题"] }), true);
+  assert.equal(matchesQuestionSearch(store.snapshot, q, "第 1 题", { numbers: [`#${q.question_no}`, "第 1 题"] }), true);
 });

@@ -124,6 +124,7 @@ export class QuestionLibrary {
 
     const papers = new Map(state.papers.map(item => [item.id, item] as const));
     const questionPapers = new Map<string, string[]>();
+    const questionNumbers = new Map<string, string[]>();
     const links = new Map<string, { paperId: string; order: number }>();
     for (const link of state.paper_links) {
       const linkedPaper = papers.get(link.paper_id);
@@ -131,6 +132,8 @@ export class QuestionLibrary {
       if (byPaper && link.paper_id !== paper?.id) continue;
       if (!questionPapers.has(link.qid)) questionPapers.set(link.qid, []);
       questionPapers.get(link.qid).push(linkedPaper.title);
+      if (!questionNumbers.has(link.qid)) questionNumbers.set(link.qid, []);
+      questionNumbers.get(link.qid).push(t("第 {order} 题", { order: link.order }));
       if (!links.has(link.qid)) links.set(link.qid, { paperId: link.paper_id, order: link.order });
     }
     const ordered = pack ? practiceRows(state, pack) : [];
@@ -158,7 +161,7 @@ export class QuestionLibrary {
     const searchMatched = (question: Question) => {
       return matchesQuestionSearch(state, question, this.query, {
         paperTitles: questionPapers.get(question.qid) ?? [],
-        numbers: [numberFor(question)],
+        numbers: [numberFor(question), ...(questionNumbers.get(question.qid) ?? [])].filter((item): item is string => Boolean(item)),
       });
     };
     const filterMatched = (question: Question, key: Filter) => key === "all" ? true

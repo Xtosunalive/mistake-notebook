@@ -22,6 +22,7 @@ export function questionSearchFields(
     ...causes,
     ...(context.paperTitles ?? []),
     String(question.question_no),
+    `#${question.question_no}`,
     ...(context.numbers ?? []),
   ];
 }
