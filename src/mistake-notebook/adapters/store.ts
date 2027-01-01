@@ -1081,7 +1081,7 @@ export class MistakeNotebookStore {
     return true;
   }
 
-  async removeDeletedPaper(path: string, paperId: string, sourceVersion = ""): Promise<void> {
+  async removeDeletedPaper(path: string, paperId: string, sourceVersion = "", pruneOrphans = false): Promise<void> {
     return this.serialize(async () => {
       if (!this.state.papers.some(paper => paper.id === paperId && paper.path === path)) return;
       if (await this.app.vault.adapter.exists(path)) return;
@@ -1093,9 +1093,14 @@ export class MistakeNotebookStore {
       const next = structuredClone(this.state);
       const result = reconcileMissingPapers(next, id => id !== paperId);
       if (result.removedPaperIds.length) {
+        const pruned = pruneOrphans ? pruneOrphanAttemptsFromState(next).removedCount : 0;
         next.daily_log = rebuildDailyLog(next.attempts);
         const raw = await this.deletionRegistryRaw();
         const records = [record, ...registry.records.filter(item => item.paper.id !== paperId)];
+        if (pruned > 0) {
+          const lines = next.attempts.map((attempt) => JSON.stringify(attempt)).join("\n");
+          await writeAtomic(this.app.vault.adapter, this.path("attempts.jsonl"), lines ? lines + "\n" : "");
+        }
         await this.persist(next, [], undefined, [], true, {
           name: "deletion_registry",
           before: hash16(raw),

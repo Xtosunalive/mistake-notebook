@@ -15,6 +15,12 @@ export class TopicConnectionModal extends AppModal {
     this.setFrame({
       header: `<h2 class="mn-app-modal-title">${escapeHtml(t("模型设置"))}</h2>`,
       body: `<p>${escapeHtml(t("分析时会向此接口发送题目标识、题干、选项、标准答案、解析和知识点。"))}</p>
+        <div class="mn-model-presets">
+          <span class="mn-model-presets-label">${escapeHtml(t("快捷填入："))}</span>
+          ${actionButton({ label: "本地 Ollama", variant: "subtle", size: "sm", attrs: 'data-preset="ollama"' })}
+          ${actionButton({ label: "本地 LM Studio", variant: "subtle", size: "sm", attrs: 'data-preset="lmstudio"' })}
+          ${actionButton({ label: "云端接口", variant: "subtle", size: "sm", attrs: 'data-preset="cloud"' })}
+        </div>
         <div data-connection></div><div class="mn-ai-feedback"><span role="status" data-test-result></span></div>`,
       footer: actionButton({ label: "测试连接", attrs: "data-test-model" }) + actionButton({ label: "保存", variant: "primary", attrs: "data-save-model" }),
     });
@@ -38,19 +44,40 @@ export class TopicConnectionModal extends AppModal {
       feedback.addClass("mn-ai-error");
       feedback.scrollIntoView({ block: "nearest" });
     };
-    new Setting(form).setName(t("接口地址")).setDesc(t("填写模型服务商提供的 Chat Completions 地址。"))
-      .addText(text => text.setPlaceholder("https://…/v1").setValue(draft.endpoint).onChange(value => { draft.endpoint = value.trim(); resetResult(); }));
-    new Setting(form).setName(t("模型名称")).addText(text => text.setPlaceholder(t("服务商提供的模型 ID")).setValue(draft.model)
-      .onChange(value => { draft.model = value.trim(); resetResult(); }));
+    let endpointInput: HTMLInputElement | null = null;
+    let modelInput: HTMLInputElement | null = null;
+    new Setting(form).setName(t("接口地址")).setDesc(t("支持云端 OpenAI 兼容接口（HTTPS）与本机小模型（Ollama / LM Studio，http://127.0.0.1 或 localhost）。"))
+      .addText(text => {
+        endpointInput = text.inputEl;
+        text.setPlaceholder("https://…/v1 / http://127.0.0.1:11434/v1").setValue(draft.endpoint).onChange(value => { draft.endpoint = value.trim(); resetResult(); });
+      });
+    new Setting(form).setName(t("模型名称")).addText(text => {
+      modelInput = text.inputEl;
+      text.setPlaceholder(t("服务商提供的模型 ID")).setValue(draft.model)
+        .onChange(value => { draft.model = value.trim(); resetResult(); });
+    });
     const secret = new Setting(form).setName(t("API 密钥"));
     if (this.app.secretStorage && SecretComponent?.prototype.setValue) {
-      secret.setDesc(t("无需密钥时留空。"));
+      secret.setDesc(t("本地模型或免密接口留空即可。"));
       new SecretComponent(this.app, secret.controlEl).setValue(draft.secretId).onChange(id => { draft.secretId = id || ""; resetResult(); });
     } else {
       secret.setDesc(t("密钥管理需要 Obsidian 1.11.4 或更高版本。当前可用免密接口或手动粘贴。"));
     }
     new Setting(form).setName(t("导入后自动整理")).setDesc(t("仅处理未分类题。自动保存模型有把握的建议，其余请手动核对。"))
       .addToggle(toggle => toggle.setValue(draft.automatic).onChange(value => { draft.automatic = value; }));
+    const applyPreset = (endpoint: string, model: string) => {
+      draft.endpoint = endpoint;
+      if (endpointInput) endpointInput.value = endpoint;
+      if (model && !draft.model) {
+        draft.model = model;
+        if (modelInput) modelInput.value = model;
+      }
+      resetResult();
+      (model && !draft.model ? modelInput : endpointInput)?.focus();
+    };
+    this.contentEl.querySelector<HTMLButtonElement>('[data-preset="ollama"]')?.addEventListener("click", () => applyPreset("http://127.0.0.1:11434/v1", "qwen2.5:7b"));
+    this.contentEl.querySelector<HTMLButtonElement>('[data-preset="lmstudio"]')?.addEventListener("click", () => applyPreset("http://127.0.0.1:1234/v1", ""));
+    this.contentEl.querySelector<HTMLButtonElement>('[data-preset="cloud"]')?.addEventListener("click", () => applyPreset("https://api.openai.com/v1", ""));
     test.onclick = async () => {
       const tested = revision;
       feedback.removeClass("mn-ai-error");

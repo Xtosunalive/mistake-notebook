@@ -24,7 +24,7 @@
   display: flex;
   align-items: center;
   flex: 0 0 auto;
-  gap: 2px;
+  gap: 8px;
 }
 
 .mn-root button.mn-button.mn-nav-import {
@@ -32,7 +32,6 @@
   height: var(--mn-control-height-sm);
   min-height: 0;
   padding: 0 12px;
-  margin-right: 6px;
   gap: 6px;
 }
 
@@ -42,9 +41,18 @@
   cursor: default;
 }
 
-.mn-root button.mn-button.mn-nav-import svg {
+.mn-root button.mn-button.mn-nav-import svg,
+.mn-root button.mn-button.mn-nav-review svg {
   width: 14px;
   height: 14px;
+}
+
+.mn-root button.mn-button.mn-nav-review {
+  flex: 0 0 auto;
+  height: var(--mn-control-height-sm);
+  min-height: 0;
+  padding: 0 12px;
+  gap: 6px;
 }
 
 /* 顶栏图标按钮与主按钮保持同一 32px 外框，避免只有图标而显小。 */

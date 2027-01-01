@@ -2368,3 +2368,20 @@ test("三语 Markdown 原卷解析与重练卷生成回读往返一致", async (
     setLocaleForTest(null);
   }
 });
+
+test("删除原卷勾选清理孤儿作答时同步清空学习分析流水，未勾选时保持保留", async () => {
+  const { adapter, store, paper } = await withOneMistake();
+  assert.equal(store.snapshot.attempts.length, 1);
+  await adapter.remove(paper.path);
+  await store.removeDeletedPaper(paper.path, paper.id, "2.10.0", true);
+  assert.equal(store.snapshot.papers.length, 0);
+  assert.equal(store.snapshot.questions.length, 0);
+  assert.equal(store.snapshot.attempts.length, 0);
+  assert.deepEqual(store.snapshot.daily_log, {});
+
+  const second = await withOneMistake();
+  await second.adapter.remove(second.paper.path);
+  await second.store.removeDeletedPaper(second.paper.path, second.paper.id, "2.10.0", false);
+  assert.equal(second.store.snapshot.papers.length, 0);
+  assert.equal(second.store.snapshot.attempts.length, 1);
+});

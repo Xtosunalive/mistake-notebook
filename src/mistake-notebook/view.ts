@@ -176,6 +176,7 @@ export class MistakeNotebookView extends ItemView {
   private trendMetric: TrendMetric = "total";
   private selectedDay: string | null = null;
   private homePager: PageState = { page: 0, size: 0 };
+  private homeQueueItems: ReviewSessionItem[] = [];
   private resizeObserver: ResizeObserver | null = null;
   private relayoutTimer: number | null = null;
   private backupPanel: BackupPanel;
@@ -428,6 +429,7 @@ export class MistakeNotebookView extends ItemView {
           </nav>
           <div class="mn-header-actions">
             ${actionButton({ label: t("导入卷子"), variant: "primary", icon: "plus", className: "mn-nav-import", attrs: 'data-tab="import"' })}
+            ${actionButton({ label: t("开始复习"), variant: "primary", icon: "play", className: "mn-nav-review", attrs: "data-home-primary" })}
           </div>
         </div>
       </header>
@@ -441,6 +443,13 @@ export class MistakeNotebookView extends ItemView {
     });
     this.rootEl.querySelectorAll<HTMLElement>("[data-tab]").forEach((button) => {
       button.addEventListener("click", () => this.requestTab(button.dataset.tab as MainTab));
+    });
+    this.rootEl.querySelector<HTMLButtonElement>("[data-home-primary]")?.addEventListener("click", () => {
+      if (this.activeTab === "home") {
+        if (this.homeQueueItems.length) this.startReviewSession(this.homeQueueItems);
+        return;
+      }
+      this.startReviewSession();
     });
     this.registerDomEvent(document, "pointerdown", (event) => {
       const target = event.target as Node | null;
@@ -775,6 +784,23 @@ export class MistakeNotebookView extends ItemView {
     if (!papers.some((paper) => paper.id === this.vaultPaperId)) this.vaultPaperId = this.selectedPaperId;
   }
 
+  /** 同步顶栏右侧「开始复习」主按钮的题数、可用态与主次样式。 */
+  private syncNavReviewButton(items?: ReviewSessionItem[]): void {
+    const start = this.rootEl?.querySelector<HTMLButtonElement>("[data-home-primary]");
+    if (!start) return;
+    const inSession = this.loading || Boolean(this.reviewSession) || Boolean(this.reviewSummary);
+    const hideOnHomeFilter = this.activeTab === "home" && (this.bankStatus === "mastered" || this.bankStatus === "archived");
+    start.hidden = inSession || hideOnHomeFilter;
+    const queue = items ?? buildReviewQueue(this.state);
+    const startCount = queue.length;
+    start.disabled = startCount === 0;
+    const subtle = Boolean(this.pausedSession);
+    start.classList.toggle("mn-subtle", subtle);
+    start.classList.toggle("mn-primary", !subtle);
+    const label = start.querySelector("span:last-child");
+    if (label) label.textContent = startCount ? t("开始复习（{count} 题）", { count: startCount }) : t("开始复习");
+  }
+
   private render(): void {
     if (!this.rootEl || !this.bodyEl) return;
     this.destroyAnalysisChart();
@@ -789,6 +815,7 @@ export class MistakeNotebookView extends ItemView {
         button.classList.toggle("mn-subtle", active);
       }
     });
+    this.syncNavReviewButton();
     if (this.loading) {
       this.bodyEl.innerHTML = `<div class="mn-loading">${t("正在读取错题本数据…")}</div>`;
       return;
@@ -1475,9 +1502,6 @@ export class MistakeNotebookView extends ItemView {
 
     this.bodyEl.innerHTML = `
       <div class="mn-home">
-        <div class="mn-home-head">
-          <div class="mn-home-actions">${actionButton({ label: t("开始复习"), variant: this.pausedSession ? "subtle" : "primary", attrs: "data-home-primary disabled" })}</div>
-        </div>
         ${resumeCard}
         <div class="mn-filter-bar">
           <div class="mn-text-seg" role="group" aria-label="${escapeHtml(t("按状态筛选"))}">
@@ -1520,9 +1544,8 @@ export class MistakeNotebookView extends ItemView {
     const queryInput = anchor?.querySelector<HTMLInputElement>("[data-query]");
     const appliedEl = this.bodyEl.querySelector<HTMLElement>("[data-home-applied]");
     const list = this.bodyEl.querySelector<HTMLElement>(".mn-bank-list");
-    const start = this.bodyEl.querySelector<HTMLButtonElement>("[data-home-primary]");
     const headCount = this.bodyEl.querySelector<HTMLElement>("[data-home-count]");
-    if (!anchor || !pop || !toggle || !popSearch || !popList || !queryInput || !appliedEl || !list || !start) return;
+    if (!anchor || !pop || !toggle || !popSearch || !popList || !queryInput || !appliedEl || !list) return;
 
     const pointMatches = (question: Question) => this.bankTag === "all"
       || (this.bankTag === UNCLASSIFIED ? !topics(question.tags).length : question.tags.some(tag => belongsTo(tag, this.bankTag)));
@@ -1610,15 +1633,11 @@ export class MistakeNotebookView extends ItemView {
       }
     });
 
-    let queueItems: ReviewSessionItem[] = [];
     const updateList = () => {
       this.bankQuery = queryInput.value;
       const rows = baseRows().filter(({ question }) => pointMatches(question));
-      queueItems = this.bankStatus === "mastered" || this.bankStatus === "archived" ? [] : itemsForRows(this.state, rows, index);
-      const startCount = queueItems.length;
-      start.disabled = startCount === 0;
-      start.hidden = this.bankStatus === "mastered" || this.bankStatus === "archived";
-      start.querySelector("span:last-child").textContent = startCount ? t("开始复习（{count} 题）", { count: startCount }) : t("开始复习");
+      this.homeQueueItems = this.bankStatus === "mastered" || this.bankStatus === "archived" ? [] : itemsForRows(this.state, rows, index);
+      this.syncNavReviewButton(this.homeQueueItems);
       if (headCount) headCount.textContent = t("{count} 题", { count: rows.length });
       renderApplied();
       const narrowed = Boolean(this.bankQuery.trim()) || this.bankTag !== "all";
@@ -1670,9 +1689,6 @@ export class MistakeNotebookView extends ItemView {
       });
       this.hydrateIcons(list);
     };
-    start.addEventListener("click", () => {
-      if (queueItems.length) this.startReviewSession(queueItems);
-    });
     queryInput.addEventListener("input", event => {
       if ((event as InputEvent).isComposing) return;
       this.homePager.page = 0;

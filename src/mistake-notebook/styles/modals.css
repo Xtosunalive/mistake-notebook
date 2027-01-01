@@ -177,6 +177,34 @@
   letter-spacing: 0.02em;
 }
 
+.mn-confirm-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 12px;
+  color: var(--mn-text);
+  font-size: var(--mn-font-sm);
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.mn-confirm-option input[type="checkbox"] {
+  margin-top: 2px;
+}
+
+.mn-model-presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 12px;
+}
+
+.mn-model-presets-label {
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+}
+
 .mn-detail-count {
   margin-left: 4px;
   color: var(--mn-muted);

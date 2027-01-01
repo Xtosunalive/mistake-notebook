@@ -1,4 +1,18 @@
 export const UI_MESSAGES = {
+  // Model presets & guidance
+  "快捷填入：": { en: "Quick fill:", ko: "빠른 입력:" },
+  "本地 Ollama": { en: "Local Ollama", ko: "로컬 Ollama" },
+  "本地 LM Studio": { en: "Local LM Studio", ko: "로컬 LM Studio" },
+  "云端接口": { en: "Cloud API", ko: "클라우드 API" },
+  "支持云端 OpenAI 兼容接口（HTTPS）与本机小模型（Ollama / LM Studio，http://127.0.0.1 或 localhost）。": {
+    en: "Supports cloud OpenAI-compatible APIs (HTTPS) and local small models (Ollama / LM Studio via http://127.0.0.1 or localhost).",
+    ko: "클라우드 OpenAI 호환 API(HTTPS)와 로컬 소형 모델(Ollama / LM Studio, http://127.0.0.1 또는 localhost)을 지원합니다.",
+  },
+  "本地模型或免密接口留空即可。": {
+    en: "Leave blank for local models or endpoints without an API key.",
+    ko: "로컬 모델이나 키가 필요 없는 엔드포인트는 비워 두세요.",
+  },
+
   // Common UI & components
   "待重做": { en: "Due", ko: "복습 대기" },
   "巩固中": { en: "Consolidating", ko: "다지기 중" },
