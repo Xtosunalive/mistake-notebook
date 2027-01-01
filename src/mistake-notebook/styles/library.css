@@ -57,14 +57,9 @@
 .mn-library-page-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   flex-wrap: nowrap;
   gap: 8px;
-}
-
-.mn-library-page-head h1 {
-  margin: 0;
-  font-size: var(--mn-font-lg);
 }
 
 .mn-root button.mn-scope-button {

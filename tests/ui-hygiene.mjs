@@ -1050,6 +1050,9 @@ test("重练卷来源复用题库跳转、选卷器和作答会话", () => {
 });
 
 test("UI/UX 第二步：题库一列、筛选与入口收口", () => {
+  assert.doesNotMatch(library, /<h1>|<h2>/, "题库页不再重复渲染页名标题，页名由主导航承担");
+  assert.match(library, /mn-library-page-head[\s\S]*?data-new-question/, "新增题目入口保留在题库操作行");
+  assert.doesNotMatch(css.get("library.css"), /\.mn-library-page-head h1\b/, "重复页名标题的样式应整链清理");
   assert.match(library, /mn-library-view-seg[\s\S]*?data-library-view/, "题库看法应为文字分段控件");
   assert.doesNotMatch(library, /data-library-mode/, "四种看法页签不得回潮");
   assert.match(library, /data-manage-topics/, "管理知识点入口应保留在筛选弹层");
