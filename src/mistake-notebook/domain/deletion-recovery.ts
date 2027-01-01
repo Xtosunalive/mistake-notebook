@@ -160,10 +160,12 @@ export function planDeletedPaperRestore(
   state: NotebookState, record: DeletedPaperRecord, source: string | null,
 ): DeletedPaperRestorePlan {
   const messages: string[] = [];
+  let sourceHashOk = true;
   const ready = source !== null;
   if (!ready) messages.push(t("原卷还没有恢复到登记路径"));
   else if (record.paper.import_key && !source.includes(record.paper.import_key)
     && /---\r?\n[\s\S]*?source_hash:/.test(source)) {
+    sourceHashOk = false;
     messages.push(t("原卷内容标识与登记不一致，请先核对文件"));
   }
 
@@ -179,6 +181,10 @@ export function planDeletedPaperRestore(
     item.qid !== question.qid && item.stem_key === question.stem_key));
   if (stemOwner.length) messages.push(t("{count} 道题的题干指纹已被其他题目占用", { count: stemOwner.length }));
 
+  const ids = new Set([...state.questions.map(item => item.qid), ...record.questions.map(item => item.qid)]);
+  const missingLinkQids = record.paper_links.filter(link => !ids.has(link.qid));
+  if (missingLinkQids.length) messages.push(t("{count} 条关联引用的题目缺失，需先恢复包含该共享题的试卷", { count: missingLinkQids.length }));
+
   const paper = entityPlan([record.paper], row => ({ current: existingPaper }));
   const questions = entityPlan(record.questions, row => ({
     current: state.questions.find(item => item.qid === row.qid),
@@ -188,8 +194,9 @@ export function planDeletedPaperRestore(
   }));
   const cards = entityPlan(record.cards, row => ({ current: state.cards.find(item => item.qid === row.qid) }));
   const conflicts = [paper, questions, paperLinks, cards].flatMap(item => item.conflicts);
-  const valid = ready && !pathOwner && !stemOwner.length && !existingPaperConflict(existingPaper, record.paper)
-    && conflicts.length === 0;
+  const valid = ready && sourceHashOk && !pathOwner && !stemOwner.length
+    && !existingPaperConflict(existingPaper, record.paper)
+    && conflicts.length === 0 && missingLinkQids.length === 0;
   return {
     valid,
     ready,

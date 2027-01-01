@@ -6,6 +6,12 @@ export const DOMAIN_MESSAGES = {
   // utils.ts
   "未命名题目": { en: "Untitled question", ko: "제목 없는 문제" },
   "未命名卷子": { en: "Untitled paper", ko: "제목 없는 시험지" },
+  "无可自动判分题": { en: "No auto-gradeable questions", ko: "자동 채점 가능한 문제가 없습니다" },
+  "主观题仅供查看": { en: "Subjective questions are view-only", ko: "주관식 문제는 조회만 가능합니다" },
+  "已排除主观题：": { en: "Excluded subjective questions: ", ko: "주관식 문제 제외: " },
+  "第 {order} 题含主观原答或主客题型冲突，需核对；原输入已保留，本次不判分": { en: "Question {order} has a subjective original answer or a subjective/objective type conflict; please review. Original input kept, not graded this time", ko: "{order}번 문제에 주관식 원답 또는 주관/객관 유형 충돌이 있어 확인이 필요합니다. 원본 입력은 유지되며 이번에는 채점하지 않습니다" },
+  "存在需人工核对的题目（主观原答或题型冲突），请返回预览核对后再导入": { en: "There are questions needing manual review (subjective original answers or type conflicts); please go back to the preview before importing", ko: "수동 확인이 필요한 문제(주관식 원답 또는 유형 충돌)가 있습니다. 미리보기로 돌아가 확인 후 가져오세요" },
+  "主观题仅支持人工判分": { en: "Subjective questions only support manual grading", ko: "주관식 문제는 수동 채점만 지원합니다" },
   "单选": { en: "Choice", ko: "객관식" },
   "填空": { en: "Fill in blank", ko: "빈칸 채우기" },
   "拼写": { en: "Spelling", ko: "철자" },
@@ -159,6 +165,10 @@ export const DOMAIN_MESSAGES = {
   "原卷内容标识与登记不一致，请先核对文件": {
     en: "Source paper content identifier does not match the record. Check the file first",
     ko: "원본 시험지 내용 식별자가 등록 정보와 일치하지 않습니다. 파일을 먼저 확인하세요",
+  },
+  "{count} 条关联引用的题目缺失，需先恢复包含该共享题的试卷": {
+    en: "{count} links reference missing questions. Restore the paper containing the shared question first",
+    ko: "{count}개 연결이 누락된 문제를 참조합니다. 해당 공유 문제를 포함한 시험지를 먼저 복원하세요",
   },
   "同一卷子 ID 的当前登记不同，不能覆盖": {
     en: "An existing paper with the same ID has different data and cannot be overwritten",

@@ -461,11 +461,6 @@ export const VIEW_MESSAGES = {
   "对账失败": { en: "Reconciliation failed", ko: "대조 실패" },
   "纯现算，不落库": { en: "Computed live, not saved", ko: "실시간 계산, 저장 안 됨" },
   "本地导出 JSON，不写云端": { en: "Local JSON export only", ko: "로컬 JSON 내보내기 전용" },
-  "清理无对应题目的历史作答（{count}）": {
-    en: "Prune orphan attempts ({count})",
-    ko: "문제 없는 풀이 기록 정리 ({count})",
-  },
-  "清理无对应题目的历史作答": { en: "Prune orphan attempts", ko: "문제 없는 풀이 기록 정리" },
   "{papers} 份卷子，{links} 条卷题关联": {
     en: "{papers} papers, {links} paper-question links",
     ko: "시험지 {papers}개, 시험지-문제 연결 {links}건",
@@ -476,9 +471,9 @@ export const VIEW_MESSAGES = {
     ko: "주제 {topics}개, 노트 {notes}개, 오답 원인 {causes}건",
   },
   "{count} 条复习计划": { en: "{count} review cards", ko: "복습 계획 {count}건" },
-  "{total} 条作答，{orphans} 条待清理": {
-    en: "{total} attempts, {orphans} to prune",
-    ko: "풀이 기록 {total}건, 정리 대상 {orphans}건",
+  "{total} 条作答，{orphans} 条已无对应题目": {
+    en: "{total} attempts, {orphans} without matching questions",
+    ko: "풀이 기록 {total}건, 해당 문제 없음 {orphans}건",
   },
   "{count} 天统计": { en: "{count} days logged", ko: "{count}일 통계" },
   "{count} 份卷子": { en: "{count} papers", ko: "시험지 {count}개" },
@@ -526,23 +521,6 @@ export const VIEW_MESSAGES = {
   "在 Obsidian 打开": { en: "Open in Obsidian", ko: "Obsidian에서 열기" },
   "复制备份": { en: "Copy backup", ko: "백업 복사" },
   "（空文件）": { en: "(Empty file)", ko: "(빈 파일)" },
-  "没有无对应题目的历史作答": {
-    en: "No orphan attempts to prune.",
-    ko: "정리할 문제 없는 풀이 기록이 없습니다.",
-  },
-  "清理无对应题目的历史作答？": {
-    en: "Prune orphan attempt history?",
-    ko: "문제 없는 풀이 기록을 정리할까요?",
-  },
-  "可先取消并点上方「复制备份」保存当前作答记录。将删除 {count} 条找不到对应题目的作答记录，重算每日统计并移除对应的逐次错因；此操作无法撤销。": {
-    en: "You can cancel and click \"Copy backup\" above first. This permanently deletes {count} attempts with no matching question, recalculates daily logs, and removes their per-attempt causes.",
-    ko: "먼저 취소하고 위의 '백업 복사'를 눌러 현재 기록을 보관할 수 있습니다. 해당 문제가 없는 풀이 기록 {count}건을 삭제하고 일별 통계를 다시 계산하며 관련 오답 원인을 제거합니다. 이 작업은 되돌릴 수 없습니다.",
-  },
-  "清理作答": { en: "Prune attempts", ko: "풀이 기록 정리" },
-  "已清理 {count} 条无对应题目的历史作答": {
-    en: "Pruned {count} orphan attempts.",
-    ko: "문제 없는 풀이 기록 {count}건을 정리했습니다.",
-  },
   "导入登记已变化，请重新读取": {
     en: "Import registry changed. Please reload.",
     ko: "가져오기 등록부가 변경되었습니다. 다시 불러와 주세요.",

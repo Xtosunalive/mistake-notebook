@@ -11,6 +11,7 @@ export interface KnowledgeNoteMeta {
 
 export interface ScannedKnowledgeNote extends KnowledgeNoteMeta {
   file_path: string;
+  content?: string;
 }
 
 export interface LinkedKnowledgeNote {

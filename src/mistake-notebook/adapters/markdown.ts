@@ -1,7 +1,7 @@
 import { choiceOptions } from "../domain/grading";
 import type { Card, NotebookState, Paper, PaperLink, Question } from "../types";
 import { liveStatus } from "../domain/scheduler";
-import { t, uncategorizedTag } from "../i18n";
+import { getLocale, t, tFor, uncategorizedTag } from "../i18n";
 import { dayKey, nowIso, stripBom, todayString, withoutMd } from "../utils";
 import { practiceHeading, type practiceRows } from "../domain/practice-package";
 
@@ -215,8 +215,8 @@ function structuredNotebookMetadata(
 }
 
 /** 题目标题：同时用于页面小标题与兼容旧文件的标题链接锚点。 */
-export function questionHeading(order: number, question: Question): string {
-  const title = oneLine(question.title).replace(/[[\]#|^]/g, " ").replace(/\s+/g, " ").trim() || t("未命名题目");
+export function questionHeading(order: number, question: Question, locale = getLocale()): string {
+  const title = oneLine(question.title).replace(/[[\]#|^]/g, " ").replace(/\s+/g, " ").trim() || tFor(locale, "未命名题目");
   return `Q${order} ${title}`;
 }
 
@@ -473,8 +473,8 @@ export interface PracticePackageInput {
   practice_id: string;
 }
 
-function practiceSourceLink(entry: PracticePackageEntry, index: number, v2: boolean): string {
-  const heading = questionHeading(entry.link.order, entry.question);
+function practiceSourceLink(entry: PracticePackageEntry, index: number, v2: boolean, locale = getLocale()): string {
+  const heading = questionHeading(entry.link.order, entry.question, locale);
   const sourceStructured = entry.paper.markdown_contract !== "heading" && entry.link.local_block_id;
   const target = sourceStructured ? `#^${entry.link.local_block_id}` : `#${heading}`;
   const href = v2 ? `#^mn-source-${practiceHeading(index)}` : withoutMd(entry.paper.path) + target;
@@ -500,25 +500,26 @@ function matchesSourceLine(line: string | undefined, source: string): boolean {
     || line === `- 출처: ${source}`;
 }
 
-function practiceBody(entry: PracticePackageEntry, index: number, withAnswer: boolean, v2 = false): string {
+function practiceBody(entry: PracticePackageEntry, index: number, withAnswer: boolean, v2 = false, locale = getLocale()): string {
+  const tf = (key: Parameters<typeof tFor>[1], params?: Record<string, string | number>) => tFor(locale, key, params);
   const lines = [
-    `### ${practiceHeading(index)} ${oneLine(entry.question.title) || t("未命名题目")}`,
+    `### ${practiceHeading(index)} ${oneLine(entry.question.title) || tf("未命名题目")}`,
     "",
-    `- ${t("题库ID：")}\`${entry.question.qid}\``,
-    `- ${t("来源：")}${withAnswer ? practiceSourceLink(entry, index, v2) : `${oneLine(entry.paper.title)} Q${entry.link.order}`}`,
+    `- ${tf("题库ID：")}\`${entry.question.qid}\``,
+    `- ${tf("来源：")}${withAnswer ? practiceSourceLink(entry, index, v2, locale) : `${oneLine(entry.paper.title)} Q${entry.link.order}`}`,
   ];
   const tags = tagText(entry.question.tags);
-  if (tags) lines.push(`- ${t("知识点：")}${tags}`);
+  if (tags) lines.push(`- ${tf("知识点：")}${tags}`);
   lines.push("", oneLine(entry.question.stem) || "—", "");
   if (entry.question.options.length) {
     lines.push(...choiceOptions(entry.question.options).map(option => `- ${option.key}. ${oneLine(option.text)}`), "");
   }
   if (withAnswer) {
-    lines.push(`**${t("答案：")}** ${oneLine(entry.question.answer) || "—"}`);
+    lines.push(`**${tf("答案：")}** ${oneLine(entry.question.answer) || "—"}`);
     const explain = oneLine(entry.question.explain);
-    if (explain) lines.push("", `**${t("解析：")}** ${explain}`);
+    if (explain) lines.push("", `**${tf("解析：")}** ${explain}`);
   } else {
-    lines.push(`**${t("作答：")}** ______`);
+    lines.push(`**${tf("作答：")}** ______`);
   }
   return lines.join("\n").trimEnd();
 }
@@ -565,11 +566,12 @@ export function readPracticeAnswers(student: string, rows: ReturnType<typeof pra
   return answers;
 }
 
-export function generatePracticePackageMarkdown(input: PracticePackageInput, legacy = false): {
+export function generatePracticePackageMarkdown(input: PracticePackageInput, legacy = false, locale = getLocale()): {
   student: string;
   answers: string;
 } {
-  if (!input.entries.length) throw new Error(t("没有可导出的题目"));
+  const tf = (key: Parameters<typeof tFor>[1], params?: Record<string, string | number>) => tFor(locale, key, params);
+  if (!input.entries.length) throw new Error(tf("没有可导出的题目"));
   const common = {
     schema: legacy ? "mistake-notebook-practice-v1" : "mistake-notebook-practice-v2",
     ...(legacy ? {} : { practice_id: input.practice_id }),
@@ -583,25 +585,25 @@ export function generatePracticePackageMarkdown(input: PracticePackageInput, leg
   const frontmatter = (kind: string) => Object.entries({ ...common, kind })
     .map(([key, value]) => `${key}: ${JSON.stringify(value)}`)
     .join("\n");
-  const studentBlocks = input.entries.map((entry, index) => practiceBody(entry, index, false));
-  const answerBlocks = input.entries.map((entry, index) => practiceBody(entry, index, true, !legacy));
+  const studentBlocks = input.entries.map((entry, index) => practiceBody(entry, index, false, false, locale));
+  const answerBlocks = input.entries.map((entry, index) => practiceBody(entry, index, true, !legacy, locale));
   const sourceLink = legacy
-    ? `[[${withoutMd(input.student_path)}|${t("学生卷")}]]`
-    : `[[#^mn-student|${t("重练卷")}]]`;
+    ? `[[${withoutMd(input.student_path)}|${tf("学生卷")}]]`
+    : `[[#^mn-student|${tf("重练卷")}]]`;
   return {
     student: [
       "---", frontmatter("student_paper"), "---", "",
       `# ${oneLine(input.title)}`, "",
-      t("范围：{scope} | 共 **{count}** 题", { scope: oneLine(input.scope_label), count: input.entries.length }), "",
-      legacy ? t("按顺序作答；答案和解析在答案解析卷中。") : t("请按顺序作答，完成后用重练解析卷核对答案。"), "",
-      `## ${t("题目")}`, "",
+      tf("范围：{scope} | 共 **{count}** 题", { scope: oneLine(input.scope_label), count: input.entries.length }), "",
+      legacy ? tf("按顺序作答；答案和解析在答案解析卷中。") : tf("请按顺序作答，完成后用重练解析卷核对答案。"), "",
+      `## ${tf("题目")}`, "",
       studentBlocks.join("\n\n"),
     ].join("\n").trimEnd() + "\n",
     answers: [
       "---", frontmatter("answer_key"), "---", "",
-      `# ${oneLine(input.title)} ${legacy ? t("答案解析") : t("重练解析卷")}`, "",
-      t("范围：{scope} | 共 **{count}** 题 | {link}", { scope: oneLine(input.scope_label), count: input.entries.length, link: sourceLink }), "",
-      `## ${t("答案与解析")}`, "",
+      `# ${oneLine(input.title)} ${legacy ? tf("答案解析") : tf("重练解析卷")}`, "",
+      tf("范围：{scope} | 共 **{count}** 题 | {link}", { scope: oneLine(input.scope_label), count: input.entries.length, link: sourceLink }), "",
+      `## ${tf("答案与解析")}`, "",
       answerBlocks.join("\n\n"),
     ].join("\n").trimEnd() + "\n",
   };

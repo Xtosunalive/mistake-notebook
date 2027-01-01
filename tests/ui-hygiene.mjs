@@ -247,7 +247,7 @@ test("确认框执行中防关闭，失败保留上下文", () => {
   assert.match(css.get("modals.css"), /\.mn-confirm-status\.is-error \{/);
   assert.equal([...view.matchAll(/return this\.run\(async \(\) => \{/g)].length, 5);
   assert.equal([...view.matchAll(/\}, "throw"\);/g)].length, 4);
-  assert.match(view, /\(\) => this\.store\.pruneOrphanAttempts\(\)\.then/);
+  assert.equal([...view.matchAll(/pruneOrphanAttempts/g)].length, 0, "旧孤儿清理入口必须移除");
   assert.match(pluginMain, /return this\.store\.removeDeletedPaper/);
   assert.match(topicManager, /"合并", \(\) => this\.commit/);
   assert.match(learning, /\(\) => this\.createNote\(\)/);
@@ -840,8 +840,8 @@ test("删除恢复登记有显式入口、危险确认和只按条合并契约",
   assert.match(domainDeletion, /不能覆盖|不覆盖|占用/, "冲突必须明示");
   assert.match(transaction, /"deletion_registry"/, "删除登记必须纳入事务恢复");
   assert.match(transaction, /删除恢复登记/, "保存回执必须写明删除登记范围");
-  assert.match(store, /async removeDeletedPaper\(path: string, paperId: string, sourceVersion = ""(?:, pruneOrphans = false)?\)/, "删除登记缺少来源版本");
-  assert.match(store, /async restoreDeletedPaper\(record: DeletedPaperRecord\)/, "缺少显式恢复入口");
+  assert.match(store, /async removeDeletedPaper\(path: string, paperId: string, sourceVersion = ""\)/, "删除登记缺少来源版本");
+  assert.match(store, /async restoreDeletedPaper\(record: DeletedPaperRecord, expectedFolder = this\.dataFolder\)/, "缺少显式恢复入口");
   assert.match(store, /plan\.valid[\s\S]*throw new Error\(plan\.error\)/, "恢复前必须阻断无效预检");
   assert.match(store, /records\.filter\(item => item\.paper\.id !== record\.paper\.id\)/, "恢复后应按条移除登记");
   assert.match(view, /\["deleted", "删除恢复"\]/, "数据文件页缺少恢复入口");
@@ -850,7 +850,7 @@ test("删除恢复登记有显式入口、危险确认和只按条合并契约",
   assert.match(view, /恢复「(?:\$\{record\.paper\.title\}|\{title\})」？/, "恢复必须危险确认");
   assert.match(view, /不覆盖任何冲突内容/, "确认文案必须写明冲突保护");
   assert.match(view, /deletion_registry\.json/, "数据指纹应跟踪恢复登记");
-  assert.match(main, /removeDeletedPaper\(path, paper\.id, this\.manifest\.version(?:, Boolean\(pruneOrphans\))?\)/, "删除登记必须记录插件版本");
+  assert.match(main, /removeDeletedPaper\(path, paper\.id, this\.manifest\.version\)/, "删除登记必须记录插件版本");
   assert.match(css.get("review.css"), /\.mn-deletion-item \{/, "恢复列表缺少样式");
 });
 
@@ -1117,9 +1117,33 @@ test("批量、后台分析和清理保护有用户可见边界", () => {
   assert.match(view, /data-vault-summary/, "复制备份前要显示范围说明条");
   assert.match(view, /备份范围：[\s\S]*时间范围：/, "备份说明要包含对象数量和时间范围");
   assert.match(css.get("review.css"), /\.mn-vault-summary \{/, "备份范围说明条要有统一样式");
-  assert.match(view, /可先取消并点上方「复制备份」/, "清理无主作答前要提示备份");
+  assert.doesNotMatch(view, /可先取消并点上方「复制备份」|清理无主作答/, "禁止清理无主作答旧入口");
 });
 
+test("构建脚本：单一 esbuild 上下文与 watch 白名单", () => {
+  const config = readFileSync(join(root, "esbuild.config.mjs"), "utf8");
+  const contexts = config.match(/esbuild\.context\(/g) ?? [];
+  assert.equal(contexts.length, 1, "构建脚本只允许出现一个 esbuild.context 入口");
+  assert.match(config, /manifest\.json/, "构建上下文要处理 manifest.json");
+  assert.match(config, /watchFiles/, "watch 模式要声明 watchFiles");
+  assert.doesNotMatch(config, /data\.json/, "构建不得触碰 data.json");
+});
+
+test("静态UI门禁：主观题、只读与题库行为不退化", () => {
+  const answerCard = readFileSync(join(sourceRoot, "ui/answer-card.ts"), "utf8");
+  assert.match(answerCard, /if \(isTextarea\) return;/, "主观textarea的Enter不得触发onEnter");
+  const viewSource = readFileSync(join(sourceRoot, "view.ts"), "utf8");
+  assert.match(viewSource, /question\.type === "subjective"\) return;/, "视图subjective未提交时要屏蔽快捷键");
+  assert.match(viewSource, /question\.type === "subjective" && !submitted \? "" :/, "subjective未提交时要隐藏Enter提示");
+  const library = readFileSync(join(sourceRoot, "ui/library-answers.ts"), "utf8");
+  assert.match(library, /judge_mode === "manual_mark"/, "题库空答手判模式要透传");
+  assert.match(library, /参考答案/, "题库要包含隐藏的参考答案");
+  assert.match(library, /查看参考答案/, "题库要提供查看参考答案入口");
+  const practice = readFileSync(join(sourceRoot, "ui/practice-answer.ts"), "utf8");
+  assert.match(practice, /row\.readOnly \? "readonly"/, "旧包只读行不得有输入状态");
+  assert.match(practice, /hideInput: readOnly/, "只读行要隐藏输入框");
+  assert.match(practice, /rows\.filter\(row => !row\.readOnly\)\.every\(row => row\.attempt\)/, "完成度要按非只读行计算");
+});
 test("完整备份独立入口覆盖导出、预检、幂等导回与危险确认", () => {
   assert.match(view, /\["backup", "备份"\]/, "数据文件页要有独立备份模式");
   assert.match(backupPanel, /导出完整备份/, "备份面板要有一键导出");
@@ -1147,13 +1171,14 @@ test("UI/UX 第三步：分析页口径联动与全列表自适应分页", () =>
 
   assert.match(view, /this\.resizeObserver = new ResizeObserver\(\(\) => this\.scheduleRelayout\(\)\)/, "主视图用 ResizeObserver 监听容器高度变化");
   assert.match(view, /bindCollapsibleCards\(this\.bodyEl, this\.collapsedCards, \(\) => \{[\s\S]*?this\.scheduleRelayout\(460\)/, "卡片折叠后重算当前页条数");
-  assert.match(view, /const slice = paginate\(rows, this\.homePager, list, \{ row: 75, rowNarrow: 98, reserve: 56 \}\)/, "今日复习列表自适应分页");
+  assert.match(view, /const slice = paginate\(rows, this\.homePager\)/, "今日复习列表固定每页 10 条分页");
   assert.match(view, /pagerHtml\("data-home-page", slice\)/, "今日复习列表显示分页条");
-  assert.match(chip, /paginate\(listed, this\.pageState, results, rowMetrics\)/, "题库列表自适应分页");
-  assert.match(chip, /this\.answers\.metrics[\s\S]*?paginate\(rows, this\.pageState, results, metrics\)/, "错题作答独立计算折叠后的分页");
+  assert.match(chip, /paginate\(listed, this\.pageState\)/, "题库列表固定每页 10 条分页");
+  assert.match(chip, /paginate\(rows, this\.pageState\)/, "错题作答与题库共用同一固定分页");
+  assert.doesNotMatch(chip, /PageMetrics|rowMetrics/, "分页不再依赖行高度量");
   assert.match(chip, /pagerHtml\("data-lib-page", slice\)/, "题库列表显示分页条");
   assert.doesNotMatch(chip, /显示更多|data-more|private limit/, "题库不再用固定 50 条显示更多");
-  assert.match(topicManager, /paginate\(this\.rows, this\.pageState, this\.list, \{ row: \d+, rowNarrow: \d+, reserve: \d+ \}\)/, "知识点管理按来源排序后自适应分页");
+  assert.match(topicManager, /paginate\(this\.rows, this\.pageState\)/, "知识点管理固定每页 10 条分页");
   assert.match(topicManager, /pagerHtml\("data-topic-page", slice\)/, "知识点管理显示分页条");
   assert.doesNotMatch(topicManager, /显示更多/, "知识点管理不再用显示更多");
   assert.match(topicManager, /addEventListener\("resize"/, "知识点管理弹窗随窗口高度重算条数并保留勾选");
@@ -1260,7 +1285,7 @@ test("知识点学习 K01–K08：共享学习卡、四入口、换题语义、�
   assert.match(store, /async createTopicNote\(path: string, content: string\): Promise<TFile> \{[\s\S]*?return this\.serialize\(async \(\) => \{/, "新建笔记必须走串行队列");
   assert.match(store, /已存在，未覆盖/, "新建不得覆盖");
   assert.match(store, /async readTopicNote\(path: string\): Promise<TopicNoteSnapshot>/, "读取笔记必须返回稳定 ID 对账快照");
-  assert.match(store, /async adoptTopicNote\(path: string, filePath: string\): Promise<TFile>/, "认领必须显式确认并走串行队列");
+  assert.match(store, /async adoptTopicNote\(path: string, filePath: string, expected\?: TopicNoteSnapshot\): Promise<TFile>/, "认领必须显式确认并走串行队列");
   assert.match(store, /get stateRevision\(\): number/, "Store 暴露业务数据版本供打开态复核");
   assert.match(store, /知识点登记表的自动修复不算/, "登记表修复不得误判业务数据更新");
   assert.match(learning, /data-learn-note-adopt/, "待认领笔记要显式展示");
@@ -1281,7 +1306,9 @@ test("知识点学习 K01–K08：共享学习卡、四入口、换题语义、�
   assert.match(domain, /标准位置存在未认领笔记[\s\S]*?题库 → 知识点管理[\s\S]*?知识点笔记区认领/, "未认领提示必须写明处理入口");
   assert.match(domain, /目标知识点没有笔记[\s\S]*?题库 → 知识点管理[\s\S]*?知识点笔记区认领或新建/, "合并目标缺失提示必须写明处理入口");
   assert.match(store, /知识点笔记迁移失败：[\s\S]*?回滚失败：/, "迁移回滚失败必须保留原始错误");
-  assert.match(store, /await this\.persist\(next\);\s*if \(change\.kind === "move" \|\| change\.kind === "merge"\) await this\.reconcileTopicNotes\(\);/, "移动合并后要重新对账");
+  assert.match(store, /const compareAndWrite = async \(path: string, expected: string, replacement: string\): Promise<string> =>\s*\{[\s\S]*?adapter\.process\(/, "迁移回写必须走 DataAdapter 原子 process 比对写入");
+  assert.match(store, /await compareAndWrite\(operation\.target, content, written\);\s*\}\s*await this\.persist\(next\);\s*\} catch/, "迁移持久化必须留在 try 内，失败即回滚不落库");
+  assert.match(store, /if \(\(change\.kind === "move" \|\| change\.kind === "merge"\) && this\.currentSaveReceipt\?\.status !== 'recovering'\) await this\.reconcileTopicNotes\(\);/, "移动合并后要重新对账");
   assert.match(knowledgeNotes, /frontmatter 是关联证据，数据库登记表是可修复缓存。/, "稳定 ID 语义要写在核心对账器");
   assert.match(knowledgeNotes, /kind: "duplicate_note_id" \| "duplicate_topic_link" \| "ownership_mismatch" \| "unknown_topic"/, "四类冲突都要建模");
   assert.match(learning, /noteState === "conflict"[\s\S]*?笔记关联有冲突，插件不会自动选择。/, "学习卡要呈现冲突");

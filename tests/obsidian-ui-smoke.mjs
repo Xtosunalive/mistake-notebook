@@ -382,7 +382,7 @@ try {
     try {
       // 只检查交给开练入口的队列，避免测试新建或替换实际复习会话。
       view.startReviewSubset = items => { selected = items.map(item => item.qid); };
-      const tags = Array.from({length: 7}, (_, i) => '测试/' + i);
+      const tags = Array.from({length: 11}, (_, i) => '测试/' + i);
       state.questions = Array.from({length: 7}, (_, i) => ({
         ...original.questions[0], qid: 'test-' + i, tags: i === 0 ? tags : ['测试/0'],
       }));
@@ -416,18 +416,21 @@ try {
       }
       // 薄弱知识点：自适应分页、排序菜单、搜索与折线日期点联动。
       const weakCard = root.querySelector('.mn-analysis-tag-card');
-      const weakSize = Number(weakCard.querySelector('.mn-pager-size .mn-pager-num')?.textContent);
-      if (!(weakSize >= 5)) throw new Error('薄弱分页每页条数异常：' + weakSize);
+      const weakSize = 10;
       const branchCount = tags.length + 1;
-      if (root.querySelectorAll('.mn-weak-row').length !== Math.min(weakSize, branchCount)) throw new Error('薄弱首屏条数未按每页大小裁切');
+      if (root.querySelectorAll('.mn-weak-row').length !== Math.min(weakSize, branchCount)) throw new Error('薄弱首屏条数未按固定每页 10 条裁切');
+      if (branchCount <= weakSize && weakCard.querySelector('[data-analysis-tag-page]')) throw new Error('薄弱单页不应出现分页条');
       const parentPractice = weakCard.querySelector('[data-analysis-tag-practice="测试"]');
       if (parentPractice?.textContent.trim() !== '练 7 题') throw new Error('父级练习未按题去重');
       parentPractice.click();
       if (selected?.length !== 7 || new Set(selected).size !== 7) throw new Error('父级待复习队列与题数不符');
       const chart = view.analysisChart;
-      if (weakCard.querySelector('[data-analysis-tag-page="next"]')) {
+      if (branchCount > weakSize) {
+        const next = weakCard.querySelector('[data-analysis-tag-page="next"]');
+        // 超过一页时 next 按钮必须存在，缺失说明分页自适应失效。
+        if (!next) throw new Error('薄弱超过一页但分页 next 按钮不存在');
         weakCard.querySelector('[data-analysis-tag-page="next"]').click();
-        if (!weakCard.querySelector('.mn-pager').textContent.includes('2 /')) throw new Error('薄弱分页未切到第 2 页');
+        if (!weakCard.querySelector('[data-analysis-tag-page="1"][aria-current="page"]')) throw new Error('薄弱分页未切到第 2 页');
         if (root.querySelectorAll('.mn-weak-row').length !== branchCount - weakSize) throw new Error('薄弱第 2 页条数错误');
         weakCard.querySelector('[data-analysis-tag-page="prev"]').click();
       }
@@ -461,15 +464,13 @@ try {
       }
       input.value = '';
       input.dispatchEvent(new Event('input'));
-      const restoredSize = Number(weakCard.querySelector('.mn-pager-size .mn-pager-num')?.textContent);
-      if (!(restoredSize >= 5) || root.querySelectorAll('.mn-weak-row').length !== Math.min(restoredSize, branchCount)) throw new Error('清空薄弱搜索未恢复列表');
+      if (root.querySelectorAll('.mn-weak-row').length !== Math.min(10, branchCount)) throw new Error('清空薄弱搜索未恢复列表');
       input.value = '__none__';
       input.dispatchEvent(new Event('input'));
       if (!root.querySelector('.mn-analysis-tag-card .mn-side-empty')?.textContent.includes('没有匹配')) throw new Error('薄弱搜索无结果缺少空状态');
       input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       if (!searchRow.hidden || searchToggle.getAttribute('aria-expanded') !== 'false' || input.value !== '') throw new Error('Esc 未收起薄弱搜索或未清空关键词');
-      const closedSize = Number(weakCard.querySelector('.mn-pager-size .mn-pager-num')?.textContent);
-      if (!(closedSize >= 5) || root.querySelectorAll('.mn-weak-row').length !== Math.min(closedSize, branchCount)) throw new Error('Esc 收起后薄弱列表未恢复');
+      if (root.querySelectorAll('.mn-weak-row').length !== Math.min(10, branchCount)) throw new Error('Esc 收起后薄弱列表未恢复');
       const clickChartPoint = async () => {
         const current = view.analysisChart;
         const meta = current.getDatasetMeta(0);
@@ -517,13 +518,8 @@ try {
       }
       leechTab.click();
       const priorityCard = root.querySelector('.mn-analysis-action-card');
-      const prioritySize = Number(priorityCard.querySelector('.mn-pager-size .mn-pager-num')?.textContent);
-      if (!(prioritySize >= 5)) throw new Error('优先复习每页条数异常：' + prioritySize);
-      if (root.querySelectorAll('[data-analysis-item]').length !== Math.min(prioritySize, 6)) throw new Error('优先复习首屏条数未按每页大小裁切');
-      if (priorityCard.querySelector('[data-priority-page="next"]')) {
-        priorityCard.querySelector('[data-priority-page="next"]').click();
-        if (root.querySelectorAll('[data-analysis-item]').length !== 6 - prioritySize) throw new Error('优先复习翻页数量错误');
-      }
+      if (root.querySelectorAll('[data-analysis-item]').length !== Math.min(10, 6)) throw new Error('优先复习首屏条数未按固定每页 10 条裁切');
+      if (priorityCard.querySelector('[data-priority-page="next"]')) throw new Error('优先复习不足一页时不应出现翻页按钮');
       const priorityRow = root.querySelector('[data-analysis-item]');
       const rowQid = priorityRow?.dataset.analysisItem;
       if (!rowQid) throw new Error('优先复习缺少题目行');
@@ -971,8 +967,13 @@ try {
     const inner = root.querySelector('.mn-body-inner');
     const savedPadding = inner.style.paddingTop;
     const savedScroll = body.scrollTop;
+    const state = view.state;
+    const original = { questions: state.questions, paper_links: state.paper_links };
     try {
-      // 让短夹具在大窗口也能滚动和翻页。
+      const extra = Array.from({length: 11}, (_,i)=>({...original.questions[0],qid:'page-'+i,question_no:9000+i}));
+      state.questions = original.questions.concat(extra);
+      state.paper_links = original.paper_links.concat(extra.map((q,i)=>({...original.paper_links[0],qid:q.qid,order:9000+i})));
+      view.renderLibrary();
       inner.style.paddingTop = window.innerHeight + 'px';
       view.library.relayout();
       rows()[0].querySelector('input[type=checkbox]').click();
@@ -994,7 +995,9 @@ try {
       root.querySelector('[data-batch-cancel]')?.click();
       inner.style.paddingTop = savedPadding;
       body.scrollTop = savedScroll;
-      view.library.relayout();
+      state.questions = original.questions;
+      state.paper_links = original.paper_links;
+      view.renderLibrary();
       await new Promise(resolve => setTimeout(resolve, 200));
     }
     (await wait('[data-all]')).click();

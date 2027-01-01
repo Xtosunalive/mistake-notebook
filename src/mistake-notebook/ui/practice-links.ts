@@ -45,9 +45,10 @@ async function openPracticeLink(
   const { file: original, content: paperText } = await resolveOriginal(view.app, row.entry.paper);
   const lines = paperText.split(/\r\n?|\n/);
   const headingText = questionHeading(row.entry.link.order, row.entry.question);
-  const headingAnchor = `#${headingText}`;
+  const candidates = new Set((["zh", "en", "ko"] as const).map(locale => questionHeading(row.entry.link.order, row.entry.question, locale)));
+  const headings = lines.filter(line => /^#{1,6}\s+/.test(line) && candidates.has(line.replace(/^#{1,6}\s+/, "")));
+  const headingAnchor = `#${headings[0]?.replace(/^#{1,6}\s+/, "") ?? headingText}`;
   const blockId = row.entry.link.local_block_id;
-  const headings = lines.filter(line => /^#{1,6}\s+/.test(line) && line.replace(/^#{1,6}\s+/, "") === headingText);
   let anchor = headingAnchor;
   if (blockId && row.entry.paper.markdown_contract !== "heading") {
     const blocks = lines.filter(line => line.trim() === `^${blockId}`);
@@ -88,24 +89,23 @@ async function openPracticeLink(
   }
 }
 
-function parseTarget(content: string, line: string, href: string, alias: string) {
+export function parseTarget(content: string, line: string, href: string, alias: string) {
   const text = content.replace(/\r\n?/g, "\n");
   const INVALID = { heading: "", qid: "", questions: [] };
 
-  const scope = text.match(/^范围：.*\[\[([^|\]]+)\|重练卷\]\]\s*$/m);
-  if (/^范围\s*[:：]/.test(line)) {
-    if (alias !== "重练卷" && href !== scope?.[1]) return undefined;
-    if (!scope) return INVALID;
-    if (href ? scope[1] === href : alias === "重练卷") return null;
+  const scopeMatches = [...text.matchAll(/^(?:范围：|Scope: |범위: ).*\[\[([^|\]]+)\|(?:重练卷|Practice sheet|재연습지)\]\]\s*$/gm)];
+  const scope = scopeMatches.length === 1 ? scopeMatches[0] : null;
+  if (/^(?:范围\s*[:：]|Scope\s*:|범위\s*:)/.test(line)) {
+    if (scope && scope[1] === "#^mn-student" && (href === "" || href === "#^mn-student")) return null;
     return INVALID;
   }
 
   if (!href.startsWith("#^mn-source-") &&
-      !(/^[-•\s]*来源\s*[:：]/.test(line) && / Q\d+$/.test(alias))) return undefined;
-  const re = /^### (P\d+) [^\n]*\n\n- 题库ID：`([^`]+)`\n- 来源：\[\[([^|\]]+)\|([^\]]+ Q\d+)\]\]$/gm;
+      !(/^[-•\s]*(?:来源|Source|출처)\s*[:：]/.test(line) && / Q\d+$/.test(alias))) return undefined;
+  const re = /^### (P\d+) [^\n]*\n\n- (?:题库ID：|Question ID: |문제 ID: )`([^`]+)`\n- (?:来源：|Source: |출처: )\[\[([^|\]]+)\|([^\]]+ Q\d+)\]\]$/gm;
   const all = Array.from(text.matchAll(re));
   // 另计残缺题块，避免副本缺行时把点击归给原来的题块。
-  for (const marker of [/^#{1,6} P\d+/gm, /^- 题库ID：/gm, /^- 来源：\[\[[^|\]]+\|[^\]]+ Q\d+\]\]$/gm]) {
+  for (const marker of [/^#{1,6} P\d+/gm, /^- (?:题库ID：|Question ID: |문제 ID: )/gm, /^- (?:来源：|Source: |출처: )\[\[[^|\]]+\|[^\]]+ Q\d+\]\]$/gm]) {
     if (text.match(marker)?.length !== all.length) return INVALID;
   }
   const matches = all.filter(m => href ? m[3] === href : m[4] === alias);

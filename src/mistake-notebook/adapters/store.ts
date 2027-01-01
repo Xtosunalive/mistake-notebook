@@ -37,7 +37,7 @@ import {
   type ReconciliationReport,
 } from "../domain/reconciliation";
 import type { ReviewSessionItem } from "../domain/review-queue";
-import { draftId, isPaperDraft, indexedMarkdown, isVaultMarkdown, matchesNotebook, movedPath, reconnectPapers, looksLikePracticeFile } from "./paper-source";
+import { draftId, isPaperDraft, indexedMarkdown, isVaultMarkdown, matchesNotebook, movedPath, reconnectPapers, looksLikePracticeFile, resolveOriginal } from "./paper-source";
 import { DEFAULT_REVIEW_CONFIG } from "../settings";
 import type {
   Attempt,
@@ -65,7 +65,6 @@ import {
   makeId,
   normalizeDailyRecord,
   nowIso,
-  pruneOrphanAttempts as pruneOrphanAttemptsFromState,
   rebuildDailyLog,
   reconcileMissingPapers,
   questionTitle,
@@ -82,6 +81,7 @@ import {
   readKnowledge,
   TOPIC_NOTE_FOLDER,
   topicNotePath,
+  topicNoteTemplate,
   type KnowledgeChange,
 } from "../domain/knowledge";
 import {
@@ -92,6 +92,7 @@ import {
   type ScannedKnowledgeNote,
 } from "../domain/knowledge-notes";
 import { planKnowledgeChangeNotes, type NoteConflict } from "../domain/knowledge-learning";
+import { appendGuideToNote } from "../domain/topic-guide";
 import { editQuestion, prepareQuestion, type QuestionInput } from "../domain/question-edit";
 import { planImport } from "../domain/import-plan";
 import {
@@ -148,6 +149,9 @@ export interface TopicNoteSnapshot {
   preferred_path: string;
   path: string | null;
   content: string | null;
+  dataFolder: string;
+  topic_id: string | null;
+  note_id: string | null;
   message: string;
   conflicts: string[];
   unclaimed: ScannedKnowledgeNote[];
@@ -553,9 +557,13 @@ export class MistakeNotebookStore {
     })();
   }
 
-  private async deletedPaperSource(path: string): Promise<string | null> {
-    const source = await this.sourceText(path);
-    return source && looksLikePracticeFile(source) ? null : source;
+  private async deletedPaperSource(paper: Paper): Promise<string | null> {
+    try {
+      const { file, content } = await resolveOriginal(this.app, paper);
+      return file.path === paper.path && !looksLikePracticeFile(content) ? content : null;
+    } catch {
+      return null;
+    }
   }
 
   async listDeletedPapers(): Promise<Array<DeletedPaperRecord & { plan: DeletedPaperRestorePlan }>> {
@@ -564,7 +572,7 @@ export class MistakeNotebookStore {
       if (registry.errors.length) throw new Error(registry.errors.join(t("；")));
       return Promise.all(registry.records.map(async record => ({
         ...record,
-        plan: planDeletedPaperRestore(this.state, record, await this.deletedPaperSource(record.paper.path)),
+        plan: planDeletedPaperRestore(this.state, record, await this.deletedPaperSource(record.paper)),
       })));
     });
   }
@@ -641,12 +649,36 @@ export class MistakeNotebookStore {
       nextNo += 1;
       return { ...question, question_no: nextNo };
     });
+    const linked = new Set<string>();
+    const snapshotTags = new Map<string, Question["tags"]>();
+    const byQid = new Map<string, Question["tags"] | null>();
     const questionTags = new Map(normalizedQuestions.map((question) => [question.qid, question.tags]));
-    let attemptsMigrated = false;
+    if (attempts.some((attempt) => !Array.isArray(attempt.tags) && !questionTags.has(attempt.qid))) {
+      try {
+        const registry = await this.readDeletionRegistry();
+        for (const record of registry.records) {
+          for (const link of record.paper_links) {
+            linked.add(`${record.paper.id}:${link.qid}`);
+          }
+          for (const question of record.questions) {
+            const key = `${record.paper.id}:${question.qid}`;
+            snapshotTags.set(key, question.tags);
+            const prev = byQid.get(question.qid);
+            byQid.set(
+              question.qid,
+              prev === undefined ? question.tags : prev !== null && JSON.stringify(prev) === JSON.stringify(question.tags) ? prev : null,
+            );
+          }
+        }
+      } catch {
+        // 登记损坏或读取失败时降级，不干扰正常库加载。
+      }
+    }
     const normalizedAttempts = attempts.map((attempt) => {
       if (Array.isArray(attempt.tags)) return attempt;
-      attemptsMigrated = true;
-      return { ...attempt, tags: [...(questionTags.get(attempt.qid) || [])] };
+      const key = `${attempt.paper_id}:${attempt.qid}`;
+      const tags = attempt.tags ?? questionTags.get(attempt.qid) ?? snapshotTags.get(key) ?? (linked.has(key) ? byQid.get(attempt.qid) : null) ?? [];
+      return { ...attempt, tags: [...tags] };
     });
     const daily = rebuildDailyLog(normalizedAttempts);
     const dailyLogMigrated = JSON.stringify(daily) !== JSON.stringify(dailyFromLog);
@@ -667,7 +699,7 @@ export class MistakeNotebookStore {
       },
       rounds,
     };
-    return { state, questionsMigrated, attemptsMigrated, dailyLogMigrated, rawKnowledge };
+    return { state, questionsMigrated, dailyLogMigrated, rawKnowledge };
   }
 
   private async readState(): Promise<NotebookState> {
@@ -675,13 +707,9 @@ export class MistakeNotebookStore {
     const transaction = new VaultTransaction(this.app.vault.adapter, this.dataFolder);
     const pending = await transaction.recover();
     await this.ensureStorage();
-    const { state, questionsMigrated, attemptsMigrated, dailyLogMigrated, rawKnowledge } = await this.readTables();
+    const { state, questionsMigrated, dailyLogMigrated, rawKnowledge } = await this.readTables();
     if (questionsMigrated) {
       await writeAtomic(this.app.vault.adapter, this.path("questions.json"), JSON.stringify(state.questions, null, 2) + "\n");
-    }
-    if (attemptsMigrated) {
-      const lines = state.attempts.map((attempt) => JSON.stringify(attempt)).join("\n");
-      await writeAtomic(this.app.vault.adapter, this.path("attempts.jsonl"), lines ? lines + "\n" : "");
     }
     if (dailyLogMigrated) {
       await writeAtomic(this.app.vault.adapter, this.path("daily_log.json"), JSON.stringify(state.daily_log, null, 2) + "\n");
@@ -1081,7 +1109,7 @@ export class MistakeNotebookStore {
     return true;
   }
 
-  async removeDeletedPaper(path: string, paperId: string, sourceVersion = "", pruneOrphans = false): Promise<void> {
+  async removeDeletedPaper(path: string, paperId: string, sourceVersion = ""): Promise<void> {
     return this.serialize(async () => {
       if (!this.state.papers.some(paper => paper.id === paperId && paper.path === path)) return;
       if (await this.app.vault.adapter.exists(path)) return;
@@ -1093,14 +1121,9 @@ export class MistakeNotebookStore {
       const next = structuredClone(this.state);
       const result = reconcileMissingPapers(next, id => id !== paperId);
       if (result.removedPaperIds.length) {
-        const pruned = pruneOrphans ? pruneOrphanAttemptsFromState(next).removedCount : 0;
         next.daily_log = rebuildDailyLog(next.attempts);
         const raw = await this.deletionRegistryRaw();
         const records = [record, ...registry.records.filter(item => item.paper.id !== paperId)];
-        if (pruned > 0) {
-          const lines = next.attempts.map((attempt) => JSON.stringify(attempt)).join("\n");
-          await writeAtomic(this.app.vault.adapter, this.path("attempts.jsonl"), lines ? lines + "\n" : "");
-        }
         await this.persist(next, [], undefined, [], true, {
           name: "deletion_registry",
           before: hash16(raw),
@@ -1110,7 +1133,7 @@ export class MistakeNotebookStore {
     });
   }
 
-  async restoreDeletedPaper(record: DeletedPaperRecord): Promise<{
+  async restoreDeletedPaper(record: DeletedPaperRecord, expectedFolder = this.dataFolder): Promise<{
     paper: number; questions: number; paper_links: number; cards: number; unchanged: number;
   }> {
     return this.serialize(async () => {
@@ -1118,10 +1141,11 @@ export class MistakeNotebookStore {
       if (registry.errors.length) throw new Error(t("删除恢复登记无法读取：{error}", { error: registry.errors.join(t("；")) }));
       const current = registry.records.find(item => item.paper.id === record.paper.id && item.deleted_at === record.deleted_at);
       if (!current) throw new Error(t("删除登记已变化，请刷新后重新操作"));
-      const source = await this.deletedPaperSource(record.paper.path);
-      const plan = planDeletedPaperRestore(this.state, record, source);
+      if (expectedFolder !== this.dataFolder) throw new Error(t("删除登记已变化，请刷新后重新操作"));
+      const source = await this.deletedPaperSource(current.paper);
+      const plan = planDeletedPaperRestore(this.state, current, source);
       if (!plan.valid) throw new Error(plan.error);
-      const restored = applyDeletedPaperRestore(this.state, record, plan);
+      const restored = applyDeletedPaperRestore(this.state, current, plan);
       const raw = await this.deletionRegistryRaw();
       const records = registry.records.filter(item => item.paper.id !== record.paper.id);
       await this.persist(restored.next, [], undefined, [], true, {
@@ -1141,18 +1165,6 @@ export class MistakeNotebookStore {
     });
   }
 
-  /** 清理无对应题目的历史作答（用户显式触发）：重写流水并同步重算每日汇总与逐次错因。 */
-  async pruneOrphanAttempts(): Promise<number> {
-    return this.serialize(async () => {
-      const next = { ...this.state, knowledge: { ...this.state.knowledge, causes: { ...this.state.knowledge.causes } } };
-      const result = pruneOrphanAttemptsFromState(next);
-      if (!result.removedCount) return 0;
-      const lines = next.attempts.map((attempt) => JSON.stringify(attempt)).join("\n");
-      await writeAtomic(this.app.vault.adapter, this.path("attempts.jsonl"), lines ? lines + "\n" : "");
-      await this.persist(next);
-      return result.removedCount;
-    });
-  }
 
   private async writeMarkdown(path: string, content: string, notebookOwner?: Paper): Promise<TFile> {
     const normalized = normalizePath(path);
@@ -1290,7 +1302,8 @@ export class MistakeNotebookStore {
     const date = todayString();
     const timestamp = nowIso();
     const paperTitle = safeFileName(title.trim() || `${t("新建卷")}-${date}`);
-    const { accepted, skipped, wrong, added, reused } = planImport(this.state.questions, items);
+    const { accepted, skipped, wrong, added, reused, blocked } = planImport(this.state.questions, items);
+    if (blocked.length) throw new Error(t("存在需人工核对的题目（主观原答或题型冲突），请返回预览核对后再导入"));
     const importKey = stemKey(`${paperTitle}\n${accepted.map(row => row.key).join("\n")}`);
     const existingPaper = this.state.papers.find((entry) => entry.import_key === importKey);
     if (existingPaper) throw new Error(t("「{title}」已导入过。如需再次导入，请先修改标题或内容", { title: existingPaper.title }));
@@ -1461,8 +1474,7 @@ export class MistakeNotebookStore {
       const next = changeKnowledge(this.state, change);
       if (next.knowledge === this.state.knowledge && next.questions === this.state.questions) return;
       await this.syncKnowledgeChangeNotes(next, change);
-      await this.persist(next);
-      if (change.kind === "move" || change.kind === "merge") await this.reconcileTopicNotes();
+      if ((change.kind === "move" || change.kind === "merge") && this.currentSaveReceipt?.status !== 'recovering') await this.reconcileTopicNotes();
     });
   }
 
@@ -1470,7 +1482,7 @@ export class MistakeNotebookStore {
   async knowledgeNoteScan(): Promise<Array<{ file_path: string; note_id: string | null; topic_id: string | null; topic_path: string | null }>> {
     return this.serialize(async () => {
       const scan = await this.scanKnowledgeNotes();
-      return scan.scanned;
+      return scan.scanned.map(note => ({ file_path: note.file_path, note_id: note.note_id, topic_id: note.topic_id, topic_path: note.topic_path }));
     });
   }
   /**
@@ -1478,8 +1490,9 @@ export class MistakeNotebookStore {
    * 目录外移动过的笔记仍保持外部位置，只更新 frontmatter 的语义路径。
    */
   private async syncKnowledgeChangeNotes(next: NotebookState, change: KnowledgeChange): Promise<void> {
-    if (change.kind !== "move" && change.kind !== "merge") return;
+    if (change.kind !== "move" && change.kind !== "merge") return this.persist(next);
     const adapter = this.app.vault.adapter;
+    const scan = await this.scanKnowledgeNotes();
     const oldTopics = this.state.knowledge.topics ?? [];
     const nextTopics = next.knowledge.topics ?? [];
     const notes = next.knowledge.notes ?? [];
@@ -1496,14 +1509,36 @@ export class MistakeNotebookStore {
       if (!note) continue;
       const nextTopic = nextTopics.find(item => item.id === topic.id);
       if (!nextTopic) continue;
-      const lastSeen = note.last_seen_path;
+      const linked = scan.reconciliation.linked.filter(item => item.note_id === note.id && item.topic_id === topic.id);
+      if (linked.length !== 1) throw new Error(t("题库已更新，请重新打开学习卡"));
+      const lastSeen = linked[0].last_seen_path;
       const canonicalSource = topicNotePath(topic.path);
       const canonicalTarget = topicNotePath(nextTopic.path);
       const source = lastSeen ?? canonicalSource;
       const target = source === canonicalSource ? canonicalTarget : source;
       operations.push({ source, target, topicPath: nextTopic.path, topicId: topic.id, noteId: note.id });
     }
-    if (!operations.length) return;
+    if (!operations.length) return this.persist(next);
+
+    const readVerified = async (path: string, expectedNoteId: string, expectedTopicId: string): Promise<string> => {
+      const raw = await adapter.read(path);
+      if (looksLikePracticeFile(raw)) throw new Error(t("知识点笔记与重练卷冲突，请核对文件"));
+      const meta = parseKnowledgeNoteMeta(raw);
+      if (meta.note_id !== expectedNoteId || meta.topic_id !== expectedTopicId) {
+        throw new Error(t("题库已更新，请重新打开学习卡"));
+      }
+      return raw;
+    };
+    const compareAndWrite = async (path: string, expected: string, replacement: string): Promise<string> => {
+      const update = (raw: string) => {
+        if (raw !== expected) throw new Error(t("题库已更新，请重新打开学习卡"));
+        return replacement;
+      };
+      if (typeof adapter.process === "function") return adapter.process(path, update);
+      const file = this.app.vault.getAbstractFileByPath(path);
+      if (!(file instanceof TFile) || file.path !== path) throw new Error(t("题库已更新，请重新打开学习卡"));
+      return this.app.vault.process(file, update);
+    };
 
     const targetByLower = new Map<string, string>();
     for (const operation of operations) {
@@ -1520,35 +1555,49 @@ export class MistakeNotebookStore {
         throw new Error(t("{path} 已存在，未覆盖", { path: operation.target }));
       }
     }
-    const renamed: Array<{ operation: (typeof operations)[number]; content: string }> = [];
+    const renamed: Array<{ operation: (typeof operations)[number]; content: string; written: string }> = [];
     try {
       for (const operation of operations) {
-        if (operation.source !== operation.target) {
-          const parent = operation.target.split("/").slice(0, -1).join("/");
-          if (parent) await this.ensureFolder(parent);
-          if (await adapter.exists(operation.source)) {
-            const content = await adapter.read(operation.source);
-            if (looksLikePracticeFile(content)) throw new Error(t("知识点笔记与重练卷冲突，请核对文件"));
-            await adapter.rename(operation.source, operation.target);
-            renamed.push({ operation, content });
-          }
-        }
-        const raw = await adapter.read(operation.target);
-        if (looksLikePracticeFile(raw)) throw new Error(t("知识点笔记与重练卷冲突，请核对文件"));
-        await writeAtomic(adapter, operation.target, withKnowledgeNoteMeta(raw, {
+        const content = await readVerified(operation.source, operation.noteId, operation.topicId);
+        const written = withKnowledgeNoteMeta(content, {
           note_id: operation.noteId,
           topic_id: operation.topicId,
           topic_path: operation.topicPath,
-        }));
+        });
+        if (operation.source !== operation.target) {
+          const parent = operation.target.split("/").slice(0, -1).join("/");
+          if (parent) await this.ensureFolder(parent);
+          if (await adapter.exists(operation.target)) {
+            throw new Error(t("{path} 已存在，未覆盖", { path: operation.target }));
+          }
+          await adapter.rename(operation.source, operation.target);
+        }
+        renamed.push({ operation, content, written });
+        await compareAndWrite(operation.target, content, written);
       }
+      await this.persist(next);
     } catch (error) {
       const rollbackFailures: string[] = [];
       for (let index = renamed.length - 1; index >= 0; index -= 1) {
         const rollback = renamed[index];
         try {
-          if (await adapter.exists(rollback.operation.target) && !await adapter.exists(rollback.operation.source)) {
-            await adapter.rename(rollback.operation.target, rollback.operation.source);
-            await adapter.write(rollback.operation.source, rollback.content);
+          const { operation, content, written } = rollback;
+          const { noteId, topicId } = operation;
+          const current = await readVerified(operation.target, noteId, topicId);
+          if (current !== written && current !== content) {
+            throw new Error(t('题库已更新，请重新打开学习卡'));
+          }
+          if (operation.source !== operation.target) {
+            if (await adapter.exists(operation.source)) {
+              throw new Error(t('{path} 已存在，未覆盖', { path: operation.source }));
+            }
+            await adapter.rename(operation.target, operation.source);
+          }
+          if ((await readVerified(operation.source, noteId, topicId)) !== current) {
+            throw new Error(t('题库已更新，请重新打开学习卡'));
+          }
+          if (current !== content) {
+            await compareAndWrite(operation.source, current, content);
           }
         } catch (rollbackError) {
           rollbackFailures.push(t("{path}：{detail}", {
@@ -1573,9 +1622,11 @@ export class MistakeNotebookStore {
       if (!entry) return;
       if (entry instanceof TFile) {
         if (entry.extension === "md") {
-          const markdown = stripBom(await this.app.vault.cachedRead(entry));
+          const raw = await this.app.vault.read(entry);
+          const markdown = stripBom(raw);
           if (looksLikePracticeFile(markdown)) return;
-          scanned.push({ file_path: entry.path, ...parseKnowledgeNoteMeta(markdown) });
+          const meta = parseKnowledgeNoteMeta(markdown);
+          scanned.push({ file_path: entry.path, ...meta, ...((!meta.note_id || !meta.topic_id) ? { content: raw } : {}) });
         }
         return;
       }
@@ -1587,7 +1638,10 @@ export class MistakeNotebookStore {
     for (const file of indexedMarkdown(this.app, meta => Boolean(meta.mn_schema || meta.note_id || meta.topic_id || meta.topic_path))) {
       if (file.path === TOPIC_NOTE_FOLDER || file.path.startsWith(topicNotePrefix) || scannedPaths.has(file.path)) continue;
       const scannedNote = this.scannedExternalKnowledgeNote(file);
-      if (scannedNote) scanned.push(scannedNote);
+      if (scannedNote) {
+        if (!scannedNote.note_id || !scannedNote.topic_id) scannedNote.content = await this.app.vault.read(file);
+        scanned.push(scannedNote);
+      }
     }
     const reconciliation = reconcileKnowledgeNotes(this.state, scanned, nowIso());
     return { scanned, reconciliation };
@@ -1611,6 +1665,7 @@ export class MistakeNotebookStore {
   private async persistKnowledge(nextKnowledge: NotebookState["knowledge"]): Promise<void> {
     if (nextKnowledge === this.state.knowledge) return;
     await this.persist({ ...this.state, knowledge: nextKnowledge }, [], undefined, [], false);
+    if (this.currentSaveReceipt?.status === "recovering") throw new Error(t("知识点笔记登记表保存失败，请刷新后重试"));
   }
 
   private async reconcileTopicNotes(): Promise<KnowledgeNoteScan> {
@@ -1622,161 +1677,284 @@ export class MistakeNotebookStore {
     return result;
   }
 
-  async readTopicNote(path: string): Promise<TopicNoteSnapshot> {
+  /** 串行队列内的小核验：fresh 与 snapshot 均需 ready/external 且双 ID 非空且一致，返回 fresh.path 对应的 TFile。 */
+  private assertResolvableTopicSnapshot(fresh: TopicNoteSnapshot, snapshot: TopicNoteSnapshot): TFile {
+    const ok = (s: TopicNoteSnapshot): boolean =>
+      (s.state === "ready" || s.state === "external")
+      && !!s.topic_id && !!s.note_id && !!s.path && !!s.content;
+    if (!ok(fresh) || !ok(snapshot)
+        || fresh.topic_id !== snapshot.topic_id || fresh.note_id !== snapshot.note_id) {
+      throw new Error(t("题库已更新，请重新打开学习卡"));
+    }
+    const file = this.app.vault.getAbstractFileByPath(fresh.path as string);
+    if (!(file instanceof TFile)) {
+      throw new Error(t("题库已更新，请重新打开学习卡"));
+    }
+    return file;
+  }
+
+  /** 校验磁盘上的 frontmatter 双 ID 与快照一致，不一致视为题库已更新。 */
+  private async assertTopicNoteMetaMatches(
+    fresh: TopicNoteSnapshot,
+    snapshot: TopicNoteSnapshot,
+    file: TFile,
+  ): Promise<void> {
+    const meta = parseKnowledgeNoteMeta(stripBom(await this.app.vault.read(file)));
+    const snapMeta = parseKnowledgeNoteMeta(snapshot.content ?? "");
+    if (meta.note_id !== snapMeta.note_id || meta.topic_id !== snapMeta.topic_id
+        || fresh.topic_id !== meta.topic_id || fresh.note_id !== meta.note_id) {
+      throw new Error(t("题库已更新，请重新打开学习卡"));
+    }
+  }
+
+  public async resolveTopicNote(snapshot: TopicNoteSnapshot): Promise<TFile> {
     return this.serialize(async () => {
-      const topicPathValue = normalizePath(path.trim());
-      let scan: KnowledgeNoteScan;
-      try {
-        scan = await this.reconcileTopicNotes();
-      } catch (error) {
-        return this.topicNoteError(topicPathValue, error);
+      if (snapshot.dataFolder !== this.dataFolder) {
+        throw new Error(t("题库已更新，请重新打开学习卡"));
       }
-      const { reconciliation } = scan;
-      const topic = (reconciliation.knowledge.topics ?? []).find(item => item.status === "active" && item.path === topicPathValue);
-      const preferredPath = topicNotePath(topicPathValue);
-      const candidates = [
-        ...reconciliation.linked.filter(item => item.topic_path === topicPathValue).map(item => item.last_seen_path),
-        ...reconciliation.unclaimed.filter(item => item.topic_path === topicPathValue).map(item => item.file_path),
-      ];
-      const conflicts = reconciliation.conflicts.filter(issue =>
-        issue.note_paths.some(notePath => candidates.includes(notePath))
-        || (issue.kind === "duplicate_topic_link" && issue.topic_ids.includes(topic?.id ?? "")),
-      );
-      if (!topic) {
-        const unclaimed = reconciliation.unclaimed.filter(item => item.topic_path === topicPathValue);
-        if (unclaimed.length) {
-          return {
-            state: "unclaimed", topic_path: topicPathValue, preferred_path: preferredPath, path: null, content: null,
-            message: t("发现可认领的笔记，确认后才建立语义实体和关联。"), conflicts: [], unclaimed,
-          };
+      const fresh = await this.readTopicNoteUnserialized(snapshot.topic_path);
+      const file = this.assertResolvableTopicSnapshot(fresh, snapshot);
+      await this.assertTopicNoteMetaMatches(fresh, snapshot, file);
+      return file;
+    });
+  }
+
+  async appendTopicGuide(snapshot: TopicNoteSnapshot, guide: string, date: string): Promise<void> {
+    await this.serialize(async () => {
+      if (snapshot.dataFolder !== this.dataFolder) {
+        throw new Error(t("题库已更新，请重新打开学习卡"));
+      }
+      const fresh = await this.readTopicNoteUnserialized(snapshot.topic_path);
+      if (fresh.state === "missing" && snapshot.state === "missing"
+          && fresh.topic_id === snapshot.topic_id) {
+        await this.createTopicNoteUnserialized(
+          snapshot.topic_path,
+          appendGuideToNote(topicNoteTemplate(snapshot.topic_path), guide, date, t("AI 错题讲解与避坑总结")),
+        );
+        return;
+      }
+      const file = this.assertResolvableTopicSnapshot(fresh, snapshot);
+      await this.assertTopicNoteMetaMatches(fresh, snapshot, file);
+      await this.app.vault.process(file, (raw) => {
+        const meta = parseKnowledgeNoteMeta(stripBom(raw));
+        if (fresh.path !== file.path || this.app.vault.getAbstractFileByPath(file.path) !== file) {
+          throw new Error(t("题库已更新，请重新打开学习卡"));
         }
-        return {
-          state: "missing", topic_path: topicPathValue, preferred_path: preferredPath, path: null, content: null,
-          message: t("这个知识点还没有登记为语义实体。"), conflicts: [], unclaimed: [],
-        };
-      }
-      if (conflicts.length) {
-        return {
-          state: "conflict", topic_path: topicPathValue, preferred_path: preferredPath, path: null, content: null,
-          message: conflicts.map(issue => issue.message).join(t("；")),
-          conflicts: conflicts.map(issue => issue.message), unclaimed: [],
-        };
-      }
-      const linked = reconciliation.linked.find(item => item.topic_path === topicPathValue);
-      if (!linked) {
-        const registered = reconciliation.knowledge.notes?.find(note => note.topic_id === topic.id);
-        if (registered) {
-          return {
-            state: "missing_registered", topic_path: topicPathValue, preferred_path: registered.preferred_path,
-            path: registered.last_seen_path, content: null,
-            message: t("登记的笔记文件已不在库中，可找回文件后重试。"), conflicts: [], unclaimed: [],
-          };
+        if (meta.note_id !== snapshot.note_id || meta.topic_id !== snapshot.topic_id
+            || fresh.topic_id !== meta.topic_id || fresh.note_id !== meta.note_id) {
+          throw new Error(t("题库已更新，请重新打开学习卡"));
         }
-      }
-      if (linked) {
-        const file = this.app.vault.getAbstractFileByPath(linked.last_seen_path);
-        if (!(file instanceof TFile)) {
-          return {
-            state: "missing_registered", topic_path: topicPathValue, preferred_path: preferredPath, path: linked.last_seen_path,
-            content: null, message: t("登记的笔记文件已不在库中，可找回文件后重试。"), conflicts: [], unclaimed: [],
-          };
+        const next = appendGuideToNote(raw, guide, date, t("AI 错题讲解与避坑总结"));
+        if (next === raw) {
+          return next;
         }
-        return {
-          state: linked.external ? "external" : "ready", topic_path: topicPathValue,
-          preferred_path: linked.preferred_path, path: linked.last_seen_path,
-          content: stripBom(await this.app.vault.cachedRead(file)), message: "", conflicts: [], unclaimed: [],
-        };
-      }
+        if (stripBom(raw) !== snapshot.content) {
+          throw new Error(t("题库已更新，请重新打开学习卡"));
+        }
+        return next;
+      });
+    });
+  }
+  async readTopicNote(path: string): Promise<TopicNoteSnapshot> {
+    return this.serialize(() => this.readTopicNoteUnserialized(path));
+  }
+
+  private async readTopicNoteUnserialized(path: string): Promise<TopicNoteSnapshot> {
+    const topicPathValue = normalizePath(path.trim());
+    let scan: KnowledgeNoteScan;
+    try {
+      scan = await this.reconcileTopicNotes();
+    } catch (error) {
+      return this.topicNoteError(topicPathValue, error);
+    }
+    const { reconciliation } = scan;
+    const topic = (reconciliation.knowledge.topics ?? []).find(item => item.status === "active" && item.path === topicPathValue);
+    const preferredPath = topicNotePath(topicPathValue);
+    const candidates = [
+      ...reconciliation.linked.filter(item => item.topic_path === topicPathValue).map(item => item.last_seen_path),
+      ...reconciliation.unclaimed.filter(item => item.topic_path === topicPathValue).map(item => item.file_path),
+    ];
+    const registeredNoteIds = new Set((reconciliation.knowledge.notes ?? [])
+      .filter(note => note.topic_id === topic?.id).map(note => note.id));
+    const conflicts = reconciliation.conflicts.filter(issue =>
+      issue.note_paths.some(notePath => candidates.includes(notePath))
+      || issue.topic_ids.includes(topic?.id ?? "")
+      || issue.note_ids.some(id => registeredNoteIds.has(id)),
+    );
+    if (!topic) {
       const unclaimed = reconciliation.unclaimed.filter(item => item.topic_path === topicPathValue);
-      if (!topic && unclaimed.length) {
+      if (unclaimed.length) {
         return {
           state: "unclaimed", topic_path: topicPathValue, preferred_path: preferredPath, path: null, content: null,
+          dataFolder: this.dataFolder, topic_id: null, note_id: null,
           message: t("发现可认领的笔记，确认后才建立语义实体和关联。"), conflicts: [], unclaimed,
         };
       }
-      if (!unclaimed.length) {
+      return {
+        state: "missing", topic_path: topicPathValue, preferred_path: preferredPath, path: null, content: null,
+        dataFolder: this.dataFolder, topic_id: null, note_id: null,
+        message: t("这个知识点还没有登记为语义实体。"), conflicts: [], unclaimed: [],
+      };
+    }
+    if (conflicts.length) {
+      return {
+        state: "conflict", topic_path: topicPathValue, preferred_path: preferredPath, path: null, content: null,
+        dataFolder: this.dataFolder, topic_id: topic.id, note_id: null,
+        message: conflicts.map(issue => issue.message).join(t("；")),
+        conflicts: conflicts.map(issue => issue.message), unclaimed: [],
+      };
+    }
+    const linked = reconciliation.linked.find(item => item.topic_path === topicPathValue);
+    if (!linked) {
+      const registered = reconciliation.knowledge.notes?.find(note => note.topic_id === topic.id);
+      if (registered) {
         return {
-          state: "missing", topic_path: topicPathValue, preferred_path: preferredPath, path: null, content: null,
-          message: t("还没有知识点笔记。"), conflicts: [], unclaimed: [],
+          state: "missing_registered", topic_path: topicPathValue, preferred_path: registered.preferred_path,
+          path: registered.last_seen_path, content: null,
+          dataFolder: this.dataFolder, topic_id: topic.id, note_id: registered.id,
+          message: t("登记的笔记文件已不在库中，可找回文件后重试。"), conflicts: [], unclaimed: [],
         };
       }
-      const preferredUnclaimed = unclaimed.find(item => item.file_path === preferredPath);
+    }
+    if (linked) {
+      const file = this.app.vault.getAbstractFileByPath(linked.last_seen_path);
+      if (!(file instanceof TFile)) {
+        return {
+          state: "missing_registered", topic_path: topicPathValue, preferred_path: preferredPath, path: linked.last_seen_path,
+          content: null, dataFolder: this.dataFolder, topic_id: topic.id, note_id: linked.note_id,
+          message: t("登记的笔记文件已不在库中，可找回文件后重试。"), conflicts: [], unclaimed: [],
+        };
+      }
+      return {
+        state: linked.external ? "external" : "ready", topic_path: topicPathValue,
+        preferred_path: linked.preferred_path, path: linked.last_seen_path,
+        content: stripBom(await this.app.vault.read(file)),
+        dataFolder: this.dataFolder, topic_id: topic.id, note_id: linked.note_id,
+        message: "", conflicts: [], unclaimed: [],
+      };
+    }
+    const unclaimed = reconciliation.unclaimed.filter(item => item.topic_path === topicPathValue);
+    if (!topic && unclaimed.length) {
       return {
         state: "unclaimed", topic_path: topicPathValue, preferred_path: preferredPath, path: null, content: null,
-        message: t("发现可认领的笔记，确认后才建立关联。"), conflicts: [],
-        unclaimed: preferredUnclaimed ? [preferredUnclaimed] : unclaimed,
+        dataFolder: this.dataFolder, topic_id: null, note_id: null,
+        message: t("发现可认领的笔记，确认后才建立语义实体和关联。"), conflicts: [], unclaimed,
       };
-    });
+    }
+    if (!unclaimed.length) {
+      return {
+        state: "missing", topic_path: topicPathValue, preferred_path: preferredPath, path: null, content: null,
+        dataFolder: this.dataFolder, topic_id: topic.id, note_id: null,
+        message: t("还没有知识点笔记。"), conflicts: [], unclaimed: [],
+      };
+    }
+    const preferredUnclaimed = unclaimed.find(item => item.file_path === preferredPath);
+    return {
+      state: "unclaimed", topic_path: topicPathValue, preferred_path: preferredPath, path: null, content: null,
+      dataFolder: this.dataFolder, topic_id: topic.id, note_id: null,
+      message: t("发现可认领的笔记，确认后才建立关联。"), conflicts: [],
+      unclaimed: preferredUnclaimed ? [preferredUnclaimed] : unclaimed,
+    };
   }
 
   private topicNoteError(path: string, error: unknown): TopicNoteSnapshot {
     const message = error instanceof Error ? error.message : String(error);
     return {
       state: "error", topic_path: path, preferred_path: topicNotePath(path), path: null, content: null,
+      dataFolder: this.dataFolder, topic_id: null, note_id: null,
       message, conflicts: [], unclaimed: [],
     };
   }
 
-  /** K07 新建知识点笔记：走串行队列，写前再次检查目标，已存在（含仅大小写不同）一律不覆盖。 */
+  /** K07 新建知识点笔记：走串行队列，先读快照，仅缺失态可新建，已存在（含仅大小写不同）一律不覆盖。 */
   async createTopicNote(path: string, content: string): Promise<TFile> {
     return this.serialize(async () => {
+      const snapshot = await this.readTopicNoteUnserialized(path);
+      if (snapshot.state !== "missing") {
+        throw new Error(snapshot.message || t("{path} 已存在，未覆盖", { path }));
+      }
+      return this.createTopicNoteUnserialized(path, content);
+    });
+  }
+
+  private async createTopicNoteUnserialized(path: string, content: string): Promise<TFile> {
+    const ensured = ensureKnowledgeTopic(this.state.knowledge, path);
+    const topic = ensured.knowledge.topics?.find(item => item.id === ensured.topic_id);
+    if (!topic) throw new Error(t("知识点实体创建失败，请重试"));
+    const target = normalizePath(topicNotePath(topic.path));
+    const existing = this.app.vault.getAbstractFileByPath(target);
+    if (existing) throw new Error(t("{path} 已存在，未覆盖", { path: target }));
+    const parent = target.split("/").slice(0, -1).join("/");
+    const siblings = parent ? (this.app.vault.getAbstractFileByPath(parent) as { children?: TAbstractFile[] } | null) : null;
+    if (Array.isArray(siblings?.children)) {
+      const lower = target.toLowerCase();
+      const clash = siblings.children.find(child => child.path.toLowerCase() === lower);
+      if (clash) throw new Error(t("{path} 已存在（仅大小写不同），未覆盖", { path: clash.path }));
+    }
+    if (parent) await this.ensureFolder(parent);
+    await this.persistKnowledge(ensured.knowledge);
+    const noteId = makeId("kn");
+    const file = await this.app.vault.create(target, withKnowledgeNoteMeta(content, {
+      note_id: noteId,
+      topic_id: topic.id,
+      topic_path: topic.path,
+    }));
+    const note = {
+      id: noteId, topic_id: topic.id, preferred_path: target,
+      last_seen_path: target, last_seen_at: nowIso(), created_at: nowIso(),
+    };
+    const nextKnowledge = {
+      ...ensured.knowledge,
+      notes: [...(ensured.knowledge.notes ?? []).filter(item => item.topic_id !== topic.id), note],
+    };
+    await this.persistKnowledge(nextKnowledge);
+    if (nextKnowledge !== this.state.knowledge) throw new Error(t("知识点笔记登记表保存失败，请刷新后重试"));
+    return file;
+  }
+
+  async adoptTopicNote(path: string, filePath: string, expected?: TopicNoteSnapshot): Promise<TFile> {
+    return this.serialize(async () => {
+      const file = this.app.vault.getAbstractFileByPath(normalizePath(filePath));
+      if (!(file instanceof TFile)) throw new Error(t("找不到要认领的笔记：{path}", { path: filePath }));
+      const raw = await this.app.vault.read(file);
+      if (looksLikePracticeFile(raw)) throw new Error(t("这是重练文件，不能被认领为知识点笔记"));
+      const fresh = await this.readTopicNoteUnserialized(path);
+      const prev = expected ?? fresh;
+      if (fresh.state !== "unclaimed" || prev.state !== "unclaimed") {
+        throw new Error(t("题库已更新，请重新打开学习卡"));
+      }
+      if (prev.dataFolder !== this.dataFolder || fresh.topic_id !== prev.topic_id || fresh.topic_path !== prev.topic_path) {
+        throw new Error(t("题库已更新，请重新打开学习卡"));
+      }
+      if (!fresh.unclaimed.some(n => n.file_path === file.path && n.content === raw) ||
+        !prev.unclaimed.some(n => n.file_path === file.path && n.content === raw)) {
+        throw new Error(t("题库已更新，请重新打开学习卡"));
+      }
       const ensured = ensureKnowledgeTopic(this.state.knowledge, path);
       const topic = ensured.knowledge.topics?.find(item => item.id === ensured.topic_id);
       if (!topic) throw new Error(t("知识点实体创建失败，请重试"));
-      const target = normalizePath(topicNotePath(topic.path));
-      const existing = this.app.vault.getAbstractFileByPath(target);
-      if (existing) throw new Error(t("{path} 已存在，未覆盖", { path: target }));
-      const parent = target.split("/").slice(0, -1).join("/");
-      const siblings = parent ? (this.app.vault.getAbstractFileByPath(parent) as { children?: TAbstractFile[] } | null) : null;
-      if (Array.isArray(siblings?.children)) {
-        const lower = target.toLowerCase();
-        const clash = siblings.children.find(child => child.path.toLowerCase() === lower);
-        if (clash) throw new Error(t("{path} 已存在（仅大小写不同），未覆盖", { path: clash.path }));
-      }
-      if (parent) await this.ensureFolder(parent);
-      const noteId = makeId("kn");
-      const file = await this.app.vault.create(target, withKnowledgeNoteMeta(content, {
-        note_id: noteId,
-        topic_id: topic.id,
-        topic_path: topic.path,
-      }));
-      const note = {
-        id: noteId, topic_id: topic.id, preferred_path: target,
-        last_seen_path: target, last_seen_at: nowIso(), created_at: nowIso(),
-      };
-      await this.persistKnowledge({
-        ...ensured.knowledge,
-        notes: [...(ensured.knowledge.notes ?? []).filter(item => item.topic_id !== topic.id), note],
-      });
-      return file;
-    }, false);
-  }
-
-  async adoptTopicNote(path: string, filePath: string): Promise<TFile> {
-    return this.serialize(async () => {
-      const scan = await this.scanKnowledgeNotes();
-      const file = this.app.vault.getAbstractFileByPath(normalizePath(filePath));
-      if (!(file instanceof TFile)) throw new Error(t("找不到要认领的笔记：{path}", { path: filePath }));
-      const ensured = ensureKnowledgeTopic(scan.reconciliation.knowledge, path);
-      const topic = ensured.knowledge.topics?.find(item => item.id === ensured.topic_id);
-      if (!topic) throw new Error(t("知识点实体创建失败，请重试"));
-      if (scan.reconciliation.linked.some(item => item.topic_path === topic.path)) {
-        throw new Error(t("这个知识点已有关联笔记，请先处理冲突"));
-      }
-      const raw = stripBom(await this.app.vault.read(file));
-      if (looksLikePracticeFile(raw)) throw new Error(t("这是重练文件，不能被认领为知识点笔记"));
       const noteId = parseKnowledgeNoteMeta(raw).note_id || makeId("kn");
       if ((ensured.knowledge.notes ?? []).some(note => note.id === noteId && note.last_seen_path !== file.path)) {
         throw new Error(t("笔记 ID 已被其他文件使用：{id}", { id: noteId }));
       }
-      await this.app.vault.modify(file, withKnowledgeNoteMeta(raw, {
-        note_id: noteId,
-        topic_id: topic.id,
-        topic_path: topic.path,
-      }));
+      await this.persistKnowledge(ensured.knowledge);
+      await this.app.vault.process(file, current => {
+        if (current !== raw || this.app.vault.getAbstractFileByPath(file.path) !== file) {
+          throw new Error(t("题库已更新，请重新打开学习卡"));
+        }
+        return withKnowledgeNoteMeta(current, {
+          note_id: noteId,
+          topic_id: topic.id,
+          topic_path: topic.path,
+        });
+      });
       await this.reconcileTopicNotes();
+      const registered = (this.state.knowledge.notes ?? []).find(note => note.last_seen_path === file.path);
+      if (!registered || registered.id !== noteId) {
+        throw new Error(t("题库已更新，请重新打开学习卡"));
+      }
       return file;
-    }, false);
+    });
   }
 
   /** 只读扫描知识点笔记路径；供移动 / 合并前预检使用。 */
@@ -1826,6 +2004,7 @@ export class MistakeNotebookStore {
       const link = this.state.paper_links.find(entry => entry.paper_id === paperId && entry.qid === qid);
       const question = this.state.questions.find(entry => entry.qid === qid);
       if (!paper || !link || !question) throw new Error(t("找不到这道题或关联卷子，请刷新后重试"));
+      if (question.type === "subjective" && judgeMode !== "manual_mark") throw new Error(t("主观题仅支持人工判分"));
       const next = this.practiceDraft(new Set([qid]));
       const attempt = this.recordPractice(next, { question, paper, link }, isCorrect, studentAnswer, judgeMode, nowIso());
       await this.persist(next, [qid]);

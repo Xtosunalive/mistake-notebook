@@ -64,17 +64,41 @@ export const UI_MESSAGES = {
   },
   "查看参考答案": { en: "Show reference answer", ko: "모범 답안 보기" },
   "隐藏参考答案": { en: "Hide reference answer", ko: "모범 답안 숨기기" },
+  "参考答案": { en: "Reference answer", ko: "모범 답안" },
+  "图片": { en: "Image", ko: "이미지" },
   "作为主观自评题（查看参考答案后自判对错）": {
     en: "Mark as subjective self-graded question (reveal answer, then self-grade)",
     ko: "서술형 자가 채점 문제로 설정 (모범 답안 확인 후 직접 채점)",
+  },
+  "有选项时自动按选择题判分，主观开关不可用": {
+    en: "Options detected: graded automatically as a choice question, subjective toggle unavailable",
+    ko: "보기가 있으면 자동으로 선택형으로 채점되어 서술형 전환을 사용할 수 없습니다",
   },
   "AI 生成讲解总结": { en: "AI Study Guide", ko: "AI 해설 요약 생성" },
   "正在结合错题生成讲解…": { en: "Generating guide from your mistakes…", ko: "오답 기반으로 해설 생성 중…" },
   "AI 错题讲解与避坑总结": { en: "AI Mistake Guide & Pitfalls", ko: "AI 오답 해설 및 주의점" },
   "写入知识点笔记": { en: "Save to topic note", ko: "주제 노트에 저장" },
   "重新生成": { en: "Regenerate", ko: "다시 생성" },
+  "加载远程图片 {host}": { en: "Load remote image {host}", ko: "원격 이미지 로드 {host}" },
   "已写入知识点笔记": { en: "Saved to topic note", ko: "주제 노트에 저장되었습니다" },
   "写入知识点笔记失败：{error}": { en: "Failed to save to topic note: {error}", ko: "주제 노트 저장 실패: {error}" },
+  "将向 {origin} 发送当前知识点及 {count} 道错题的题干、选项、参考答案和解析文本。": {
+    en: "The current topic and the stems, options, reference answers, and explanations of {count} wrong-question(s) will be sent to {origin}.",
+    ko: "현재 지식 포인트와 {count}개 오답 문항의 문제, 보기, 참고 답안, 해설 텍스트를 {origin}으로 전송합니다.",
+  },
+  "知识点讲解仅在你主动点击时发送当前知识点及最多 12 道该知识点错题的题干、选项、参考答案和解析，不含个人错答与错因；库内图片不会发送，外部链接仅在你主动查看时通过 HTTPS 访问。": {
+    en: "The topic guide is sent only when you actively click, and includes the current topic plus the stems, options, reference answers, and explanations of at most 12 wrong questions on that topic; your answers and reasons are excluded. In-vault images are not sent, and external links are only accessed over HTTPS when you actively view them.",
+    ko: "해설은 직접 클릭할 때만 전송되며, 현재 지식 포인트와 해당 지식 포인트의 최대 12개 오답 문항의 문제, 보기, 참고 답안, 해설을 포함하고 개인 오답과 오답 원인은 제외됩니다. 라이브러리 내 이미지는 전송되지 않으며, 외부 링크는 직접 확인할 때만 HTTPS로 접근합니다.",
+  },
+  "AI 回复为空，生成讲解失败": { en: "AI returned an empty response; failed to generate the guide.", ko: "AI 응답이 비어 있어 해설 생성에 실패했습니다." },
+  "数据文件夹已切换，请重新打开学习卡片后再写入。": {
+    en: "The data folder has changed. Reopen this learning card before saving.",
+    ko: "데이터 폴더가 변경되었습니다. 학습 카드를 다시 열고 저장해 주세요.",
+  },
+  "笔记尚未就绪，稍后再试。": {
+    en: "Topic note is not ready yet. Please try again later.",
+    ko: "주제 노트가 아직 준비되지 않았습니다. 잠시 후 다시 시도해 주세요.",
+  },
   "该知识点下暂无可用于生成讲解的题目。": {
     en: "No questions under this topic to generate a study guide.",
     ko: "이 주제 아래에 해설을 생성할 문제가 없습니다.",

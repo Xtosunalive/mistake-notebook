@@ -29,6 +29,7 @@ interface AnswerCardOptions {
   locked?: boolean;
   result?: AnswerCardResult;
   reveal?: boolean;
+  hideInput?: boolean;
   actionsHtml: string;
   header: AnswerCardHeader;
 }
@@ -90,7 +91,7 @@ function feedback({ question, header, result, reveal }: AnswerCardOptions): stri
     ? `<div class="mn-feedback-explanation"><span class="mn-feedback-label">${escapeHtml(t("解析"))}</span><p>${renderRichText(question.explain)}</p></div>`
     : "";
   if (!result) {
-    return `<div class="mn-session-feedback" role="status"><div>${escapeHtml(t("正确答案"))} <strong>${correct}</strong></div>${explanation}</div>`;
+    return `<div class="mn-session-feedback" role="status"><div>${escapeHtml(question.type === "subjective" ? t("参考答案") : t("正确答案"))} <strong>${correct}</strong></div>${explanation}</div>`;
   }
   const scheduleIcon = result.calendar ? '<span data-icon="calendar" aria-hidden="true"></span>' : "";
   const schedule = result.schedule
@@ -104,7 +105,7 @@ function feedback({ question, header, result, reveal }: AnswerCardOptions): stri
     <div class="mn-feedback-verdict"><strong>${escapeHtml(verdictText)}</strong>${result.tagsHtml ?? ""}</div>
     <div class="mn-feedback-compare">
       <div class="mn-feedback-block"><span class="mn-feedback-label">${escapeHtml(t("你的作答"))}</span><strong>${escapeHtml(answerText(question, result.answer, result.manual))}</strong>${previousNote}</div>
-      <div class="mn-feedback-block"><span class="mn-feedback-label">${escapeHtml(t("正确答案"))}</span><strong>${correct}</strong></div>
+      <div class="mn-feedback-block"><span class="mn-feedback-label">${escapeHtml(question.type === "subjective" ? t("参考答案") : t("正确答案"))}</span><strong>${correct}</strong></div>
     </div>
     ${explanation}${schedule}
   </div>`;
@@ -121,7 +122,7 @@ export function renderAnswerCard(options: AnswerCardOptions): string {
   const fields = header.kind === "review" && result
     ? { ...options, result: { ...result, manual: result.manual ?? true, previousManual: result.previousManual ?? true } }
     : options;
-  const content = `<div class="mn-answer-field">${answerField(fields)}</div>${feedback(fields)}`;
+  const content = `${fields.hideInput ? "" : `<div class="mn-answer-field">${answerField(fields)}</div>`}${feedback(fields)}`;
   if (header.kind === "library") {
     return collapsibleCard({ id: header.id, collapsed: header.collapsed, className: "mn-library-answer-card",
       title: escapeHtml(header.number), subtitle: header.context, titleAttr: header.context,
@@ -161,13 +162,7 @@ export function bindAnswerCard(
     };
     input.onkeydown = event => {
       if (event.key !== "Enter" || event.isComposing || event.defaultPrevented || input.disabled) return;
-      if (isTextarea) {
-        if (event.ctrlKey || event.metaKey) {
-          event.preventDefault();
-          onEnter(input);
-        }
-        return;
-      }
+      if (isTextarea) return;
       if (input.type === "radio" && input.dataset.sessionAnswer) return;
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       event.preventDefault();

@@ -13,8 +13,9 @@ const bundle = await build({
       export { matchesQuestionSearch } from "./src/mistake-notebook/domain/question-search";
       export { DEFAULT_PAGE_SIZE, pageTokens, pagerHtml, paginate } from "./src/mistake-notebook/ui/paging";
       export { renderRichText } from "./src/mistake-notebook/ui/rich-text";
-      export { appendGuideToNote, buildTopicGuidePrompt } from "./src/mistake-notebook/domain/knowledge-learning";
-      export { practiceRevision, practiceRows } from "./src/mistake-notebook/domain/practice-package";
+      export { appendGuideToNote } from "./src/mistake-notebook/domain/topic-guide";
+      export { buildTopicGuidePrompt } from "./src/mistake-notebook/domain/topic-guide";
+      export { practiceRevision, practiceRows, questionFingerprint, checkedAnswers } from "./src/mistake-notebook/domain/practice-package";
       export { readPracticeAnswers, generatePracticePackageMarkdown } from "./src/mistake-notebook/adapters/markdown";
       export { matchesOriginal, resolveOriginal } from "./src/mistake-notebook/adapters/paper-source";
       export { todayString } from "./src/mistake-notebook/utils";
@@ -22,6 +23,7 @@ const bundle = await build({
       export { planKnowledgeChangeNotes } from "./src/mistake-notebook/domain/knowledge-learning";
       export { TopicAnalysis } from "./src/mistake-notebook/adapters/topic-analysis";
       export { completionUrl, saveConnection } from "./src/mistake-notebook/adapters/topic-model";
+      export { parseTarget } from "./src/mistake-notebook/ui/practice-links";
       export { TFile, setResponder } from "obsidian";
     `,
     resolveDir: process.cwd(),
@@ -43,6 +45,10 @@ const bundle = await build({
             constructor(path) { this.path = path; this.extension = path.split(".").pop(); }
           }
           export const normalizePath = path => path;
+          export class Menu { addSeparator() {} addItem(fn) { fn({ setTitle: () => {}, setIcon: () => {}, onClick: () => {} }); } }
+          export class Keymap { static isModEvent() { return false; } }
+          export class MarkdownView {}
+          export class Notice { constructor() {} hide() {} }
           export const getFrontMatterInfo = undefined;
           export const parseYaml = yaml => Object.fromEntries(yaml.split("\\n").map(line => {
             const i = line.indexOf(":");
@@ -57,7 +63,7 @@ const bundle = await build({
 });
 
 const source = Buffer.from(bundle.outputFiles[0].contents).toString("base64");
-const { MESSAGES, setLocaleForTest, t, parseBatchInput, filterQueueRows, matchesQuestionSearch, DEFAULT_PAGE_SIZE, pageTokens, pagerHtml, paginate, renderRichText, appendGuideToNote, buildTopicGuidePrompt, readPracticeAnswers, practiceRevision, generatePracticePackageMarkdown, practiceRows, matchesOriginal, resolveOriginal, MistakeNotebookStore, TFile, TopicAnalysis, completionUrl, saveConnection, setResponder, planKnowledgeChangeNotes, todayString } = await import("data:text/javascript;base64," + source);
+const { MESSAGES, setLocaleForTest, t, parseBatchInput, filterQueueRows, matchesQuestionSearch, DEFAULT_PAGE_SIZE, pageTokens, pagerHtml, paginate, renderRichText, appendGuideToNote, buildTopicGuidePrompt, readPracticeAnswers, practiceRevision, generatePracticePackageMarkdown, practiceRows, questionFingerprint, checkedAnswers, matchesOriginal, resolveOriginal, MistakeNotebookStore, TFile, TopicAnalysis, completionUrl, saveConnection, setResponder, planKnowledgeChangeNotes, todayString, parseTarget } = await import("data:text/javascript;base64," + source);
 
 const question = {
   order: 1, type: "fill_blank", stem: "I ___ here.", answer: "am", student_answer: "is",
@@ -80,6 +86,11 @@ async function memoryVault() {
     },
     mkdir: async path => files.set(path, null),
     write: async (path, text) => files.set(path, text),
+    process: async (path, fn) => {
+      const next = fn(await adapter.read(path));
+      await adapter.write(path, next);
+      return next;
+    },
     read: async path => {
       assert.ok(files.has(path), path);
       return files.get(path);
@@ -342,7 +353,20 @@ async function practiceFixture() {
   const marks = items.map(({ qid }, index) => ({ qid, answer: index === 0 ? "am" : "is" }));
   return { ...vault, marks, pack };
 }
-
+test("主观题整卷只读且拒绝登记，历史错题在重练包中可见", async () => {
+  const { store, pack, marks } = await practiceFixture();
+  const state = structuredClone(store.snapshot);
+  const first = pack.items[0];
+  const q = state.questions.find(x => x.qid === first.qid);
+  q.type = "subjective";
+  first.fingerprint = questionFingerprint(q);
+  assert.equal(practiceRows(state, pack)[0].readOnly, true);
+  assert.throws(() => checkedAnswers(state, pack, [marks[0]]));
+  assert.equal(checkedAnswers(state, pack, [marks[1]]).length, 1);
+  state.attempts.push({ practice_id: pack.id, qid: first.qid, is_correct: false });
+  assert.equal(practiceRows(state, pack)[0].readOnly, true);
+  assert.equal(practiceRows(state, pack)[0].attempt.is_correct, false);
+});
 test("打开原卷核对登记身份，兼容手写和自定义模板，拒绝损坏卷头、错卷和重练双卷", async () => {
   const { files, paper, store } = await withOneMistake();
   const original = files.get(paper.path);
@@ -1070,7 +1094,7 @@ test("改名和整目录移动后按新地址写随卷笔记，确认删除时�
   assert.equal(snapshot.attempts.length, 3);
 });
 
-test("删除原卷保留带标签快照的作答，孤儿清理重写流水并重算每日统计", async () => {
+test("删除原卷保留带标签快照的作答，孤儿清理保留流水与每日统计", async () => {
   const { adapter, open, store, paper, judge } = await withOneMistake();
   await judge(store);
   assert.deepEqual(store.snapshot.attempts.map((attempt) => attempt.tags), [["语法"], ["语法"]]);
@@ -1086,12 +1110,46 @@ test("删除原卷保留带标签快照的作答，孤儿清理重写流水并�
     }), { attempts: 0, correct: 0, wrong: 0 }),
     { attempts: 2, correct: 0, wrong: 2 },
   );
-  assert.equal(await store.pruneOrphanAttempts(), 2);
-  const afterPrune = (await open()).snapshot;
-  assert.equal(afterPrune.attempts.length, 0);
-  assert.deepEqual(afterPrune.daily_log, {});
-  assert.equal(await adapter.read(store.path("attempts.jsonl")), "");
-  assert.equal(await store.pruneOrphanAttempts(), 0);
+  assert.equal(store.snapshot.attempts.length, 2);
+  assert.equal(await adapter.read(store.path("attempts.jsonl")).then((text) => text.trim().split("\n").length), 2);
+});
+
+test("共享题删卷，标签语法保留且原文件字节不变", async () => {
+  const { adapter, files, open, store, paper } = await withOneMistake();
+  const { paper: b } = await store.importPaper("卷二", [question]);
+  const path = store.path("attempts.jsonl");
+  const before = await adapter.read(path);
+  const rows = before.split("\n").filter(Boolean).map((line) => {
+    const row = JSON.parse(line);
+    delete row.tags;
+    return row;
+  });
+  const legacy = "\uFEFF" + rows.map((row) => JSON.stringify(row)).join("\r\n") + "\r\n";
+  files.set(path, legacy);
+  const bodyA = await adapter.read(paper.path);
+  const bodyB = await adapter.read(b.path);
+  await adapter.remove(paper.path);
+  await store.removeDeletedPaper(paper.path, paper.id, "2.11.0");
+  await adapter.remove(b.path);
+  await store.removeDeletedPaper(b.path, b.id, "2.11.0");
+  files.set(paper.path, bodyA);
+  files.set(b.path, bodyB);
+  const re = await open();
+  assert.equal(re.snapshot.attempts.length, 2);
+  assert.deepEqual(re.snapshot.attempts.map((a) => a.tags), [["语法"], ["语法"]]);
+  assert.equal(await adapter.read(path), legacy);
+  const listed = await re.listDeletedPapers();
+  const A = listed.find((r) => r.paper.id === paper.id);
+  const B = listed.find((r) => r.paper.id === b.id);
+  assert.equal(A.plan.valid, false);
+  assert.equal(B.plan.valid, true);
+  await assert.rejects(re.restoreDeletedPaper(A));
+  await assert.rejects(re.restoreDeletedPaper(B, "wrong-folder"));
+  await re.restoreDeletedPaper(B);
+  await re.restoreDeletedPaper(A);
+  assert.equal(re.snapshot.questions.length, 1);
+  assert.equal(re.snapshot.paper_links.length, 2);
+  assert.equal(await adapter.read(path), legacy);
 });
 
 test("删除登记记录快照，原卷恢复后按条回填且冲突不覆盖", async () => {
@@ -1115,6 +1173,10 @@ test("删除登记记录快照，原卷恢复后按条回填且冲突不覆盖",
   assert.equal(listed.length, 1);
   assert.equal(listed[0].plan.valid, false);
   await assert.rejects(store.restoreDeletedPaper(listed[0]), /原卷/);
+  await adapter.write(paper.path, "无关文本，不再是有效试卷。\n");
+  const unrelated = await store.listDeletedPapers();
+  assert.equal(unrelated[0].plan.valid, false);
+  await assert.rejects(store.restoreDeletedPaper(unrelated[0]), /原卷/);
   await adapter.write(paper.path, source);
 
   const ready = await store.listDeletedPapers();
@@ -1151,8 +1213,7 @@ test("旧作答流水加载时按题目回填标签快照，并修正与流水�
   await adapter.write(store.path("daily_log.json"), "{}\n");
   const reopened = await open();
   assert.deepEqual(reopened.snapshot.attempts[0].tags, ["语法"]);
-  const saved = (await adapter.read(path)).trim().split("\n").map((line) => JSON.parse(line));
-  assert.deepEqual(saved[0].tags, ["语法"]);
+  assert.equal(await adapter.read(path), rows.join("\n") + "\n");
   assert.equal(Object.values(reopened.snapshot.daily_log).reduce((sum, day) => sum + day.attempts, 0), 1);
   const dailySaved = JSON.parse(await adapter.read(store.path("daily_log.json")));
   assert.equal(Object.values(dailySaved).reduce((sum, day) => sum + day.attempts, 0), 1);
@@ -1357,6 +1418,150 @@ test("复习卡归档可恢复，恢复集合按日期现算且不同步覆盖�
   assert.equal(store.snapshot.daily_log[Object.keys(store.snapshot.daily_log)[0]].attempts, attemptsBefore);
 });
 
+test("知识点笔记外部移动后快照仍解析新址且追加防重放", async () => {
+  const { store, adapter } = await withOneMistake();
+  const file = await store.createTopicNote("语法", "# 原文");
+  const snapshot = await store.readTopicNote("语法");
+  await adapter.rename(file.path, "moved.md");
+  await adapter.write(file.path, "无关");
+
+  const resolved = await store.resolveTopicNote(snapshot);
+  assert.equal(resolved.path, "moved.md");
+
+  await store.appendTopicGuide(snapshot, "唯一讲解", "2027-01-01");
+  const moved = await adapter.read("moved.md");
+  assert.match(moved, /唯一讲解/);
+  assert.equal(await adapter.read(file.path), "无关");
+
+  await store.appendTopicGuide(snapshot, "唯一讲解", "2027-01-01");
+  const afterRetry = await adapter.read("moved.md");
+  assert.equal(afterRetry.split("唯一讲解").length - 1, 1);
+
+  await adapter.write("moved.md", "# 被改动\n");
+  await assert.rejects(store.appendTopicGuide(snapshot, "不同讲解", "2027-01-02"));
+});
+
+test("知识点移动遇 process 注入人工修改后仍拒绝且人工内容保留", async () => {
+  const { store, adapter } = await withOneMistake();
+  await store.createTopicNote("语法", "# 语法\n\n正文。\n");
+  const target = "知识点/新语法.md";
+  const processFile = adapter.process;
+  let injected = false;
+  adapter.process = async (path, fn) => {
+    if (!injected && path === target) {
+      injected = true;
+      await adapter.write(target, (await adapter.read(target)) + "人工修改");
+    }
+    return processFile(path, fn);
+  };
+  await assert.rejects(store.updateKnowledge({ kind: "move", from: "语法", to: "新语法" }));
+  assert.ok(injected);
+  assert.ok((await adapter.read(target)).endsWith("人工修改"));
+});
+test("知识点移动遇 pending-save 首写注入失败后可重试且人工编辑按参数保留", async () => {
+  for (const edit of [false, true]) {
+    const { store, adapter } = await withOneMistake();
+    const file = await store.createTopicNote("语法", "# 语法\n\n正文。\n");
+    const before = await adapter.read(file.path);
+    const target = "知识点/新语法.md";
+    const originalWrite = adapter.write.bind(adapter);
+    let failed = false;
+    adapter.write = async (path, ...rest) => {
+      if (!failed && path.endsWith("pending-save.json.tmp") && await adapter.exists(target)) {
+        failed = true;
+        if (edit) await originalWrite(target, (await adapter.read(target)) + "人工编辑");
+        throw new Error("模拟首写失败");
+      }
+      return originalWrite(path, ...rest);
+    };
+    await assert.rejects(store.updateKnowledge({ kind: "move", from: "语法", to: "新语法" }), /模拟首写失败/);
+    adapter.write = originalWrite;
+    assert.equal(failed, true);
+    if (edit) {
+      assert.match(await adapter.read(target), /人工编辑/, "新址保留人工编辑");
+    } else {
+      assert.equal(await adapter.exists(target), false, "新址消失");
+      assert.equal(await adapter.read(file.path), before, "原址内容等于 before");
+      await store.updateKnowledge({ kind: "move", from: "语法", to: "新语法" });
+      assert.match(await adapter.read(target), /正文/, "新址含正文");
+    }
+  }
+});
+test("知识点笔记物理移动后强退重开仍按稳定 ID 完成语义移动", async () => {
+  const { store, adapter, open } = await withOneMistake();
+  await store.createTopicNote("语法", "# 语法\n\n原正文。\n");
+  const old = await store.readTopicNote("语法");
+  const target = "知识点/新语法.md";
+  await adapter.rename(old.path, target);
+  const re = await open();
+  const relocated = await re.readTopicNote("语法");
+  assert.equal(relocated.path, target, "强退重开后按稳定 ID 定位到移动后的路径");
+  assert.equal(relocated.note_id, old.note_id);
+  assert.equal(relocated.topic_id, old.topic_id);
+  await re.updateKnowledge({ kind: "move", from: "语法", to: "新语法" });
+  const fresh = await re.readTopicNote("新语法");
+  assert.equal(fresh.path, target, "语义移动后仍指向移动后的文件");
+  assert.equal(fresh.note_id, old.note_id);
+  assert.equal(fresh.topic_id, old.topic_id);
+  assert.match(await adapter.read(fresh.path), /原正文/, "新址知识点笔记原文保留");
+});
+test("外部知识点笔记在语义移动后保持外部文件不动且新址内容保留", async () => {
+  const { store, adapter } = await withOneMistake();
+  const file = await store.createTopicNote("语法", "# 语法\n\n原文。\n");
+  await adapter.rename(file.path, "outside.md");
+  const outside = await store.readTopicNote("语法");
+  assert.equal(outside.state, "external", "目录外仍按 frontmatter 稳定 ID 找回");
+  assert.equal(outside.path, "outside.md");
+  await adapter.rename("outside.md", file.path);
+  await adapter.write("outside.md", "无关文本\n");
+  await store.updateKnowledge({ kind: "move", from: "语法", to: "新语法" });
+  assert.equal(await adapter.read("outside.md"), "无关文本\n", "语义移动不影响目录外文件");
+  const moved = await store.readTopicNote("新语法");
+  assert.equal(moved.state, "ready");
+  assert.equal(moved.path, "知识点/新语法.md");
+  assert.match(await adapter.read(moved.path), /原文。/, "新址知识点笔记原文保留");
+});
+
+test("创建隐式知识点遇 pending-save 首写注入失败重开零重复且可重试", async () => {
+  const { adapter, store, open } = await withOneMistake();
+  const originalWrite = adapter.write.bind(adapter);
+  let failed = false;
+  adapter.write = async (path, ...rest) => {
+    if (!failed && path.endsWith("pending-save.json.tmp")) {
+      failed = true;
+      throw new Error("write failed");
+    }
+    return originalWrite(path, ...rest);
+  };
+  await assert.rejects(store.createTopicNote("英语/虚拟语气", "# 虚拟语气\n\n首写。\n"));
+  adapter.write = originalWrite;
+  const re = await open();
+  const note = await re.createTopicNote("英语/虚拟语气", "# 虚拟语气\n\n重试。\n");
+  const topics = re.snapshot.knowledge.topics ?? [];
+  assert.equal(topics.filter(t => t.path === "英语/虚拟语气").length, 1);
+  assert.equal(await adapter.exists("知识点/英语/虚拟语气.md"), true);
+});
+test("知识点笔记正文被改动后拒绝追加且原路径无关文本不影响认领", async () => {
+  const { store, adapter } = await withOneMistake();
+  const content = "# 语法\n\n原始正文。\n";
+  const file = await store.createTopicNote("语法", content);
+  const snapshot = await store.readTopicNote("语法");
+  const changed = "# 被改动\n\n别的正文。\n";
+  await adapter.write(file.path, changed);
+
+  await assert.rejects(store.appendTopicGuide(snapshot, "讲解", "2027-01-01"));
+  assert.equal(await adapter.read(file.path), changed);
+
+  const switched = { ...snapshot, dataFolder: "elsewhere" };
+  await assert.rejects(store.appendTopicGuide(switched, "讲解", "2027-01-01"));
+
+  await adapter.rename(file.path, "moved.md");
+  await adapter.write(file.path, "无关文本");
+  await assert.rejects(store.resolveTopicNote(snapshot));
+  await assert.rejects(store.appendTopicGuide(snapshot, "讲解", "2027-01-01"));
+  assert.equal(await adapter.read("moved.md"), changed);
+  assert.equal(await adapter.read(file.path), "无关文本");
+});
 test("知识点笔记用稳定 ID 新建、跟随外部移动并支持显式认领", async () => {
   const { store, adapter } = await withOneMistake();
   const content = "# 语法\n\n自定义正文必须保留。\n";
@@ -1390,6 +1595,11 @@ test("知识点笔记用稳定 ID 新建、跟随外部移动并支持显式认�
   const before = await store.readTopicNote("英语/介词");
   assert.equal(before.state, "unclaimed");
   assert.deepEqual(before.unclaimed.map(note => note.file_path), [legacyPath]);
+  const rewritten = legacy.replace("旧笔记", "认领期间被改写");
+  await adapter.write(legacyPath, rewritten);
+  await assert.rejects(store.adoptTopicNote("英语/介词", legacyPath, before));
+  assert.equal(await adapter.read(legacyPath), rewritten, "认领被拒后新文保持无损");
+  await adapter.write(legacyPath, legacy);
   const adopted = await store.adoptTopicNote("英语/介词", legacyPath);
   const afterRaw = await adapter.read(adopted.path);
   assert.match(afterRaw, /topic_id: "top_/);
@@ -1906,6 +2116,38 @@ test("重练卷双角色缺失、重复、移动、撤销副本与清单纠正",
   }
 });
 
+test("v1/v2 双版本并存时练习包仍可用，v2 解析目标保持身份唯一", async () => {
+  const { store, pack, files } = await practiceFixture();
+  const entries = practiceRows(store.snapshot, pack).map(row => row.entry);
+  const title = pack.studentPath.split("/").pop().replace(/\.md$/, "");
+  try {
+    for (const doc of ["zh", "en", "ko"]) {
+      setLocaleForTest(doc);
+      const v1 = generatePracticePackageMarkdown({ practice_id: pack.id, title, generated_at: pack.generatedAt, scope_label: "模拟卷",
+        student_path: pack.studentPath, entries }, true);
+      const v2 = generatePracticePackageMarkdown({ practice_id: pack.id, title, generated_at: pack.generatedAt, scope_label: "模拟卷",
+        student_path: pack.studentPath, entries }, false);
+      files.set(pack.studentPath, "\uFEFF" + v1.student.replaceAll("\n", "\r\n"));
+      files.set(pack.answerPath, "\uFEFF" + v1.answers.replaceAll("\n", "\r\n"));
+      for (const ui of ["zh", "en", "ko"]) {
+        setLocaleForTest(ui);
+        assert.equal((await store.inspectPracticePackages())[0].status, "available");
+        const studentLine = v2.answers.split("\n").find(line => line.includes("#^mn-student"));
+        const sourceLine = v2.answers.split("\n").find(line => line.includes("#^mn-source-P01"));
+        assert.equal(parseTarget(v2.answers, studentLine, "#^mn-student", ""), null);
+        assert.equal(parseTarget(v2.answers, sourceLine, "#^mn-source-P01", "").qid, pack.items[0].qid);
+        const scopeLine = v2.answers.split("\n").find(l => /^(?:范围\s*[:：]|Scope\s*:|범위\s*:)/.test(l));
+        const dupScope = v2.answers.replace(scopeLine, scopeLine + "\n" + scopeLine);
+        assert.deepEqual(parseTarget(dupScope, scopeLine, "#^mn-student", ""), { heading: "", qid: "", questions: [] });
+        const brokenScope = v2.answers.replace("#^mn-student", "#^mn-broken");
+        const brokenLine = brokenScope.split("\n").find(l => l.includes("#^mn-broken"));
+        assert.deepEqual(parseTarget(brokenScope, brokenLine, "", ""), { heading: "", qid: "", questions: [] });
+      }
+    }
+  } finally {
+    setLocaleForTest(null);
+  }
+});
 test("旧版双文件仅在原路径、内容和身份唯一吻合时接受，保留作答栏与旧流水", async () => {
   const { store, pack, files, marks } = await practiceFixture();
   const entries = practiceRows(store.snapshot, pack).map(row => row.entry);
@@ -1917,6 +2159,9 @@ test("旧版双文件仅在原路径、内容和身份唯一吻合时接受，�
   files.set(pack.studentPath, student);
   files.set(pack.answerPath, key);
   assert.deepEqual(await store.listPracticePackages(), [pack]);
+  files.set(pack.studentPath, student.replace("**作答：**", "**我的作答：**"));
+  assert.deepEqual(await store.listPracticePackages(), [pack]);
+  files.set(pack.studentPath, student);
   const copy = "papers/重练包/副本.md";
   files.set(copy, student.replace("**作答：** am", "**作答：** is"));
   assert.deepEqual(await store.listPracticePackages(), []);
@@ -2374,21 +2619,33 @@ test("三语 Markdown 原卷解析与重练卷生成回读往返一致", async (
   }
 });
 
-test("删除原卷勾选清理孤儿作答时同步清空学习分析流水，未勾选时保持保留", async () => {
-  const { adapter, store, paper } = await withOneMistake();
-  assert.equal(store.snapshot.attempts.length, 1);
+test("removeDeletedPaper 保留两条作答历史", async () => {
+  const { adapter, store, paper, open } = await withOneMistake();
+  const { paper: b } = await store.importPaper("卷二", [{ ...question, stem: "B ___" }]);
   await adapter.remove(paper.path);
-  await store.removeDeletedPaper(paper.path, paper.id, "2.10.0", true);
-  assert.equal(store.snapshot.papers.length, 0);
-  assert.equal(store.snapshot.questions.length, 0);
-  assert.equal(store.snapshot.attempts.length, 0);
-  assert.deepEqual(store.snapshot.daily_log, {});
+  await store.removeDeletedPaper(paper.path, paper.id, "2.10.0");
+  await adapter.remove(b.path);
+  await store.removeDeletedPaper(b.path, b.id, "2.10.0");
+  const re = await open();
+  assert.equal(re.snapshot.attempts.length, 2);
+  assert.equal((await re.listDeletedPapers()).length, 2);
+});
 
-  const second = await withOneMistake();
-  await second.adapter.remove(second.paper.path);
-  await second.store.removeDeletedPaper(second.paper.path, second.paper.id, "2.10.0", false);
-  assert.equal(second.store.snapshot.papers.length, 0);
-  assert.equal(second.store.snapshot.attempts.length, 1);
+test("removeDeletedPaper 写入失败时拒绝且不破坏既有数据", async () => {
+  const { adapter, store, paper, open } = await withOneMistake();
+  await adapter.remove(paper.path);
+  const originalWrite = adapter.write.bind(adapter);
+  adapter.write = async (path, ...rest) => {
+    if (path.endsWith("pending-save.json.tmp")) throw new Error("write failed");
+    return originalWrite(path, ...rest);
+  };
+  await assert.rejects(store.removeDeletedPaper(paper.path, paper.id, "2.10.0"));
+  adapter.write = originalWrite;
+  const re = await open();
+  assert.equal(re.snapshot.papers.length, 1);
+  assert.equal(re.snapshot.questions.length, 1);
+  assert.equal(re.snapshot.attempts.length, 1);
+  assert.equal((await re.listDeletedPapers()).length, 0);
 });
 
 test("删除含已答对/已掌握/已归档时间戳卡片的原卷后，删除恢复登记校验有效且可正常恢复", async () => {
@@ -2402,7 +2659,7 @@ test("删除含已答对/已掌握/已归档时间戳卡片的原卷后，删除
 
   const originalMarkdown = await adapter.read(paper.path);
   await adapter.remove(paper.path);
-  await store.removeDeletedPaper(paper.path, paper.id, "2.10.0", false);
+  await store.removeDeletedPaper(paper.path, paper.id, "2.10.0");
   await adapter.write(paper.path, originalMarkdown);
   const [entry] = await store.listDeletedPapers();
   assert.ok(entry, "Expected deletion record to be listed");
@@ -2414,6 +2671,23 @@ test("删除含已答对/已掌握/已归档时间戳卡片的原卷后，删除
   assert.equal(store.snapshot.cards[0].status, "archived");
 });
 
+test("主观题按类型限制导入、判分与重练包", async () => {
+  const { store } = await memoryVault();
+  const sub = { ...question, type: "subjective", stem: "求电阻", answer: "6Ω/6欧姆", student_answer: "电阻为6Ω" };
+  await assert.rejects(store.importPaper("带答", [sub]));
+  assert.equal(store.snapshot.questions.length, 0);
+  const { paper } = await store.importPaper("主观混合", [
+    { ...sub, student_answer: "" },
+    { ...question, order: 2, student_answer: "" },
+  ]);
+  const items = store.snapshot.questions.map((q) => ({ qid: q.qid, paperId: paper.id }));
+  const qid = store.snapshot.questions[0].qid;
+  await assert.rejects(store.judge(qid, paper.id, false, "6欧姆", "auto"));
+  await assert.rejects(store.createPracticePackage("纯主观", items.slice(0, 1), store.dataFolder));
+  const pack = await store.createPracticePackage("混合", items, store.dataFolder);
+  assert.equal(pack.items.length, 1);
+  await store.judge(qid, paper.id, true, "6欧姆", "manual_mark");
+});
 test("题库与复盘库统一支持按 #题号 和 第 N 题 搜索", async () => {
   const { store } = await withOneMistake();
   const q = store.snapshot.questions[0];
@@ -2458,19 +2732,68 @@ test("主观自评题解析与 Markdown 图片安全渲染", () => {
   assert.ok(html.includes('data-mn-img-src="assets/fig1.png"'));
   assert.equal(html.includes("<script>"), false);
   assert.ok(html.includes("&lt;script&gt;"));
+  const sizedHtml = renderRichText("![[img.png|200x100]]");
+  assert.ok(sizedHtml.includes('width="200"'));
+  assert.ok(sizedHtml.includes('height="100"'));
 });
 
 test("知识点 AI 讲解总结构造 Prompt 与安全追加到笔记", async () => {
   const { store } = await withOneMistake();
-  const { prompt, questionCount } = buildTopicGuidePrompt(store.snapshot, "语法", "zh");
+  const state = JSON.parse(JSON.stringify(store.snapshot));
+  state.questions[0].stem = state.questions[0].stem + " ![[img/wiki.png]]";
+  state.questions.push({ ...state.questions[0], qid: state.questions[0].qid + "-b", stem: "未答题干", student_answer: "" });
+  const { prompt, questionCount } = buildTopicGuidePrompt(state, "语法", "zh");
   assert.equal(questionCount, 1);
   assert.ok(prompt.includes("Topic: 语法"));
   assert.ok(prompt.includes("I ___ here."));
-  assert.ok(prompt.includes("My wrong answer: is"));
+  assert.equal(prompt.includes("My wrong answer"), false);
+  assert.equal(prompt.includes("Recorded causes"), false);
+  assert.equal(prompt.includes("img/wiki.png"), false);
+  assert.equal(prompt.includes("未答题干"), false);
+
+  const emptyState = { ...state, attempts: [] };
+  assert.equal(buildTopicGuidePrompt(emptyState, "语法", "zh").questionCount, 0);
 
   const original = "# 语法\n\n用户自己写的笔记";
   const merged = appendGuideToNote(original, "1. 核心概念\n2. 避坑总结", "2027-01-01");
   assert.ok(merged.startsWith(original));
   assert.ok(merged.includes("## AI 错题讲解与避坑总结（2027-01-01）"));
   assert.ok(merged.includes("1. 核心概念"));
+  assert.equal(appendGuideToNote(merged, "1. 核心概念\n2. 避坑总结", "2027-01-02"), merged);
+
+  const rich = [
+    "# 语法",
+    "",
+    "## 用户手写原文",
+    "",
+    "```",
+    "## 代码围栏内的井号标题",
+    "```",
+    "",
+    "### 子标题一",
+    "正文一",
+    "### 子标题二",
+    "正文二",
+  ].join("\n");
+  const guideA = "1. 核心概念\n### 细节展开\n2. 避坑总结";
+  const richMerged = appendGuideToNote(rich, guideA, "2027-01-01");
+  assert.ok(richMerged.startsWith(rich));
+  assert.ok(richMerged.includes("## 用户手写原文"));
+  assert.ok(richMerged.includes("## 代码围栏内的井号标题"));
+  assert.ok(richMerged.includes("### 子标题一"));
+  assert.ok(richMerged.includes("### 子标题二"));
+  assert.ok(richMerged.includes("## AI 错题讲解与避坑总结（2027-01-01）"));
+  assert.equal(appendGuideToNote(richMerged, guideA, "2027-01-02"), richMerged);
+  const richMerged2 = appendGuideToNote(richMerged, "3. 不同日期的全新讲解", "2027-01-03");
+  assert.ok(richMerged2.includes("3. 不同日期的全新讲解"));
+  assert.ok(richMerged2.includes("## AI 错题讲解与避坑总结（2027-01-03）"));
+
+  const capState = JSON.parse(JSON.stringify(store.snapshot));
+  capState.questions = [];
+  capState.attempts = [];
+  for (let i = 0; i < 15; i += 1) {
+    capState.questions.push({ ...state.questions[0], qid: "cap-" + i, stem: "题干 " + i, student_answer: "错答 " + i });
+    capState.attempts.push({ qid: "cap-" + i, is_correct: false, user_answer: "错答 " + i });
+  }
+  assert.equal(buildTopicGuidePrompt(capState, "语法", "zh").questionCount, 12);
 });

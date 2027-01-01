@@ -778,6 +778,7 @@
   object-fit: contain;
 }
 
+.mn-inline-image[hidden] { display: none; }
 .mn-inline-image.is-missing {
   display: inline-block;
   padding: 4px 8px;

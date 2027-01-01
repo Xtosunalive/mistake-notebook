@@ -501,18 +501,52 @@ export function planKnowledgeChangeNotes(
   const affected = names.filter((name) => belongsTo(name, from));
   let conflicts: NoteConflict[] = [];
   const lower = (path: string) => path.toLowerCase();
-  const existingLower = new Set([...existingNotePaths].map(lower));
+  // 中断后投影仅用于预检，重扫描时才会真正写盘
+  const completed = new Map<string, string>();
+  if (kind === "move" && context) {
+    const notes = state.knowledge.notes ?? [];
+    for (const topic of state.knowledge.topics ?? []) {
+      if (topic.status !== "active" || !belongsTo(topic.path, from)) continue;
+      const note = notes.find(item => item.topic_id === topic.id);
+      if (!note) continue;
+      const orig = topicNotePathOf(topic.path);
+      const target = topicNotePathOf(to + topic.path.slice(from.length));
+      const origLower = lower(orig);
+      let origExists = false;
+      for (const p of existingNotePaths) {
+        if (lower(p) === origLower) {
+          origExists = true;
+          break;
+        }
+      }
+      if (origExists || !existingNotePaths.has(target)) continue;
+      const byId = context.scanned.filter(file => file.note_id === note.id || file.topic_id === topic.id);
+      const atTarget = context.scanned.filter(file => lower(normalizeNotePath(file.file_path)) === lower(target));
+      if (byId.length !== 1 || atTarget.length !== 1) continue;
+      if (byId[0].note_id !== note.id || byId[0].topic_id !== topic.id) continue;
+      if (normalizeNotePath(byId[0].file_path) !== target) continue;
+      completed.set(target, orig);
+    }
+  }
+  const projectToSource = (file: KnowledgeChangeNoteContext['scanned'][number]) => {
+    const target = normalizeNotePath(file.file_path);
+    return completed.has(target) ? { ...file, file_path: completed.get(target)! } : file;
+  };
+  const localExisting = new Set(existingNotePaths);
+  for (const target of completed.keys()) localExisting.delete(target);
+  const localScanned = context ? context.scanned.map(projectToSource) : [];
+  const existingLower = new Set([...localExisting].map(lower));
   const targetPath = topicNotePathOf(to);
   const targetLower = lower(targetPath);
-  if (existingNotePaths.has(targetPath)) conflicts.push({ kind: "target_exists", path: targetPath, detail: t("目标位置已有笔记") });
+  if (localExisting.has(targetPath)) conflicts.push({ kind: "target_exists", path: targetPath, detail: t("目标位置已有笔记") });
   else if (existingLower.has(targetLower)) conflicts.push({ kind: "case", path: targetPath, detail: t("目标位置已有仅大小写不同的笔记") });
   if (context) {
-    conflicts = conflicts.concat(verifyKnowledgeChangeNotes(state, change, context));
+    conflicts = conflicts.concat(verifyKnowledgeChangeNotes(state, change, { ...context, scanned: localScanned }));
   }
   const mapped = new Map<string, string[]>();
   for (const name of affected) {
     const next = topicNotePathOf(to + name.slice(from.length));
-    if (existingNotePaths.has(next)) conflicts.push({ kind: "target_exists", path: next, detail: t("移动后的位置已有笔记") });
+    if (localExisting.has(next)) conflicts.push({ kind: "target_exists", path: next, detail: t("移动后的位置已有笔记") });
     else if (existingLower.has(lower(next))) conflicts.push({ kind: "case", path: next, detail: t("移动后的位置已有仅大小写不同的笔记") });
     mapped.set(next, [...(mapped.get(next) ?? []), name]);
   }
@@ -523,62 +557,4 @@ export function planKnowledgeChangeNotes(
     conflicts.push({ kind: "sanitized", path: targetPath, detail: t("合并目标不能是原知识点或其下级") });
   }
   return conflicts;
-}
-
-/** 基于当前知识点下的错题与作答记录构造 AI 讲解与避坑总结 Prompt。 */
-export function buildTopicGuidePrompt(
-  state: NotebookState,
-  tag: string,
-  locale: "zh" | "en" | "ko" = "zh",
-): { prompt: string; questionCount: number } {
-  const matched = state.questions.filter((question) => questionInTopic(question, tag));
-  if (!matched.length) return { prompt: "", questionCount: 0 };
-  const wrongByQid = new Map<string, Attempt>();
-  for (const attempt of state.attempts) {
-    if (attempt.is_correct) continue;
-    const prev = wrongByQid.get(attempt.qid);
-    if (!prev || attempt.timestamp > prev.timestamp) wrongByQid.set(attempt.qid, attempt);
-  }
-  const ordered = [...matched].sort((left, right) =>
-    Number(wrongByQid.has(right.qid)) - Number(wrongByQid.has(left.qid))
-    || left.question_no - right.question_no,
-  ).slice(0, 12);
-  const samples = ordered.map((question, index) => {
-    const wrong = wrongByQid.get(question.qid);
-    const causes = wrong ? (state.knowledge.causes[wrong.attempt_id] ?? []) : [];
-    const lines = [
-      `${index + 1}. Stem: ${question.stem}`,
-      question.options.length ? `   Options: ${question.options.join(" | ")}` : "",
-      `   Answer: ${question.answer}`,
-      question.explain ? `   Explanation: ${question.explain}` : "",
-      wrong ? `   My wrong answer: ${wrong.student_answer}` : "",
-      causes.length ? `   Recorded causes: ${causes.join(", ")}` : "",
-    ].filter(Boolean);
-    return lines.join("\n");
-  }).join("\n\n");
-  const langInstruction = locale === "en"
-    ? "Write in concise, clear English Markdown."
-    : locale === "ko"
-      ? "간결하고 명확한 한국어 Markdown으로 작성하세요."
-      : "请用简洁清晰的中文 Markdown 输出。";
-  const prompt = [
-    `Topic: ${tag}`,
-    langInstruction,
-    "Based on the learner's questions and mistakes below, produce a study guide with 3 sections:",
-    "1. Core Concept (key rule / mental model)",
-    "2. Common Pitfalls (why these mistakes happen and how to avoid them)",
-    "3. Step-by-Step Checklist (short repeatable steps when solving similar problems)",
-    "Do not invent unrelated topics. Keep it practical and concise.",
-    "",
-    samples,
-  ].join("\n");
-  return { prompt, questionCount: ordered.length };
-}
-
-/** 将 AI 生成的讲解与避坑总结安全追加到知识点笔记末尾，绝不覆盖用户原有正文。 */
-export function appendGuideToNote(existing: string, guide: string, date: string, heading = "AI 错题讲解与避坑总结"): string {
-  const base = existing.trimEnd();
-  const body = guide.trim();
-  if (!body) return existing;
-  return `${base}\n\n## ${heading}（${date}）\n\n${body}\n`;
 }

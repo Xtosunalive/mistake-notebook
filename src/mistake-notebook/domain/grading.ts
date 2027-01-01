@@ -23,9 +23,13 @@ export function choiceKey(options: string[], answer: string, mode: "normal" | "e
   return normalizeChoice(answer);
 }
 
+export function canAutoGrade(question: Question | ParsedQuestion): boolean {
+  return question.type !== "subjective";
+}
+
 export function gradeAnswer(question: Question | ParsedQuestion, rawAnswer: string): GradeResult {
   const value = String(rawAnswer || "").trim();
-  if (!value) return { ok: false, skipped: true };
+  if (!value || !canAutoGrade(question)) return { ok: false, skipped: true };
 
   if (question.type === "single_choice") {
     return { ok: choiceKey(question.options, value) === choiceKey(question.options, question.answer), skipped: false };

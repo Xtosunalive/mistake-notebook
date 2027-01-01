@@ -6,7 +6,6 @@ import { topics } from "../domain/knowledge";
 import type { Attempt, Question } from "../types";
 import { escapeHtml } from "../utils";
 import { actionButton, linkButton } from "./components";
-import type { PageMetrics, PageState } from "./paging";
 
 export interface AnswerActions {
   collapsed: Set<string>;
@@ -56,12 +55,6 @@ export class LibraryAnswers {
     }
   }
 
-  metrics(rows: Question[], page: PageState, collapsed: Set<string>): PageMetrics {
-    const start = page.page * page.size;
-    const count = rows.slice(start, start + (page.size || 5)).filter(question => collapsed.has(`solve-${question.qid}`) || this.revealed.has(question.qid)).length;
-    return { row: 280, rowNarrow: 420, reserve: 108 - count * 220 };
-  }
-
   card(question: Question, number: string, context: string, collapsed: Set<string>): string {
     const id = `solve-${question.qid}`;
     const qid = escapeHtml(question.qid);
@@ -70,13 +63,13 @@ export class LibraryAnswers {
     const subjective = question.type === "subjective";
     const submit = subjective
       ? (!attempt
-          ? `${actionButton({ label: "答对了", variant: "subtle", className: "mn-correct-button", attrs: `data-lib-judge="true" data-lib-qid="${qid}"${draft.saving ? " disabled" : ""}` })}${actionButton({ label: "答错了", variant: "subtle", className: "mn-wrong-button", attrs: `data-lib-judge="false" data-lib-qid="${qid}"${draft.saving ? " disabled" : ""}` })}`
+          ? `${actionButton({ label: "标记答对", variant: "subtle", className: "mn-correct-button", attrs: `data-lib-judge="true" data-lib-qid="${qid}"${draft.saving ? " disabled" : ""}` })}${actionButton({ label: "标记答错", variant: "subtle", className: "mn-wrong-button", attrs: `data-lib-judge="false" data-lib-qid="${qid}"${draft.saving ? " disabled" : ""}` })}`
           : "")
       : actionButton({ label: draft.saving ? "提交中…" : "提交答案", variant: "primary",
           attrs: `data-lib-submit="${qid}"${draft.value.trim() && !draft.saving && !attempt ? "" : " disabled"}` });
     const reveal = !draft.attempt
       ? subjective
-        ? actionButton({ label: "查看参考答案", variant: "subtle", attrs: `data-lib-reveal="${qid}"` })
+        ? actionButton({ label: this.revealed.has(question.qid) ? "隐藏参考答案" : "查看参考答案", variant: "subtle", attrs: `data-lib-reveal="${qid}"` })
         : question.explain
           ? actionButton({ label: "解析", variant: "subtle", attrs: `data-lib-reveal="${qid}"` })
           : ""
@@ -84,6 +77,7 @@ export class LibraryAnswers {
     const result = attempt ? {
       answer: attempt.student_answer,
       correct: attempt.is_correct,
+      manual: attempt.judge_mode === "manual_mark",
       tagsHtml: tagsHtml(question),
       schedule: attempt.due_after ? t("下次复习：{date}", { date: attempt.due_after }) : t("已记录作答"),
     } : undefined;

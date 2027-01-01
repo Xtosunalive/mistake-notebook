@@ -84,7 +84,7 @@ export class TopicQuestions {
   }
 
   private renderPage(): void {
-    const slice = paginate(this.rows, this.pageState, this.list, { row: 56, rowNarrow: 74, reserve: 100 });
+    const slice = paginate(this.rows, this.pageState);
     this.list.empty();
     this.pager.innerHTML = slice.pages > 1 ? pagerHtml("data-topic-page", slice) : "";
     if (!slice.total) {

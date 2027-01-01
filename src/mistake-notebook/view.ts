@@ -1054,7 +1054,7 @@ export class MistakeNotebookView extends ItemView {
   }
 
   private submitDraftReviewAnswer(question: Question): void {
-    if (!this.reviewSession || this.reviewSession.submitted) return;
+    if (!this.reviewSession || this.reviewSession.submitted || question.type === "subjective") return;
     const submittedAnswer = (this.reviewSession.drafts[question.qid] || "").trim();
     if (!submittedAnswer) {
       new Notice(t("请先作答"));
@@ -1127,6 +1127,7 @@ export class MistakeNotebookView extends ItemView {
       }
       return true;
     }
+    if (question.type === "subjective") return true;
     if (fromTextAnswer) {
       if (key === "Enter") {
         evt.preventDefault();
@@ -1189,7 +1190,7 @@ export class MistakeNotebookView extends ItemView {
     const choiceHint = question.type === "single_choice"
       ? `<span class="mn-session-hint-group"><kbd class="mn-kbd">A</kbd><span>–</span><kbd class="mn-kbd">D</kbd><span>${t("选择")}</span></span>`
       : "";
-    const enterHint = `<span class="mn-session-hint-group"><kbd class="mn-kbd">⏎</kbd><span>${submitted ? (extra ? t("返回") : isLast ? t("完成") : t("下一题")) : t("提交")}</span></span>`;
+    const enterHint = question.type === "subjective" && !submitted ? "" : `<span class="mn-session-hint-group"><kbd class="mn-kbd">⏎</kbd><span>${submitted ? (extra ? t("返回") : isLast ? t("完成") : t("下一题")) : t("提交")}</span></span>`;
     const escHint = `<span class="mn-session-hint-group"><kbd class="mn-kbd">Esc</kbd><span>${extra ? t("返回") : t("结束")}</span></span>`;
     const subjective = question.type === "subjective";
     const revealed = subjective && this.reviewRevealedQid === question.qid;
@@ -1658,7 +1659,7 @@ export class MistakeNotebookView extends ItemView {
       const listEmpty = narrowed
         ? emptyState(t("没有匹配的错题"), "", actionButton({ label: t("清空筛选"), variant: "subtle", size: "sm", attrs: "data-home-search-clear" }))
         : `<div class="mn-side-empty mn-padded">${this.bankStatus === "mastered" ? t("还没有已掌握的题。") : this.bankStatus === "archived" ? t("还没有已归档的题。") : t("没有符合条件的题目。")}</div>`;
-      const slice = paginate(rows, this.homePager, list, { row: 75, rowNarrow: 98, reserve: 56 });
+      const slice = paginate(rows, this.homePager);
       list.innerHTML = rows.length ? slice.items.map(({ card, question }) => {
         const links = index.links.get(card.qid) || [];
         const link = links[0];
@@ -1823,7 +1824,7 @@ export class MistakeNotebookView extends ItemView {
   }
 
   /** 知识点学习卡统一入口：四个来处只提供上下文，内容与动作都在共享弹窗里。 */
-  private openLearning(entry: Omit<LearningEntry, "state" | "readTopicNote" | "createNote" | "adoptNote" | "onPractice" | "onDetail" | "isStale">): void {
+  private openLearning(entry: Omit<LearningEntry, "state" | "readTopicNote" | "createNote" | "adoptNote" | "appendTopicGuide" | "resolveTopicNote" | "onPractice" | "onDetail" | "isStale">): void {
     const folder = this.store.dataFolder;
     const revision = this.store.stateRevision;
     const session = this.reviewSession;
@@ -1834,7 +1835,9 @@ export class MistakeNotebookView extends ItemView {
       state: snapshot,
       readTopicNote: path => this.store.readTopicNote(path),
       createNote: (path, content) => this.store.createTopicNote(path, content),
-      adoptNote: (path, filePath) => this.store.adoptTopicNote(path, filePath),
+      adoptNote: (path, filePath, snapshot) => this.store.adoptTopicNote(path, filePath, snapshot),
+      appendTopicGuide: (snapshot, guide, date) => this.store.appendTopicGuide(snapshot, guide, date),
+      resolveTopicNote: snapshot => this.store.resolveTopicNote(snapshot),
       isStale: () => folder !== this.store.dataFolder || revision !== this.store.stateRevision,
       onPractice: extraPractice ? undefined : (item) => {
         if (session && session !== this.reviewSession) return;
@@ -1856,7 +1859,9 @@ export class MistakeNotebookView extends ItemView {
       state: snapshot,
       readTopicNote: path => this.store.readTopicNote(path),
       createNote: (path, content) => this.store.createTopicNote(path, content),
-      adoptNote: (path, filePath) => this.store.adoptTopicNote(path, filePath),
+      adoptNote: (path, filePath, snapshot) => this.store.adoptTopicNote(path, filePath, snapshot),
+      appendTopicGuide: (snapshot, guide, date) => this.store.appendTopicGuide(snapshot, guide, date),
+      resolveTopicNote: snapshot => this.store.resolveTopicNote(snapshot),
       isStale: () => folder !== this.store.dataFolder || revision !== this.store.stateRevision,
       onPractice: (item) => {
         closeManager();
@@ -2046,7 +2051,7 @@ export class MistakeNotebookView extends ItemView {
     const classified = plan.accepted.filter(row => topics(row.existing?.tags ?? row.labels).length).length;
     const missing = plan.accepted.length - classified;
     const coverage = missing ? `<p class="mn-topic-hint">${t("{count} 题未分类，可在题库补充知识点。", { count: missing })}</p>` : "";
-    const warnings = [...parsed.warnings, ...plan.warnings];
+    const warnings = [...parsed.warnings, ...plan.warnings, ...plan.blocked];
     const warningHtml = warnings.length ? '<div class="mn-import-notice">' + escapeHtml(warnings.join(semiSep())) + "</div>" : "";
     const missingAnswerCount = parsed.items.filter((item) => !item.answer.trim()).length;
     const hasValidItems = parsed.items.length > 0 && !parsed.error;
@@ -2061,7 +2066,7 @@ export class MistakeNotebookView extends ItemView {
     const stepper = stepLabels.map((label, index) => {
       const step = index + 1;
       const state = step === this.importStep ? "is-current" : step < this.importStep ? "is-complete" : "";
-      const disabled = (step > 1 && !hasValidItems) || (step === 3 && missingAnswerCount > 0);
+      const disabled = (step > 1 && !hasValidItems) || (step === 3 && (missingAnswerCount > 0 || plan.blocked.length > 0));
       return `<button class="mn-import-step ${state}" type="button" data-import-step="${step}" ${disabled ? "disabled" : ""}><span>${step}</span><strong>${label}</strong></button>`;
     }).join('<span class="mn-import-step-divider" aria-hidden="true"></span>');
     const isJsonFormat = this.importFormat === "json";
@@ -2095,7 +2100,7 @@ export class MistakeNotebookView extends ItemView {
       <div id="mn-import-preview">${this.importPreviewHtml(plan.rows)}</div>
       ${warningHtml}
       ${missingAnswerCount ? `<div class="mn-import-notice mn-import-notice-warning">${t("有 {count} 题缺少标准答案，补齐后才能导入。", { count: missingAnswerCount })}</div>` : ""}
-      <div class="mn-import-actions">${actionButton({ label: t("返回修改"), variant: "subtle", attrs: 'id="mn-import-edit"' })}${actionButton({ label: t("下一步"), variant: "primary", attrs: `id="mn-import-confirm"${missingAnswerCount ? " disabled" : ""}` })}</div>
+      <div class="mn-import-actions">${actionButton({ label: t("返回修改"), variant: "subtle", attrs: 'id="mn-import-edit"' })}${actionButton({ label: t("下一步"), variant: "primary", attrs: `id="mn-import-confirm"${missingAnswerCount || plan.blocked.length ? " disabled" : ""}` })}</div>
     `;
     const confirmContent = `
       ${coverage}
@@ -2108,7 +2113,7 @@ export class MistakeNotebookView extends ItemView {
         </div>
       </div>
       ${warningHtml}
-      <div class="mn-import-actions">${actionButton({ label: t("上一步"), variant: "subtle", attrs: 'id="mn-import-review"' })}${actionButton({ label: t("导入卷子"), variant: "primary", attrs: `id="mn-import-commit"${!hasValidItems || missingAnswerCount ? " disabled" : ""}` })}</div>
+      <div class="mn-import-actions">${actionButton({ label: t("上一步"), variant: "subtle", attrs: 'id="mn-import-review"' })}${actionButton({ label: t("导入卷子"), variant: "primary", attrs: `id="mn-import-commit"${!hasValidItems || missingAnswerCount || plan.blocked.length ? " disabled" : ""}` })}</div>
     `;
     const stepContent = this.importStep === 1 ? prepareContent : this.importStep === 2 ? previewContent : confirmContent;
     const importControls = this.importStep === 1 ? `
@@ -2562,6 +2567,7 @@ export class MistakeNotebookView extends ItemView {
       }
     }
     if (!this.bodyEl || token !== this.vaultRenderToken || this.activeTab !== "vault") return;
+    const deletedFolder = this.store.dataFolder;
     let deletedPapers: Array<DeletedPaperRecord & { plan: DeletedPaperRestorePlan }> = [];
     let deletedError = "";
     if (this.vaultMode === "deleted") {
@@ -2601,21 +2607,13 @@ export class MistakeNotebookView extends ItemView {
     const needsPaper = this.vaultMode === "paper" || this.vaultMode === "notebook";
     const questionQids = new Set(this.state.questions.map((question) => question.qid));
     const orphanAttempts = this.state.attempts.filter((attempt) => !questionQids.has(attempt.qid)).length;
-    const pruneButton = this.vaultMode === "attempts"
-      ? actionButton({
-          label: orphanAttempts ? t("清理无对应题目的历史作答（{count}）", { count: orphanAttempts }) : t("清理无对应题目的历史作答"),
-          variant: "subtle",
-          size: "sm",
-          attrs: orphanAttempts ? 'id="mn-vault-prune"' : 'id="mn-vault-prune" disabled',
-        })
-      : "";
     const backupScope = (() => {
       switch (this.vaultMode) {
         case "paper_links": return t("{papers} 份卷子，{links} 条卷题关联", { papers: this.state.papers.length, links: this.state.paper_links.length });
         case "questions": return t("{count} 道题目", { count: this.state.questions.length });
         case "knowledge": return t("{topics} 个知识点，{notes} 篇笔记，{causes} 次错因", { topics: (this.state.knowledge.topics ?? []).length, notes: (this.state.knowledge.notes ?? []).length, causes: Object.keys(this.state.knowledge.causes).length });
         case "cards": return t("{count} 条复习计划", { count: this.state.cards.length });
-        case "attempts": return t("{total} 条作答，{orphans} 条待清理", { total: this.state.attempts.length, orphans: orphanAttempts });
+        case "attempts": return t("{total} 条作答，{orphans} 条已无对应题目", { total: this.state.attempts.length, orphans: orphanAttempts });
         case "daily_log": return t("{count} 天统计", { count: Object.keys(this.state.daily_log).length });
         case "papers": return t("{count} 份卷子", { count: this.state.papers.length });
         case "config": return t("1 份复习设置");
@@ -2657,7 +2655,7 @@ export class MistakeNotebookView extends ItemView {
       title: t("数据文件"),
       collapsed: this.collapsedCards.has("vault-card"),
       className: "mn-vault-card",
-      body: `<div class="mn-vault-toolbar"><div class="mn-vault-modes">${modes.map(([mode, label]) => actionButton({ label: t(label), variant: this.vaultMode === mode ? "primary" : "subtle", attrs: `data-vault-mode="${mode}"` })).join("")}</div>${pruneButton}${needsPaper && this.state.papers.length ? this.dropdownHtml({
+      body: `<div class="mn-vault-toolbar"><div class="mn-vault-modes">${modes.map(([mode, label]) => actionButton({ label: t(label), variant: this.vaultMode === mode ? "primary" : "subtle", attrs: `data-vault-mode="${mode}"` })).join("")}</div>${needsPaper && this.state.papers.length ? this.dropdownHtml({
         id: "mn-vault-paper",
         label: t("选择卷子"),
         value: this.vaultPaperId,
@@ -2670,23 +2668,6 @@ export class MistakeNotebookView extends ItemView {
     this.bind("[data-vault-mode]", "click", (element) => {
       this.vaultMode = element.dataset.vaultMode as VaultMode;
       this.renderVault();
-    });
-    this.bindOne("#mn-vault-prune", "click", () => {
-      if (!orphanAttempts) {
-        new Notice(t("没有无对应题目的历史作答"));
-        return;
-      }
-      new ConfirmActionModal(
-        this.app,
-        t("清理无对应题目的历史作答？"),
-        t("可先取消并点上方「复制备份」保存当前作答记录。将删除 {count} 条找不到对应题目的作答记录，重算每日统计并移除对应的逐次错因；此操作无法撤销。", { count: orphanAttempts }),
-        t("清理作答"),
-        () => this.store.pruneOrphanAttempts().then(async (removed) => {
-          new Notice(t("已清理 {count} 条无对应题目的历史作答", { count: removed }));
-          await this.reload();
-        }),
-        true,
-      ).open();
     });
     this.bindDropdown("mn-vault-paper", (value) => {
       this.vaultPaperId = value;
@@ -2729,7 +2710,7 @@ export class MistakeNotebookView extends ItemView {
         t("恢复「{title}」？", { title: record.paper.title }),
         t("将新增 {paper} 份卷子、{questions} 道题、{links} 条关联、{cards} 张复习卡；{unchanged} 条已有数据保持不变。只写题库登记和恢复登记，不覆盖任何冲突内容，也不修改或重建原卷。", { paper: record.plan.paper.added, questions: record.plan.questions.added, links: record.plan.paper_links.added, cards: record.plan.cards.added, unchanged }),
         t("恢复卷子"),
-        () => this.store.restoreDeletedPaper(record).then(async (result) => {
+        () => this.store.restoreDeletedPaper(record, deletedFolder).then(async (result) => {
           new Notice(t("已恢复 {paper} 份卷子、{questions} 道题、{links} 条关联、{cards} 张复习卡；{unchanged} 条保持不变", { paper: result.paper, questions: result.questions, links: result.paper_links, cards: result.cards, unchanged: result.unchanged }));
           await this.reload();
         }),

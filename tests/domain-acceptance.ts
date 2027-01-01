@@ -40,7 +40,7 @@ import {
 import { displayAnswer, generateNotebookMarkdown, generatePaperMarkdown, generatePracticePackageMarkdown, questionHeading } from "../src/mistake-notebook/adapters/markdown";
 import { DEFAULT_REVIEW_CONFIG } from "../src/mistake-notebook/settings";
 import type { Attempt, Card, Knowledge, NotebookState, Paper, Question, RoundLog } from "../src/mistake-notebook/types";
-import { addDays, emptyState, hash16, joinPath, pruneOrphanAttempts, rebuildDailyLog, reconcileMissingPapers, safeFileName, stemKey, stripBom } from "../src/mistake-notebook/utils";
+import { addDays, emptyState, hash16, joinPath, questionDisplayTitle, rebuildDailyLog, reconcileMissingPapers, safeFileName, stemKey, stripBom } from "../src/mistake-notebook/utils";
 import {
   analysisStats,
   notePreview,
@@ -736,7 +736,48 @@ test("原卷源文件缺失时同步清理卷子、关联与孤立题目卡片",
   assert.deepEqual(state.paper_links.map((link) => link.paper_id), ["p2"]);
 });
 
-test("每日统计可由流水重建，孤儿清理移除无题作答与逐次错因", () => {
+test("列表题干图片替换为别名或图片占位", () => {
+  assert.equal(questionDisplayTitle("![[img.png]]下列说法正确的是"), `图片 下列说法正确的是`);
+  assert.equal(questionDisplayTitle("题干 ![[pic.png|示意图]] 继续"), "题干 示意图 继续");
+  assert.equal(questionDisplayTitle("普通题干描述。"), "普通题干描述。");
+  assert.equal(questionDisplayTitle("前文 ![123](a.png) 后文"), `前文 图片 后文`);
+  assert.equal(questionDisplayTitle("题干 ![[shot.png|200x100]] 后续"), "题干 图片 后续");
+});
+
+test("主观题判分跳过、显式填空退出与单选主观冲突拒绝", () => {
+  const subjective = prepareQuestion({
+    stem: "简述并联电阻的计算方法。",
+    answer: "先算并联电阻，再算串联电阻。",
+    options: [],
+    explain: "",
+    tags: ["物理"],
+    type: "subjective",
+  });
+  assert.equal(subjective.type, "subjective");
+  assert.equal(gradeAnswer(subjective, "先算并联电阻").skipped, true);
+
+  const fill = prepareQuestion({
+    stem: "请完成推导：并联总电阻的倒数等于各支路电阻倒数之和，即 1/R = ______（写出完整公式并说明）。",
+    answer: "1/R1 + 1/R2",
+    options: [],
+    explain: "",
+    tags: ["物理"],
+    type: "fill_blank",
+  });
+  assert.equal(fill.type, "fill_blank");
+
+  const conflicted = prepareQuestion({
+    stem: "1 + 1 = ?",
+    answer: "A",
+    options: ["A. 2", "B. 3"],
+    explain: "",
+    tags: ["数学"],
+    type: "subjective",
+  });
+  assert.equal(conflicted.type, "single_choice");
+});
+
+test("每日统计重建保留全部作答", () => {
   const state = emptyState();
   state.questions = [
     { qid: "q1", question_no: 1, title: "t", type: "fill_blank", stem: "s1", stem_key: "k1", options: [], answer: "a", explain: "", tags: ["语法"] },
@@ -752,12 +793,8 @@ test("每日统计可由流水重建，孤儿清理移除无题作答与逐次�
     "2026-12-23": { attempts: 2, correct: 1, wrong: 1 },
     "2026-12-24": { attempts: 1, correct: 0, wrong: 1 },
   });
-  const result = pruneOrphanAttempts(state);
-  assert.equal(result.removedCount, 2);
-  assert.deepEqual(state.attempts.map((attempt) => attempt.qid), ["q1"]);
-  assert.deepEqual(state.daily_log, { "2026-12-23": { attempts: 1, correct: 1, wrong: 0 } });
-  assert.deepEqual(Object.keys(state.knowledge.causes), ["q1-2026-12-23T09:00:00.000Z"]);
-  assert.equal(pruneOrphanAttempts(state).removedCount, 0);
+  assert.equal(state.attempts.length, 3);
+  assert.equal(Object.keys(state.knowledge.causes).length, 2);
 });
 
 test("只读对账现算真身与派生差额", () => {
@@ -1631,7 +1668,22 @@ test("K08 稳定 ID：旧库迁移、frontmatter 解析、对账冲突与移动�
   });
   assert.ok(conflicts.some(conflict => conflict.kind === "target_exists" && conflict.path === "知识点/英语/语法/现在.md"));
   assert.ok(!conflicts.some(conflict => conflict.path === "知识点/英语/时态/现在.md"), "身份匹配的标准位置源笔记可以随移动迁移");
-
+  const resumedNotes = new Set(["知识点/英语/语法/现在.md"]);
+  const resumed = planKnowledgeChangeNotes(parentState, { kind: "move", from: "英语/时态", to: "英语/语法" }, resumedNotes, {
+    scanned: [{ file_path: "知识点/英语/语法/现在.md", note_id: "n_child", topic_id: "top_2", topic_path: "英语/时态/现在" }],
+  });
+  assert.deepEqual(resumed, [], "中止后目标已按身份写入时，同一移动可以安全重试");
+  const duplicateId = planKnowledgeChangeNotes(parentState, { kind: "move", from: "英语/时态", to: "英语/语法" }, resumedNotes, {
+    scanned: [
+      { file_path: "知识点/英语/语法/现在.md", note_id: "n_child", topic_id: "top_2", topic_path: "英语/时态/现在" },
+      { file_path: "知识点/英语/语法/现在 副本.md", note_id: "n_child", topic_id: "top_2", topic_path: "英语/时态/现在" },
+    ],
+  });
+  assert.ok(duplicateId.some(conflict => conflict.kind === "target_exists"), "同一笔记ID出现副本时仍要阻断");
+  const reusedOld = planKnowledgeChangeNotes(parentState, { kind: "move", from: "英语/时态", to: "英语/语法" }, new Set([...resumedNotes, "知识点/英语/时态/现在.md"]), {
+    scanned: [{ file_path: "知识点/英语/语法/现在.md", note_id: "n_child", topic_id: "top_2", topic_path: "英语/时态/现在" }],
+  });
+  assert.ok(reusedOld.some(conflict => conflict.kind === "target_exists"), "旧路径仍被占用时不得视为已完成");
   const mergeWithoutTargetNote = planKnowledgeChangeNotes(parentState, { kind: "merge", from: "英语/时态/现在", to: "英语/时态/过去" }, existingNotes, {
     scanned: [{ file_path: "知识点/英语/时态/现在.md", note_id: "n_child", topic_id: "top_2", topic_path: "英语/时态/现在" }],
   });

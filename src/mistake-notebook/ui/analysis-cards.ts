@@ -9,7 +9,7 @@ import type { NotebookState } from "../types";
 import { getLocale, t } from "../i18n";
 import { addDays, escapeHtml, questionDisplayTitle } from "../utils";
 import { collapsibleCard, iconButton, searchBox, taskRow } from "./components";
-import { applyPagerClick, pagerHtml, paginate, type PageMetrics, type PageState } from "./paging";
+import { applyPagerClick, pagerHtml, paginate, type PageState } from "./paging";
 
 interface CardContext {
   state: NotebookState;
@@ -21,8 +21,6 @@ interface CardContext {
   clearDay: () => void;
 }
 
-const WEAK_METRICS: PageMetrics = { row: 42, rowNarrow: 42, reserve: 68 };
-const PRIORITY_METRICS: PageMetrics = { row: 74, rowNarrow: 96, reserve: 68 };
 
 export function analysisDayLabel(date: string): string {
   const parts = date.split("-");
@@ -139,7 +137,7 @@ export class AnalysisCards {
     const render = () => {
       const query = this.query.trim().toLowerCase();
       const filtered = query ? tags.filter(item => item.tag.toLowerCase().includes(query)) : tags;
-      const slice = paginate(filtered, this.tagState, results, WEAK_METRICS);
+      const slice = paginate(filtered, this.tagState);
       const list = slice.items.map(item => weakRow(item, counts.get(item.tag) ?? 0)).join("");
       const empty = tags.length
         ? t("没有匹配的知识点")
@@ -286,7 +284,7 @@ export class AnalysisCards {
     let pageSize = this.priorityState.size;
     const render = () => {
       const group = groups[this.bucket];
-      const slice = paginate(group, this.priorityState, results, PRIORITY_METRICS);
+      const slice = paginate(group, this.priorityState);
       pageSize = slice.size;
       const list = slice.items.map(row => priorityRow(row)).join("");
       const body = list

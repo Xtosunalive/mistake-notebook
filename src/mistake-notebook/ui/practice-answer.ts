@@ -22,7 +22,7 @@ function answerRows(state: NotebookState, session: PracticeSession) {
     const question = row.entry?.question;
     const choice = question?.type === "single_choice";
     const display = choice ? practiceChoice(question, value) : value;
-    const status: Filter = row.attempt ? "done" : row.problem ? "invalid"
+    const status: Filter = row.readOnly ? "readonly" : row.attempt ? "done" : row.problem ? "invalid"
       : draft?.conflicts.has(qid) || (choice && value && !display) || value.trim() === "______" ? "check"
       : value.trim() ? "ready" : "pending";
     return { ...row, qid, value, display, status };
@@ -85,7 +85,7 @@ export function renderPractice(root: HTMLElement, state: NotebookState, session:
       const active = draft?.current === row.qid;
       return button(`${row.heading}　${escapeHtml(filterLabel(row.status))}`, `data-number="${row.heading}" aria-pressed="${active}"`, active);
     });
-    const complete = rows.every(row => row.attempt);
+    const complete = rows.filter(row => !row.readOnly).every(row => row.attempt);
     let submit = button(escapeHtml(t("提交答案（{count} 题）", { count: ready.length })), "data-submit" + (blocked || !ready.length ? " disabled" : ""), true);
     if (complete) submit = button("打开重练解析卷", "data-answers" + (blocked ? " disabled" : ""), true);
     else if (!ready.length && next && current()?.attempt && !blocked) submit = button(escapeHtml(t("继续补录 {heading}", { heading: next.heading })), "data-continue", true);
@@ -94,7 +94,7 @@ export function renderPractice(root: HTMLElement, state: NotebookState, session:
       <div class="mn-button-row">${counts.join("")}</div>
       <div class="mn-button-row">
         ${draft?.canUndo ? linkButton({ label: "撤销上一步", attrs: "data-undo" }) : ""}
-        ${draft?.dirty ? linkButton({ label: "放弃修改", attrs: "data-discard" }) : ""}${submit}
+        ${draft?.dirty ? linkButton({ label: "放弃修改", attrs: "data-discard" }) : ""}${rows.every(row => row.readOnly) ? `<span>${escapeHtml(t("无可自动判分题"))}</span>` : ""}${submit}
       </div></div><div class="mn-button-row mn-practice-numbers" role="group" aria-label="${escapeHtml(t("题号"))}">${tiles.join("")}</div>`;
     const numbers = controls.querySelector<HTMLElement>(".mn-practice-numbers");
     const active = numbers.querySelector<HTMLElement>('[aria-pressed="true"]');
@@ -106,12 +106,12 @@ export function renderPractice(root: HTMLElement, state: NotebookState, session:
   function card() {
     const row = current();
     if (!row || !visible.length) return emptyState(t("没有符合当前筛选的题目"), "", button("清除筛选", 'data-filter="all"'));
-    const { entry, attempt, heading, problem, qid, display, value } = row;
+    const { entry, attempt, heading, problem, qid, display, value, readOnly } = row;
     const index = visible.indexOf(row);
     const move = (n: number, label: string) => button(label, `data-move="${n}"${visible[index + n] ? "" : " disabled"}`);
     const conflict = draft.conflicts.get(qid);
     const tools = `<div class="mn-notebook-head">${move(-1, "上一题")}
-      ${!attempt && !problem && conflict === undefined ? linkButton({ label: "清除作答", attrs: "data-clear" }) : ""}
+      ${!attempt && !problem && !readOnly && conflict === undefined ? linkButton({ label: "清除作答", attrs: "data-clear" }) : ""}
       ${move(1, "下一题")}</div>`;
     const manual = attempt?.judge_mode === "manual_mark";
     const recorded = manual && /^\[独立勾[对错]\]$/.test(attempt.student_answer) ? t("未记录") : attempt?.student_answer;
@@ -125,7 +125,7 @@ export function renderPractice(root: HTMLElement, state: NotebookState, session:
       button(escapeHtml(t("{label}：{answer}", { label, answer: answer ? answerText(entry.question, answer) : t("（空白）") })), `data-resolve="${side}"`);
     const fileValue = draft.base.get(qid);
     let note = !attempt && fileValue ? `<div class="mn-page-meta">${escapeHtml(t("重练卷已填：{value}", { value: fileValue }))}</div>` : "";
-    if (conflict !== undefined) {
+    if (conflict !== undefined && !readOnly) {
       note = `<div role="alert" class="mn-stack">${escapeHtml(t("两处作答不同，选择要保留的答案。"))}
         ${resolve(t("重练卷中填写"), "file", conflict)}${resolve(t("本页填写"), "local", value)}</div>`;
     } else if (row.status === "check") {
@@ -134,7 +134,7 @@ export function renderPractice(root: HTMLElement, state: NotebookState, session:
     const id = "practice-" + qid;
     const statusLabel = t(filters[row.status] as "全部" | "未作答" | "未提交" | "已提交" | "需核对" | "失效");
     return renderAnswerCard({
-      question: entry.question, groupName, value: display, locked: session.busy || conflict !== undefined,
+      question: entry.question, groupName, value: display, locked: session.busy || conflict !== undefined, hideInput: readOnly, reveal: readOnly,
       header: { kind: "library", id, collapsed: actions.collapsed.has(id), number: heading,
         sourceAction: linkButton({ label: "定位原题", attrs: `data-locate-source title="${escapeHtml(t("在题库中定位原卷题目"))}"` }),
         context: `${entry.paper.title} Q${row.item.order}　${statusLabel}` },
@@ -222,16 +222,19 @@ export function renderPractice(root: HTMLElement, state: NotebookState, session:
       const pending = rows.filter(row => row.status === "pending");
       const hidden = ready.filter(row => !visible.includes(row)).length;
       const count = (status: Filter) => rows.filter(row => row.status === status).length;
+      const gradable = rows.filter(row => !row.readOnly);
       const sep = t("、");
       const detail = t("「{title}」共 {total} 题。本次提交 {ready} 题（{readyList}）。", {
         title: practiceTitle(pack),
-        total: rows.length,
+        total: gradable.length,
         ready: ready.length,
         readyList: ready.map(row => row.heading).join(sep),
       })
         + (hidden ? t("其中 {hidden} 题在当前筛选之外。", { hidden }) : "")
         + (pending.length ? t("{pendingList} 可稍后补录。", { pendingList: pending.map(row => row.heading).join(sep) }) : "")
-        + t("已提交 {done} 题，失效 {invalid} 题。提交后自动判分，已交答案不能修改。", { done: count("done"), invalid: count("invalid") });
+        + (gradable.length
+          ? t("已提交 {done} 题，失效 {invalid} 题。提交后自动判分，已交答案不能修改。", { done: count("done"), invalid: count("invalid") })
+          : t("无可自动判分题"));
       session.submit(ready.map(row => ({ qid: row.qid, answer: row.value.trim() })), detail);
       return;
     }

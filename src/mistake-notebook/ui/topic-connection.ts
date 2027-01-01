@@ -15,6 +15,7 @@ export class TopicConnectionModal extends AppModal {
     this.setFrame({
       header: `<h2 class="mn-app-modal-title">${escapeHtml(t("模型设置"))}</h2>`,
       body: `<p>${escapeHtml(t("分析时会向此接口发送题目标识、题干、选项、标准答案、解析和知识点。"))}</p>
+        <p>${escapeHtml(t("知识点讲解仅在你主动点击时发送当前知识点及最多 12 道该知识点错题的题干、选项、参考答案和解析，不含个人错答与错因；库内图片不会发送，外部链接仅在你主动查看时通过 HTTPS 访问。"))}</p>
         <div class="mn-model-presets">
           <span class="mn-model-presets-label">${escapeHtml(t("快捷填入："))}</span>
           ${actionButton({ label: "本地 Ollama", variant: "subtle", size: "sm", attrs: 'data-preset="ollama"' })}
