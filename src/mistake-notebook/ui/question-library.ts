@@ -181,7 +181,7 @@ export class QuestionLibrary {
     const top = root.createDiv({ cls: "mn-library-top" });
     const scopeLabel = pack ? practiceTitle(pack) : byPaper ? paper?.title || t("全部卷子") : t("全部卷子");
     const scopeCount = pack?.items.length ?? scopeQuestions.length;
-    top.innerHTML = `<div class="mn-page-head mn-library-page-head"><h1>${escapeHtml(t("题库"))}</h1><div class="mn-library-coverage">${iconButton({ label: "新增题目", icon: "plus", attrs: "data-new-question" })}</div></div>
+    top.innerHTML = `<div class="mn-library-page-head"><div class="mn-library-coverage">${iconButton({ label: "新增题目", icon: "plus", attrs: "data-new-question" })}</div></div>
       <div class="mn-library-bar">
         ${scopeButton(scopeLabel, scopeCount)}
         ${filterPopover({
