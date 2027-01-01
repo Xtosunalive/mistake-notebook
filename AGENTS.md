@@ -15,6 +15,10 @@ Issue（定边界） → 独立分支 + Conventional Commits（干活） → PR�
   - `feat!:` 不兼容变更（升主版本 `1.0.0 → 2.0.0`）
   - `chore:` / `docs:` / `test:` / `ci:` 工程杂项、文档、测试与 CI（不触发发版）
 - **合并与发版**：AI 只推分支开 PR，由用户在 GitHub 统一用 **Squash and merge** 合并；合入 `main` 后由 `release-please` 自动维护 `package.json`、`manifest.json`、`CHANGELOG.md`、Git Tag 与 GitHub Release。
+- **开发机默认工作流（避免空转与测到旧包）**：
+  - **主目录优先**：常规需求直接在主目录拉分支开发（1 需求 = 1 分支 + 1 PR，不强拆强依赖串行包），仅在明确并行多任务时才开外部 worktree。
+  - **构建即同步**：`npm run dev` / `npm run build` / `npm run verify` 会自动将 `main.js`、`styles.css`、`manifest.json` 同步到本仓 `obsidian-sample-vault/.obsidian/plugins/mistake-notebook/`（不动 `data.json`）；AI 交付前必须确认示例库已是最新构建，开发机不要求用户从 GitHub Releases 下载安装。
+  - **合后即收尾**：PR 合并后及时将主目录切回 `main` 拉取最新代码，并清理已合入的临时分支与 worktree。
 - **看板与脱敏纪律**：
   - 严禁 `gh issue close` 或在 commit / PR 中写 `fixes/closes/resolves #N`（只写 `#N`）。
   - 零本机绝对路径、零密钥、零真实个人笔记内容入库。
