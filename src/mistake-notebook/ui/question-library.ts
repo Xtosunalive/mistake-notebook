@@ -2,7 +2,7 @@ import { App, Notice } from "obsidian";
 import { paperQuestionIds, practiceRows, type PracticeInspection } from "../domain/practice-package";
 import { practiceTitle, scopeButton, ScopePicker } from "./library-scope";
 import type { PracticeSession } from "./practice-session";
-import { renderPractice } from "./practice-answer";
+import { renderPractice, renderPracticeReturn, type SourceActions } from "./practice-answer";
 import type { TopicAnalysis } from "../adapters/topic-analysis";
 import { belongsTo, catalog, topicBranches, topics, UNCLASSIFIED } from "../domain/knowledge";
 import { tagQueueItems, type ReviewSessionItem } from "../domain/review-queue";
@@ -22,8 +22,7 @@ const filters = { all: "全部", missing: "未分类", fresh: "未作答", wrong
 type Filter = keyof typeof filters;
 const ROW_METRICS: PageMetrics = { row: 73, rowNarrow: 112, reserve: 56 };
 
-interface LibraryActions extends AnswerActions {
-  reconcile: () => void;
+interface LibraryActions extends AnswerActions, SourceActions {
   analysis: TopicAnalysis;
   hydrate: (root: HTMLElement) => void;
   manage: () => void;
@@ -86,7 +85,7 @@ export class QuestionLibrary {
       const current = () => session.isActive && !session.busy && session.answering === answering
         && this.scopeId === scope && session.pack?.id === pack?.id && root.isConnected && root.querySelector("[data-scope]");
       new ScopePicker(app, {
-        state, counts: paperQuestions,
+        state, counts: paperQuestions, paperId: byPaper ? paper.id : "",
         inspect: actions.inspectPacks, dirty: choice => session.hasDraft(choice),
         reconcile: () => { if (current()) actions.reconcile(); },
       }, choice => {
@@ -208,6 +207,7 @@ export class QuestionLibrary {
         </div>
       </div>`;
     top.querySelector<HTMLButtonElement>("[data-new-question]").onclick = () => this.beforeLeave(app, () => actions.edit());
+    renderPracticeReturn(root, top, session, next => this.beforeLeave(app, next));
     const missing = ordered.filter(row => !row.entry);
     if (session.problem || missing.length) {
       const notice = top.createDiv({ cls: "mn-operation-notice" });
@@ -306,8 +306,9 @@ export class QuestionLibrary {
       const scrollTop = results.closest<HTMLElement>(".mn-body")?.scrollTop ?? 0;
       const rowMetrics = { ...ROW_METRICS, reserve: ROW_METRICS.reserve + scrollTop };
       let slice = paginate(listed, this.pageState, results, rowMetrics);
-      if (this.focusQid) {
-        const index = rows.findIndex(question => question.qid === this.focusQid);
+      const focusId = this.focusQid;
+      if (focusId) {
+        const index = rows.findIndex(question => question.qid === focusId);
         this.focusQid = "";
         if (index >= 0) {
           this.pageState.page = Math.floor(index / this.pageState.size);
@@ -356,6 +357,12 @@ export class QuestionLibrary {
       });
       const practicePoint = due.length ? actionButton({ label: `练这个知识点待复习（${due.length} 题）`, variant: "primary", attrs: "data-practice-point" }) : "";
       results.innerHTML = practicePoint + table + batch;
+      if (focusId) {
+        const row = Array.from(results.querySelectorAll<HTMLElement>("[data-notebook-qid]"))
+          .find(element => element.dataset.notebookQid === focusId);
+        row?.querySelector<HTMLElement>("[data-detail]")?.focus({ preventScroll: true });
+        row?.scrollIntoView({ block: "nearest" });
+      }
       const all = results.querySelector<HTMLInputElement>("[data-all]");
       if (all) {
         all.disabled = !rows.length;
@@ -562,7 +569,14 @@ export class QuestionLibrary {
 
     top.querySelector<HTMLButtonElement>("[data-scope]").onclick = chooseScope;
 
-    this.redraw = draw;
+    this.redraw = () => {
+      // 宿主重排会改变每页题数，按当前聚焦的原题重新定位。
+      const active = results.ownerDocument.activeElement;
+      if (results.contains(active) && active?.matches("[data-detail]")) {
+        this.focusQid = active.closest<HTMLElement>("[data-notebook-qid]")?.dataset.notebookQid ?? "";
+      }
+      draw();
+    };
     draw();
   }
 }

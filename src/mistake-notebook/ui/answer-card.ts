@@ -18,7 +18,7 @@ interface AnswerCardResult {
 
 type AnswerCardHeader =
   | { kind: "review"; source: string; annotationHtml: string }
-  | { kind: "library"; id: string; collapsed: boolean; number: string; context: string };
+  | { kind: "library"; id: string; collapsed: boolean; number: string; context: string; sourceAction?: string };
 
 interface AnswerCardOptions {
   question: Question;
@@ -118,7 +118,8 @@ export function renderAnswerCard(options: AnswerCardOptions): string {
   const content = `<div class="mn-answer-field">${answerField(fields)}</div>${feedback(fields)}`;
   if (header.kind === "library") {
     return collapsibleCard({ id: header.id, collapsed: header.collapsed, className: "mn-library-answer-card",
-      title: escapeHtml(header.number), subtitle: header.context, titleAttr: header.context, actions: history,
+      title: escapeHtml(header.number), subtitle: header.context, titleAttr: header.context,
+      actions: (header.sourceAction ?? "") + history,
       body: `<div class="mn-stack" data-lib-answer-row="${qid}">${stem}${content}${actionsHtml}</div>`,
     });
   }

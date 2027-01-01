@@ -1,5 +1,5 @@
 import { PracticeDraft } from "../src/mistake-notebook/domain/practice-draft";
-import { practiceChoice } from "../src/mistake-notebook/domain/practice-package";
+import { practiceChoice, practiceSources } from "../src/mistake-notebook/domain/practice-package";
 import assert from "node:assert/strict";
 import { catalog, changeKnowledge, importPrompt, readKnowledge, topicIndex, topicNotePath, topicNoteTemplate, topicPath, topics } from "../src/mistake-notebook/domain/knowledge";
 import { parseSuggestions, suggestionPrompt } from "../src/mistake-notebook/domain/topic-suggestions";
@@ -95,6 +95,44 @@ test("知识点分组按有效来源和卷内题号排列，跨卷只列一次�
     ["first", 2, "id3"], ["first", 5, "id1"], ["second", 1, "id2"], [undefined, 4, "id4"], [undefined, 5, "id5"],
   ]);
   assert.deepEqual(topicPaperRows(state, questions.slice(1, 2)).map(row => row.question.qid), ["id2"]);
+});
+
+test("practiceSources 来源统计：重复与幽灵关联不计总数，删关联不改归属，删卷不可定位", () => {
+  const state = emptyState();
+  state.papers = ["jia", "yi"].map(id => ({ id, title: "同名卷", path: "", nb_path: "", created_at: today }));
+  const make = (qid: string, no: number): Question => ({
+    qid, question_no: no, title: "", type: "fill_blank", stem: `题${qid}`, stem_key: qid,
+    options: [], answer: "", explain: "", tags: [],
+  });
+  state.questions = [...Array.from({ length: 20 }, (_, i) => make(`a${i + 1}`, i + 1)), make("b1", 21), make("b3", 22)];
+  const link = (paper_id: string, qid: string, order: number) => ({ paper_id, qid, order, local_block_id: "" });
+  state.paper_links = [
+    ...Array.from({ length: 20 }, (_, i) => link("jia", `a${i + 1}`, i + 1)),
+    link("jia", "a1", 1), link("jia", "ghost", 99),
+    link("yi", "b1", 1), link("yi", "a7", 2), link("yi", "b3", 3),
+  ];
+  const pack = {
+    id: "pack1", studentPath: "", answerPath: "", generatedAt: today,
+    items: [
+      { qid: "a7", paperId: "jia", order: 7, fingerprint: "f7" },
+      { qid: "a15", paperId: "jia", order: 15, fingerprint: "f15" },
+      { qid: "b3", paperId: "yi", order: 3, fingerprint: "f3" },
+    ],
+  };
+  const summary = (rows: ReturnType<typeof practiceSources>) =>
+    rows.map(row => [row.paperId, row.paper?.id, row.selected, row.total, row.missing]);
+  assert.deepEqual(summary(practiceSources(state, pack)), [["jia", "jia", 2, 20, 0], ["yi", "yi", 1, 3, 0]]);
+
+  state.paper_links = state.paper_links.filter(item => !(item.paper_id === "jia" && item.qid === "a7"));
+  assert.deepEqual(summary(practiceSources(state, pack)), [["jia", "jia", 2, 19, 1], ["yi", "yi", 1, 3, 0]]);
+
+  state.papers = state.papers.filter(paper => paper.id !== "yi");
+  // 即使关联尚在，原卷登记已失效。
+  const orphan = practiceSources(state, pack).find(row => row.paperId === "yi");
+  assert.ok(orphan);
+  assert.equal(orphan!.paper, undefined);
+  assert.equal(orphan!.selected, 1);
+  assert.equal(orphan!.missing, 1);
 });
 
 test("PracticeDraft 三方合并清空、撤销分组、重复重读冲突保留、提交后不可撤销", () => {

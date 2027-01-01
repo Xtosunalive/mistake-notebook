@@ -156,24 +156,32 @@ export function movedPath(path: string, from: string, to: string): string {
 }
 
 /** 解析试卷当前对应的原卷文件。登记路径直接候选，否则按元数据筛选并逐个复读核对。 */
-export async function resolveOriginal(app: App, paper: Paper): Promise<TFile> {
+export async function resolveOriginal(app: App, paper: Paper) {
   const candidates = indexedMarkdown(app, (meta, path) =>
-    path === paper.path || (meta.paper_id === paper.id && !meta.source_paper), true);
-  const verified: TFile[] = [];
+    path !== paper.nb_path && (path === paper.path || (meta.paper_id === paper.id && !meta.source_paper)), true);
+  const verified: { file: TFile; path: string; content: string }[] = [];
   for (const file of candidates) {
+    const path = file.path;
     const content = await app.vault.read(file);
     if (!matchesOriginal(paper, content, true)) continue;
-    if (file.path !== paper.path) {
-      const meta = frontmatter(content);
+    const meta = frontmatter(content);
+    // 两种生成文件共享卷号和指纹。自定义原卷模板可能只保留原题标题或结构块。
+    if (String(meta?.mistake_notebook_source) === "true" && !meta?.notebook
+      && !/^##[ \t]+Q\d+\b/m.test(content) && !/^<!-- mistake-notebook-question\r?$/m.test(content)) continue;
+    if (path !== paper.path) {
       if (meta?.paper_id !== paper.id) continue;
       if (String(meta.mistake_notebook_source) !== "true") continue;
       if (paper.import_key && meta.source_hash !== paper.import_key) continue;
     }
-    verified.push(file);
+    verified.push({ file, path, content });
   }
   if (verified.length > 1) {
     throw new Error("原卷存在多个同编号的文件，请核对后重试");
   }
-  if (verified.length === 1) return verified[0];
-  throw new Error("找不到身份匹配的原卷，请核对来源");
+  if (!verified.length) throw new Error("找不到身份匹配的原卷，请核对来源");
+  const { file, path, content } = verified[0];
+  if (await app.vault.read(file) !== content || file.path !== path || app.vault.getAbstractFileByPath(path) !== file) {
+    throw new Error("原卷已变化，请重新打开");
+  }
+  return { file, content };
 }

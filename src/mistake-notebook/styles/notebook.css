@@ -95,7 +95,7 @@
   box-shadow: var(--mn-card-shadow);
 }
 
-.mn-question-card.mn-pulse {
+.mn-root .mn-library-row:has([data-detail]:focus) {
   background: var(--mn-hover);
 }
 

@@ -3,7 +3,7 @@ import { readVerifiedFile } from "../adapters/practice-source";
 import type { MistakeNotebookStore } from "../adapters/store";
 import { practiceRows } from "../domain/practice-package";
 import { questionHeading } from "../adapters/markdown";
-import { frontmatter, resolveOriginal, matchesOriginal } from "../adapters/paper-source";
+import { frontmatter, resolveOriginal } from "../adapters/paper-source";
 
 async function openPracticeLink(
   view: MarkdownView,
@@ -41,10 +41,7 @@ async function openPracticeLink(
     throw new Error(`题目已失效或发生变更：${target.heading}`);
   }
 
-  const original = await resolveOriginal(view.app, row.entry.paper);
-
-  const paperText = await view.app.vault.read(original);
-  if (!matchesOriginal(row.entry.paper, paperText, true)) throw new Error("原卷身份已变化，请重试");
+  const { file: original, content: paperText } = await resolveOriginal(view.app, row.entry.paper);
   const lines = paperText.split(/\r\n?|\n/);
   const headingText = questionHeading(row.entry.link.order, row.entry.question);
   const headingAnchor = `#${headingText}`;

@@ -552,6 +552,7 @@
   display: none;
 }
 
+.mn-library-panel [data-sources] .mn-button-row,
 .mn-library-panel [data-navigation] .mn-button-row,
 .mn-root [data-generated] .mn-button-row {
   flex-wrap: wrap;
