@@ -3,6 +3,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { build } from "esbuild";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const sourceRoot = join(root, "src/mistake-notebook");
@@ -16,6 +17,7 @@ const domainReviewQueue = readFileSync(join(sourceRoot, "domain/review-queue.ts"
 const domainQuestionSearch = readFileSync(join(sourceRoot, "domain/question-search.ts"), "utf8");
 const analysisCards = readFileSync(join(sourceRoot, "ui/analysis-cards.ts"), "utf8");
 const components = readFileSync(join(sourceRoot, "ui/components.ts"), "utf8");
+const answerCard = readFileSync(join(sourceRoot, "ui/answer-card.ts"), "utf8");
 const modals = readFileSync(join(sourceRoot, "ui/modals.ts"), "utf8");
 const markdown = readFileSync(join(sourceRoot, "adapters/markdown.ts"), "utf8");
 const pluginMain = readFileSync(join(sourceRoot, "main.ts"), "utf8");
@@ -27,7 +29,7 @@ const topicManager = ["topic-manager", "topic-questions"].map(name => readFileSy
 const topicEditor = readFileSync(join(sourceRoot, "ui/topic-editor.ts"), "utf8");
 const library = ["question-library", "practice-marks", "library-answers", "library-search", "library-topics", "topic-suggestions", "question-editor", "topic-connection"].map(name => readFileSync(join(sourceRoot, "ui", name + ".ts"), "utf8")).join("\n");
 const backupPanel = readFileSync(join(sourceRoot, "ui/backup-panel.ts"), "utf8");
-const uiSource = [view, components, modals, analysisCards, topicManager, topicEditor, library].join("\n");
+const uiSource = [view, components, answerCard, modals, analysisCards, topicManager, topicEditor, library].join("\n");
 const uiTextSource = [uiSource, settings, settingsTab].join("\n");
 
 function declarations(body, property) {
@@ -519,7 +521,7 @@ test("知识点管理、导入提示和错因编辑入口贯通", () => {
   assert.match(topicEditor, /extends SuggestModal/);
   assert.match(view, /writeText\(importPrompt\(this.state, this.importFormat\)/);
   assert.match(view, /TABLE_LABELS.topics/);
-  assert.match(view, /submitted \? "" : .<details class="mn-topic-reveal"/);
+  assert.match(answerCard, /submitted \? "" : .<details class="mn-topic-reveal"/);
   assert.match(view, /session.attemptId = attempt.attempt_id/);
   assert.match(modals, /data-edit-cause/);
   assert.match(modals, /data-edit-topic/);
@@ -587,9 +589,10 @@ test("数字与入口文案自解释：不许出现裸分数，同一动作只�
   assert.doesNotMatch(view, /累计答错 \$\{card\.schedule\.lapses\} 次/, "题目状态行又堆解释性次数");
 
   // 作答记录、查看原卷、原卷、错题本笔记统一为图标按钮，靠 aria-label/title 提供一致名称。
-  const historyButtons = view.match(/iconButton\(\{ icon: "history", label: "作答记录"/g) || [];
+  const historyButtons = (view + answerCard).match(/iconButton\(\{ icon: "history", label: "作答记录"/g) || [];
+  assert.match(answerCard, /data-session-history[\s\S]*?data-history=/, "复习与题库都需要作答记录入口");
   assert.ok(historyButtons.length >= 2, "作答记录图标入口少于 2 处，模板可能被改坏");
-  assert.doesNotMatch(view, />作答记录<|>查看原卷<|>错题本笔记<|>原卷</, "文档与记录按钮仍残留文字，应只保留图标");
+  assert.doesNotMatch(view + answerCard, />作答记录<|>查看原卷<|>错题本笔记<|>原卷</, "文档与记录按钮仍残留文字，应只保留图标");
   assert.doesNotMatch(view, /<select\b/, "原生 select 必须替换为统一封装的 mn-dropdown");
   assert.match(view, /private dropdownHtml\(/, "缺少统一封装的自定义下拉列表");
   assert.match(view, /className: "mn-vault-paper-dropdown"/, "卷子选择器应使用自定义下拉列表");
@@ -726,25 +729,34 @@ test("复习作答回路：键盘作答、提交后保留选项与反馈补齐�
   assert.match(view, /document\.querySelector\("\.modal-container"\)/, "有弹窗打开时不得拦截复习按键");
   assert.match(view, /this\.bodyEl\?\.querySelector\("\.mn-dropdown\.is-open"\)/, "下拉打开时不得拦截复习按键");
   // 提交后保留选项并标注对错，不再整块移除答题区。
-  assert.doesNotMatch(session, /submitted \? "" : `<div class="mn-answer-field">/, "提交后不应移除答题区");
-  assert.match(session, /<div class="mn-answer-field">\$\{answerField\}<\/div>/, "答题区应始终渲染");
-  assert.match(session, /is-correct/, "提交后正确答案需要正确态样式");
-  assert.match(session, /is-wrong/, "提交后错选项需要错误态样式");
-  assert.match(session, /is-dimmed/, "提交后其余选项需要淡化样式");
-  assert.match(session, /mn-option-mark/, "选项右侧需要对错文字标记");
-  assert.doesNotMatch(session, /last_student_answer/, "作答前不应把上次作答当标签展示");
+  assert.match(session, /renderAnswerCard\(/, "复习会话必须真实调用共享 renderAnswerCard");
+  assert.match(session, /bindAnswerCard\(/, "复习会话必须真实调用共享 bindAnswerCard");
+  assert.doesNotMatch(answerCard, /submitted \? "" : `<div class="mn-answer-field">/, "提交后不应移除答题区");
+  assert.match(answerCard, /<div class="mn-answer-field">\$\{answerField\(fields\)\}<\/div>/, "答题区应始终渲染");
+  assert.match(answerCard, /is-correct/, "提交后正确答案需要正确态样式");
+  assert.match(answerCard, /is-wrong/, "提交后错选项需要错误态样式");
+  assert.match(answerCard, /is-dimmed/, "提交后其余选项需要淡化样式");
+  assert.match(answerCard, /mn-option-mark/, "选项右侧需要对错文字标记");
+  assert.doesNotMatch(answerCard + session, /last_student_answer/, "作答前不应把上次作答当标签展示");
+  assert.match(answerCard, /data-session-answer/, "共享作答卡需保留会话作答标记");
+  assert.match(answerCard, /data-lib-answer/, "共享作答卡需保留题库作答标记");
+  assert.match(answerCard, /data-lib-answer-row/, "共享作答卡需保留题库作答行标记");
+  assert.match(answerCard, /export function bindAnswerCard/, "共享作答卡需导出键盘绑定");
+  assert.match(answerCard, /export function selectAnswerChoice[\s\S]*?is-selected/, "共享选项选择需更新 is-selected");
 
   // 反馈区：结论、完整选项文本、上次作答、下次复习。
-  assert.match(session, /mn-feedback-verdict/, "反馈缺少答对/答错结论");
-  assert.match(session, /mn-feedback-schedule/, "反馈缺少下次复习排程");
+  assert.match(answerCard, /mn-feedback-verdict/, "反馈缺少答对/答错结论");
+  const editorButton = css.get("knowledge.css").match(/\.mn-annotation button\.mn-button\s*\{([^}]*)\}/)?.[1] ?? "";
+  assert.doesNotMatch(editorButton, /color:\s*var\(--mn-accent\)/, "透明背景上的编辑按钮应沿用共享文字色，深色下强调色对比度不足");
+  assert.match(answerCard, /mn-feedback-schedule/, "反馈缺少下次复习排程");
   assert.match(view, /下次复习：/, "反馈需要给出下次复习时间");
   assert.match(view, /已掌握，不再安排复习/, "答对已掌握的题不应显示下次复习日期");
-  assert.match(session, /上次作答 /, "上次作答应只在反馈区补充");
-  assert.match(view, /private answerDisplay\(question: Question, answer: string\)/, "反馈需要把答案字母补成完整选项文本");
+  assert.match(answerCard, /上次作答 /, "上次作答应只在反馈区补充");
+  assert.match(answerCard, /function answerText\(question: Question, answer: string[\s\S]*?choiceKey\([\s\S]*?choiceOptions\(/, "反馈需要把答案字母补成完整选项文本");
 
   // 会话头：题号、题型与来源卷；操作区：键盘提示与快捷键角标。
-  assert.match(session, /第 \$\{question\.question_no\} 题/, "会话卡片缺少题号");
-  assert.match(session, /mn-session-source/, "会话卡片缺少来源卷名");
+  assert.match(answerCard, /第 \$\{question\.question_no\} 题/, "会话卡片缺少题号");
+  assert.match(answerCard, /mn-session-source/, "会话卡片缺少来源卷名");
   assert.match(session, /mn-session-hint/, "操作区缺少键盘提示");
   // 快捷键提示只放在操作区左侧，按钮内部不再塞角标，保证主次按钮版式一致。
   assert.doesNotMatch(components, /shortcut\?: string|mn-kbd/, "actionButton 不应在按钮内部渲染快捷键角标");
@@ -882,6 +894,65 @@ test("复习卡归档可恢复，队列与持久化保持同一状态口径", ()
   assert.match(store, /async setCardArchived\(qid: string, archived: boolean, expectedRevision\?: number\): Promise<void> \{[\s\S]*?expectedRevision !== this\.workflowRevision[\s\S]*?await this\.persist\(\{ \.\.\.this\.state, cards \}, \[qid\]\)/, "归档恢复需要并发版本守卫并持久化同步随卷错题本");
 });
 
+test("共享题卡保留真实输入，解析预览与提交结果分离，组合键不误交", async () => {
+  const bundle = await build({
+    entryPoints: [join(sourceRoot, "ui/answer-card.ts")], bundle: true, write: false, format: "esm",
+  });
+  const source = Buffer.from(bundle.outputFiles[0].contents).toString("base64");
+  const { renderAnswerCard, bindAnswerCard, answerGroup } = await import("data:text/javascript;base64," + source);
+  const question = { qid: "q1", type: "fill_blank", stem: "A ___", answer: "cat", explain: "名词" };
+  const options = { question, groupName: answerGroup(), value: "", actionsHtml: "",
+    header: { kind: "library", id: "solve-q1", number: "#1", context: "卷一", collapsed: false } };
+  assert.doesNotMatch(renderAnswerCard(options), /mn-session-feedback|cat|名词/);
+  assert.doesNotMatch(renderAnswerCard({ ...options, reveal: true }), /mn-feedback-verdict/);
+  for (const answer of ["[cat]", "[独立勾对]"]) {
+    const html = renderAnswerCard({ ...options, reveal: true, result: { answer, correct: false } });
+    assert.ok(html.includes('value="' + answer + '"'));
+    assert.ok(html.includes("<strong>" + answer + "</strong>"));
+    assert.match(html, /答错了/);
+  }
+  const manual = renderAnswerCard({ ...options, result: { answer: "[独立勾对]", correct: true, manual: true } });
+  assert.match(manual, /手动标记答对/);
+  assert.doesNotMatch(manual, /\[独立勾对\]/);
+  const choice = { ...question, type: "single_choice", options: ["A. cat", "B. dog"], answer: "A" };
+  const headers = [options.header, { kind: "review", source: "卷一", annotationHtml: "" }];
+  const legacy = { ...options, header: headers[1], result: { answer: "[独立勾错]", correct: false, manual: undefined } };
+  assert.match(renderAnswerCard(legacy), /手动标记答错/);
+  assert.doesNotMatch(renderAnswerCard(legacy), /\[独立勾错\]/);
+  const typed = { ...legacy, result: { ...legacy.result, manual: false } };
+  assert.match(renderAnswerCard(typed), /value="\[独立勾错\]"/);
+  const names = new Set();
+  for (const header of headers) {
+    const empty = { ...choice, options: ["A.", "B. dog"], answer: "B" };
+    assert.doesNotMatch(renderAnswerCard({ ...options, header, question: empty }), / checked|is-selected/);
+    const card = { ...options, question: choice, header, groupName: answerGroup(), value: "B" };
+    const before = renderAnswerCard(card);
+    assert.doesNotMatch(before, /is-correct|is-wrong|mn-option-mark|mn-session-feedback|名词/);
+    const groups = [...before.matchAll(/type="radio" name="([^"]+)"/g)].map(match => match[1]);
+    assert.equal(groups.length, 2);
+    assert.equal(groups[0], groups[1]);
+    names.add(groups[0]);
+    const after = renderAnswerCard({ ...card, result: { answer: "B", correct: false } });
+    assert.match(after, /mn-option is-wrong[^>]*><input [^>]*value="B" checked disabled/);
+    assert.match(after, /mn-option is-correct[^>]*><input [^>]*value="A" disabled/);
+    assert.match(after, /你的作答[\s\S]*<strong>B\. dog<\/strong>[\s\S]*正确答案[\s\S]*<strong>A\. cat<\/strong>/);
+    assert.match(after, /解析[\s\S]*名词/);
+  }
+  assert.equal(names.size, 2, "同题在两处挂载时单选分组必须独立");
+  const review = { type: "radio", dataset: { sessionAnswer: "q1" } };
+  const library = { type: "radio", dataset: { libAnswer: "q1" } };
+  const submissions = [];
+  bindAnswerCard({ querySelectorAll: () => [review, library] }, () => {}, input => submissions.push(input));
+  const enter = { key: "Enter", preventDefault() {} };
+  review.onkeydown(enter); // 复习单选的 Enter 由视图 Scope 处理。
+  for (const flag of ["ctrlKey", "altKey", "metaKey", "isComposing", "defaultPrevented"]) {
+    library.onkeydown({ ...enter, [flag]: true });
+  }
+  assert.equal(submissions.length, 0);
+  library.onkeydown(enter);
+  assert.deepEqual(submissions, [library]);
+});
+
 test("会话控制与完成闭环：跳过、暂停续播、完成汇总与手动已掌握", () => {
   const store = readFileSync(join(sourceRoot, "adapters/store.ts"), "utf8");
   const scheduler = readFileSync(join(sourceRoot, "domain/scheduler.ts"), "utf8");
@@ -972,7 +1043,11 @@ test("UI/UX 第二步：题库一列、筛选与入口收口", () => {
   assert.match(library, /data-applied/);
   assert.match(library, /data-batch-manual/, "勾选题目后批量条应提供手动标注知识点");
   assert.match(library, /const batch = selected\.size \? [\s\S]*?data-batch-manual[\s\S]*?data-batch-cancel/, "手动标注只在勾选题目后出现");
-  assert.match(library, /mn-library-answer-card/);
+  const answers = readFileSync(join(sourceRoot, "ui/library-answers.ts"), "utf8");
+  assert.match(answers, /return renderAnswerCard\(\{[\s\S]*?kind: "library"/, "错题作答必须调用共享题卡");
+  assert.match(answers, /bindAnswerCard\(root,/, "错题作答必须绑定共享输入");
+  assert.match(answerCard, /mn-library-answer-card/);
+  assert.doesNotMatch(answers + view, /<label class="mn-option|<div class="mn-session-feedback/, "题卡输入与反馈只在共享模块渲染");
   assert.match(library, /data-lib-submit/);
   assert.match(library, /label: "解析", variant: "subtle", attrs: `data-lib-reveal="\$\{qid\}"`/, "提交前解析入口应只叫解析");
   assert.doesNotMatch(library, /不会，先看解析/, "解析入口不得保留六字旧文案");

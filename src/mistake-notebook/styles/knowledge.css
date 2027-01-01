@@ -42,7 +42,6 @@
 }
 
 .mn-root .mn-annotation button.mn-button {
-  color: var(--mn-accent);
   background: transparent;
   font-size: var(--mn-font-xs);
   padding: 0 6px;
