@@ -4,6 +4,7 @@ import type { Question } from "../types";
 import { displayAnswer } from "../adapters/markdown";
 import { escapeHtml, typeLabel } from "../utils";
 import { collapsibleCard, iconButton } from "./components";
+import { renderRichText } from "./rich-text";
 
 interface AnswerCardResult {
   answer: string;
@@ -58,6 +59,10 @@ function answerField({ question, groupName, header, result, value, locked }: Ans
   const qid = escapeHtml(question.qid);
   const disabled = locked || result ? " disabled" : "";
   const answer = result ? (isManualMarker(result.answer, result.manual) ? "" : result.answer) : value;
+  if (question.type === "subjective") {
+    const placeholder = escapeHtml(t("输入作答思路或步骤（可留空，查看参考答案后自判）"));
+    return `<textarea class="mn-text-answer mn-subjective-answer" ${attr}="${qid}" rows="3" placeholder="${placeholder}" aria-label="${placeholder}"${disabled}>${escapeHtml(answer)}</textarea>`;
+  }
   if (question.type !== "single_choice") {
     const placeholder = escapeHtml(question.type === "spelling" ? t("输入英文拼写") : t("填入缺少的词"));
     return `<input class="mn-text-answer" ${attr}="${qid}" type="text" placeholder="${placeholder}" aria-label="${placeholder}" value="${escapeHtml(answer)}" autocomplete="off" autocapitalize="off"${disabled}>`;
@@ -82,7 +87,7 @@ function feedback({ question, header, result, reveal }: AnswerCardOptions): stri
   if (!result && !reveal) return "";
   const correct = escapeHtml(answerText(question, question.answer));
   const explanation = question.explain
-    ? `<div class="mn-feedback-explanation"><span class="mn-feedback-label">${escapeHtml(t("解析"))}</span><p>${escapeHtml(question.explain)}</p></div>`
+    ? `<div class="mn-feedback-explanation"><span class="mn-feedback-label">${escapeHtml(t("解析"))}</span><p>${renderRichText(question.explain)}</p></div>`
     : "";
   if (!result) {
     return `<div class="mn-session-feedback" role="status"><div>${escapeHtml(t("正确答案"))} <strong>${correct}</strong></div>${explanation}</div>`;
@@ -111,7 +116,7 @@ export function renderAnswerCard(options: AnswerCardOptions): string {
   const submitted = Boolean(result);
   const history = iconButton({ icon: "history", label: "作答记录",
     attrs: header.kind === "review" ? "data-session-history" : `data-history="${qid}"` });
-  const stem = `<p class="mn-stem-text">${escapeHtml(question.stem)}</p>`;
+  const stem = `<p class="mn-stem-text">${renderRichText(question.stem)}</p>`;
   // 旧复习快照缺少流水编号，只按两个精确的历史标记显示。已知自动判分的输入始终照原文显示。
   const fields = header.kind === "review" && result
     ? { ...options, result: { ...result, manual: result.manual ?? true, previousManual: result.previousManual ?? true } }
@@ -143,18 +148,26 @@ export function renderAnswerCard(options: AnswerCardOptions): string {
 }
 
 export function bindAnswerCard(
-  root: HTMLElement, onChange: (qid: string, value: string, input: HTMLInputElement) => void,
-  onEnter: (input: HTMLInputElement) => void,
+  root: HTMLElement, onChange: (qid: string, value: string, input: HTMLInputElement | HTMLTextAreaElement) => void,
+  onEnter: (input: HTMLInputElement | HTMLTextAreaElement) => void,
 ): void {
-  root.querySelectorAll<HTMLInputElement>("input[data-session-answer], input[data-lib-answer]").forEach(input => {
+  root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input[data-session-answer], input[data-lib-answer], textarea[data-session-answer], textarea[data-lib-answer]").forEach(input => {
+    const isTextarea = input.tagName === "TEXTAREA";
     input.oninput = () => {
       const qid = input.dataset.sessionAnswer || input.dataset.libAnswer;
-      if (!qid || input.disabled || (input.type === "radio" && !input.checked)) return;
-      if (input.type === "radio") selectAnswerChoice(input.closest(".mn-options"), input.value);
+      if (!qid || input.disabled || (!isTextarea && input.type === "radio" && !(input as HTMLInputElement).checked)) return;
+      if (!isTextarea && input.type === "radio") selectAnswerChoice(input.closest(".mn-options"), input.value);
       onChange(qid, input.value, input);
     };
     input.onkeydown = event => {
       if (event.key !== "Enter" || event.isComposing || event.defaultPrevented || input.disabled) return;
+      if (isTextarea) {
+        if (event.ctrlKey || event.metaKey) {
+          event.preventDefault();
+          onEnter(input);
+        }
+        return;
+      }
       if (input.type === "radio" && input.dataset.sessionAnswer) return;
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       event.preventDefault();

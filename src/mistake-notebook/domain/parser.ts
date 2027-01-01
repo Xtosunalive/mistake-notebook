@@ -9,7 +9,9 @@ export function inferType(stem: string, options: string[], answer: string): Ques
   if (options.length >= 2) return "single_choice";
   // 题干含填空横线时，即使答案是单个英文单词也优先视为填空；无横线的单词提示才判为拼写。
   const hasBlank = /_{2,}|＿{2,}|\(\s*\)|（\s*）/.test(stem);
-  if (!hasBlank && /^[a-z]+$/i.test(answer.trim())) return "spelling";
+  const trimmed = answer.trim();
+  if (!hasBlank && (/[\r\n]/.test(trimmed) || trimmed.length > 40)) return "subjective";
+  if (!hasBlank && /^[a-z]+$/i.test(trimmed)) return "spelling";
   return "fill_blank";
 }
 
@@ -25,7 +27,7 @@ function parseOptions(value: unknown): string[] {
 }
 
 function normalizeType(value: unknown, stem: string, options: string[], answer: string): QuestionType {
-  return value === "single_choice" || value === "fill_blank" || value === "spelling"
+  return value === "single_choice" || value === "fill_blank" || value === "spelling" || value === "subjective"
     ? value
     : inferType(stem, options, answer);
 }

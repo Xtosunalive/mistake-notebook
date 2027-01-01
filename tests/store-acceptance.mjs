@@ -12,6 +12,8 @@ const bundle = await build({
       export { filterQueueRows } from "./src/mistake-notebook/domain/review-queue";
       export { matchesQuestionSearch } from "./src/mistake-notebook/domain/question-search";
       export { DEFAULT_PAGE_SIZE, pageTokens, pagerHtml, paginate } from "./src/mistake-notebook/ui/paging";
+      export { renderRichText } from "./src/mistake-notebook/ui/rich-text";
+      export { appendGuideToNote, buildTopicGuidePrompt } from "./src/mistake-notebook/domain/knowledge-learning";
       export { practiceRevision, practiceRows } from "./src/mistake-notebook/domain/practice-package";
       export { readPracticeAnswers, generatePracticePackageMarkdown } from "./src/mistake-notebook/adapters/markdown";
       export { matchesOriginal, resolveOriginal } from "./src/mistake-notebook/adapters/paper-source";
@@ -55,7 +57,7 @@ const bundle = await build({
 });
 
 const source = Buffer.from(bundle.outputFiles[0].contents).toString("base64");
-const { MESSAGES, setLocaleForTest, t, parseBatchInput, filterQueueRows, matchesQuestionSearch, DEFAULT_PAGE_SIZE, pageTokens, pagerHtml, paginate, readPracticeAnswers, practiceRevision, generatePracticePackageMarkdown, practiceRows, matchesOriginal, resolveOriginal, MistakeNotebookStore, TFile, TopicAnalysis, completionUrl, saveConnection, setResponder, planKnowledgeChangeNotes, todayString } = await import("data:text/javascript;base64," + source);
+const { MESSAGES, setLocaleForTest, t, parseBatchInput, filterQueueRows, matchesQuestionSearch, DEFAULT_PAGE_SIZE, pageTokens, pagerHtml, paginate, renderRichText, appendGuideToNote, buildTopicGuidePrompt, readPracticeAnswers, practiceRevision, generatePracticePackageMarkdown, practiceRows, matchesOriginal, resolveOriginal, MistakeNotebookStore, TFile, TopicAnalysis, completionUrl, saveConnection, setResponder, planKnowledgeChangeNotes, todayString } = await import("data:text/javascript;base64," + source);
 
 const question = {
   order: 1, type: "fill_blank", stem: "I ___ here.", answer: "am", student_answer: "is",
@@ -2437,4 +2439,38 @@ test("全局统一分页固定每页 10 条、单页隐藏、多页渲染标准�
   assert.ok(html.includes('data-p="4" aria-current="page">5<'));
   assert.ok(html.includes('mn-pager-ellipsis'));
   assert.equal(html.includes("每页"), false);
+});
+
+test("主观自评题解析与 Markdown 图片安全渲染", () => {
+  const parsed = parseBatchInput(JSON.stringify([{
+    stem: "如图 ![[circuit.png]] 与 ![diagram](assets/fig1.png)，求总电阻 <script>x</script>",
+    options: [],
+    type: "subjective",
+    answer: "第一步先算并联电阻，第二步加上串联电阻得到 R = 6Ω。",
+    explain: "注意并联公式 ![formula](assets/f.png)",
+    tags: ["物理/电路"],
+  }]));
+  assert.equal(parsed.items.length, 1);
+  assert.equal(parsed.items[0].type, "subjective");
+
+  const html = renderRichText(parsed.items[0].stem);
+  assert.ok(html.includes('data-mn-img-src="circuit.png"'));
+  assert.ok(html.includes('data-mn-img-src="assets/fig1.png"'));
+  assert.equal(html.includes("<script>"), false);
+  assert.ok(html.includes("&lt;script&gt;"));
+});
+
+test("知识点 AI 讲解总结构造 Prompt 与安全追加到笔记", async () => {
+  const { store } = await withOneMistake();
+  const { prompt, questionCount } = buildTopicGuidePrompt(store.snapshot, "语法", "zh");
+  assert.equal(questionCount, 1);
+  assert.ok(prompt.includes("Topic: 语法"));
+  assert.ok(prompt.includes("I ___ here."));
+  assert.ok(prompt.includes("My wrong answer: is"));
+
+  const original = "# 语法\n\n用户自己写的笔记";
+  const merged = appendGuideToNote(original, "1. 核心概念\n2. 避坑总结", "2027-01-01");
+  assert.ok(merged.startsWith(original));
+  assert.ok(merged.includes("## AI 错题讲解与避坑总结（2027-01-01）"));
+  assert.ok(merged.includes("1. 核心概念"));
 });

@@ -760,3 +760,27 @@
   gap: 10px;
   margin-top: 22px;
 }
+
+.mn-subjective-answer {
+  width: 100%;
+  min-height: 76px;
+  resize: vertical;
+  line-height: 1.6;
+}
+
+.mn-inline-image {
+  display: block;
+  max-width: 100%;
+  max-height: 360px;
+  margin: 8px 0;
+  border: var(--mn-line);
+  border-radius: var(--mn-radius-sm);
+  object-fit: contain;
+}
+
+.mn-inline-image.is-missing {
+  display: inline-block;
+  padding: 4px 8px;
+  color: var(--mn-muted);
+  font-size: var(--mn-font-xs);
+}

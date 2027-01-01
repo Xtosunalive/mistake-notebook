@@ -5,7 +5,9 @@ import { choiceKey, choiceOptions } from "./grading";
 import { isCause, topicPath, topics } from "./knowledge";
 import { inferType } from "./parser";
 
-export type QuestionInput = Pick<Question, "stem" | "answer" | "options" | "explain" | "tags">;
+export type QuestionInput = Pick<Question, "stem" | "answer" | "options" | "explain" | "tags"> & {
+  type?: Question["type"];
+};
 
 export function prepareQuestion(input: QuestionInput, previous?: Question): ParsedQuestion {
   const stem = input.stem.trim();
@@ -20,8 +22,11 @@ export function prepareQuestion(input: QuestionInput, previous?: Question): Pars
   const tags = new Set(input.tags.map(tag => current.includes(tag) ? tag : topicPath(tag)));
   for (const legacy of previous?.tags.filter(isCause) ?? []) tags.add(legacy);
   if (!tags.size) tags.add(uncategorizedTag());
-  const type = previous && previous.stem === stem && previous.answer === answer && JSON.stringify(previous.options) === JSON.stringify(options)
-    ? previous.type : inferType(stem, options, answer);
+  const type = !options.length && input.type === "subjective"
+    ? "subjective"
+    : previous && previous.stem === stem && previous.answer === answer && JSON.stringify(previous.options) === JSON.stringify(options) && input.type !== "fill_blank"
+      ? previous.type
+      : inferType(stem, options, answer);
   return { order: 1, stem, options, type, answer, student_answer: "", explain: input.explain.trim(), tags: [...tags] };
 }
 

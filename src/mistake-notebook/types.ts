@@ -1,4 +1,4 @@
-export type QuestionType = "single_choice" | "fill_blank" | "spelling";
+export type QuestionType = "single_choice" | "fill_blank" | "spelling" | "subjective";
 export type CardStatus = "due" | "scheduled" | "mastered" | "archived";
 export type ReviewPhase = "wrong_review" | "right_consolidate";
 export type AttemptScene = "first_attempt" | "notebook_review";

@@ -1,9 +1,12 @@
 import { App, Notice, TFile, setIcon } from "obsidian";
 import { displayAnswer } from "../adapters/markdown";
 import type { TopicNoteSnapshot } from "../adapters/store";
+import { askModel, readConnection } from "../adapters/topic-model";
 import { choiceKey, choiceOptions } from "../domain/grading";
 import { topicNoteTemplate } from "../domain/knowledge";
 import {
+  appendGuideToNote,
+  buildTopicGuidePrompt,
   notePreview,
   selectAnchor,
   selectPractice,
@@ -17,9 +20,10 @@ import type { ReviewSessionItem } from "../domain/review-queue";
 import type { SessionOutcome } from "../domain/review-session";
 import { getLocale, t } from "../i18n";
 import type { Attempt, NotebookState, Question } from "../types";
-import { escapeHtml, formatTime, questionDisplayTitle } from "../utils";
+import { escapeHtml, formatTime, questionDisplayTitle, todayString } from "../utils";
 import { actionButton, iconButton, linkButton } from "./components";
 import { AppModal, ConfirmActionModal } from "./modals";
+import { TopicConnectionModal } from "./topic-connection";
 import { getCurrentThemePreset } from "../settings";
 
 export type { LearningSource };
@@ -223,6 +227,10 @@ export class KnowledgeLearningView {
   private host: HTMLElement | null = null;
   private busy = false;
   private confirmOpen = false;
+  private aiGenerating = false;
+  private aiWriting = false;
+  private aiGuide = "";
+  private aiError = "";
   private keydownHandler: ((event: KeyboardEvent) => void) | null = null;
 
   constructor(
@@ -293,7 +301,7 @@ export class KnowledgeLearningView {
       <div class="mn-app-modal-body"><div class="mn-learn-layout">
         <div class="mn-learn-main">${anchorSection(model)}
           ${!model.anchor ? "" : model.anchor.question.explain ? `<div class="mn-learn-section mn-learn-explain-fold"><button type="button" class="mn-learn-fold" data-learn-explain aria-expanded="${this.explainOpen}"><span>${escapeHtml(t("解析"))}</span><span class="mn-learn-fold-side">${escapeHtml(this.explainOpen ? t("收起") : t("展开"))}</span></button>${this.explainOpen ? `<div class="mn-learn-explain"><p>${escapeHtml(model.anchor.question.explain)}</p></div>` : ""}</div>` : `<section class="mn-learn-section mn-learn-explain-fold"><div class="mn-learn-fold"><span>${escapeHtml(t("解析"))}</span><span class="mn-learn-fold-side">${escapeHtml(t("这道题暂无解析"))}</span></div></section>`}
-          ${this.noteSection()}${compareSection(model, this.relatedOpen, this.compareOpenQid, this.showAllRelated)}</div>
+          ${this.noteSection()}${this.aiGuideSection()}${compareSection(model, this.relatedOpen, this.compareOpenQid, this.showAllRelated)}</div>
       </div></div>
       <footer class="mn-app-modal-foot"><small class="mn-learn-tip">${escapeHtml(tip)}</small>
         ${actionButton({ label: this.options.returnLabel || returnLabel, variant: canPractice ? "subtle" : "primary", attrs: "data-learn-return" })}
@@ -340,7 +348,81 @@ export class KnowledgeLearningView {
     });
     this.host.querySelector("[data-learn-note-create]")?.addEventListener("click", () => void this.confirmCreateNote());
     this.host.querySelector("[data-learn-note-retry]")?.addEventListener("click", () => void this.loadNote());
+    this.host.querySelector("[data-learn-ai-guide]")?.addEventListener("click", () => void this.generateAiGuide());
+    this.host.querySelector("[data-learn-ai-write]")?.addEventListener("click", () => void this.writeAiGuideToNote());
     this.host.querySelector("[data-learn-practice]")?.addEventListener("click", () => void this.startPractice());
+  }
+
+  private aiGuideSection(): string {
+    const heading = `<div class="mn-learn-ai-head"><h3 class="mn-learn-heading">${escapeHtml(t("AI 错题讲解与避坑总结"))}</h3>${actionButton({
+      label: this.aiGenerating ? "正在结合错题生成讲解…" : this.aiGuide ? "重新生成" : "AI 生成讲解总结",
+      variant: "subtle",
+      size: "sm",
+      attrs: `data-learn-ai-guide${this.aiGenerating || this.aiWriting ? " disabled" : ""}`,
+    })}</div>`;
+    const error = this.aiError ? `<p class="mn-learn-empty">${escapeHtml(this.aiError)}</p>` : "";
+    const body = this.aiGuide
+      ? `<div class="mn-learn-ai-body"><pre class="mn-learn-ai-text">${escapeHtml(this.aiGuide)}</pre><div class="mn-learn-ai-actions">${actionButton({
+          label: "写入知识点笔记",
+          variant: "primary",
+          size: "sm",
+          attrs: `data-learn-ai-write${this.aiWriting || this.aiGenerating ? " disabled" : ""}`,
+        })}</div></div>`
+      : "";
+    return `<section class="mn-learn-section mn-learn-ai">${heading}${error}${body}</section>`;
+  }
+
+  private async generateAiGuide(): Promise<void> {
+    if (this.aiGenerating || this.aiWriting) return;
+    const connection = readConnection(this.app);
+    if (!connection.endpoint || !connection.model) {
+      new Notice(t("请先在「模型设置」中配置本地或云端 AI 接口。"));
+      new TopicConnectionModal(this.app).open();
+      return;
+    }
+    const { prompt, questionCount } = buildTopicGuidePrompt(this.entry.state, this.entry.tag, getLocale());
+    if (!questionCount) {
+      this.aiError = t("该知识点下暂无可用于生成讲解的题目。");
+      this.render();
+      return;
+    }
+    this.aiGenerating = true;
+    this.aiError = "";
+    this.render();
+    try {
+      this.aiGuide = (await askModel(this.app, connection, prompt)).trim();
+    } catch (error) {
+      this.aiError = t("生成讲解失败：{error}", { error: error instanceof Error ? error.message : String(error) });
+    } finally {
+      this.aiGenerating = false;
+      if (this.host?.isConnected) this.render();
+    }
+  }
+
+  private async writeAiGuideToNote(): Promise<void> {
+    if (!this.aiGuide || this.aiWriting || this.aiGenerating) return;
+    this.aiWriting = true;
+    this.render();
+    try {
+      const date = todayString();
+      const heading = t("AI 错题讲解与避坑总结");
+      const snapshot = this.noteSnapshot;
+      if (this.noteState === "missing" || !snapshot?.path) {
+        const content = appendGuideToNote(topicNoteTemplate(this.entry.tag), this.aiGuide, date, heading);
+        await this.entry.createNote(this.entry.tag, content);
+      } else {
+        const file = this.app.vault.getAbstractFileByPath(snapshot.path);
+        if (!(file instanceof TFile)) throw new Error(t("未找到笔记，可先在库中搜索：{path}", { path: snapshot.path }));
+        await this.app.vault.process(file, current => appendGuideToNote(current, this.aiGuide, date, heading));
+      }
+      new Notice(t("已写入知识点笔记"));
+      await this.loadNote();
+    } catch (error) {
+      new Notice(t("写入知识点笔记失败：{error}", { error: error instanceof Error ? error.message : String(error) }), 8000);
+    } finally {
+      this.aiWriting = false;
+      if (this.host?.isConnected) this.render();
+    }
   }
 
   private noteSection(): string {

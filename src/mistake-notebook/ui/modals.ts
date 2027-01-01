@@ -8,6 +8,7 @@ import type { NotebookState, Question } from "../types";
 import { escapeHtml, formatTime, questionDisplayTitle, todayString } from "../utils";
 import { displayAnswer } from "../adapters/markdown";
 import { TABLE_LABELS, actionButton, dataTable, resultStatus, statusPill } from "./components";
+import { hydrateRichImages, renderRichText } from "./rich-text";
 import { getCurrentThemePreset } from "../settings";
 
 function tx(text: string): string {
@@ -82,6 +83,7 @@ export interface QuestionDetailProps {
 function questionTypeLabel(question: Question): string {
   if (question.type === "single_choice") return t("单选");
   if (question.type === "fill_blank") return t("填空");
+  if (question.type === "subjective") return t("主观题");
   return t("拼写");
 }
 
@@ -165,7 +167,7 @@ export class QuestionDetailModal extends AppModal {
             </div>`
           : `<div class="mn-detail-stats"><span>${escapeHtml(t("暂无作答记录"))}</span></div>`}
         <section class="mn-detail-section mn-detail-question">
-          <p class="mn-detail-stem">${escapeHtml(question.stem)}</p>
+          <p class="mn-detail-stem">${renderRichText(question.stem)}</p>
           ${renderOptions(question)}
         </section>
         <section class="mn-detail-section mn-detail-answer">
@@ -174,7 +176,7 @@ export class QuestionDetailModal extends AppModal {
             <strong class="mn-detail-answer-key">${escapeHtml(displayAnswer(question.answer))}</strong>
             ${answerText ? `<span class="mn-detail-answer-text">${escapeHtml(answerText)}</span>` : ""}
           </div>
-          ${question.explain ? `<p class="mn-detail-explain">${escapeHtml(question.explain)}</p>` : ""}
+          ${question.explain ? `<p class="mn-detail-explain">${renderRichText(question.explain)}</p>` : ""}
         </section>
         <section class="mn-detail-section mn-detail-related">
           <div class="mn-detail-section-heading">${escapeHtml(t("关联卷子"))} <span class="mn-detail-count">${links.length}</span></div>
@@ -190,6 +192,7 @@ export class QuestionDetailModal extends AppModal {
     this.contentEl.querySelectorAll<HTMLElement>("[data-icon]").forEach((element) => {
       if (element.dataset.icon) setIcon(element, element.dataset.icon);
     });
+    hydrateRichImages(this.contentEl, this.app);
     this.contentEl.querySelectorAll<HTMLElement>("[data-detail-jump]").forEach((button) => {
       button.addEventListener("click", () => {
         const paperId = button.dataset.detailJump || "";
