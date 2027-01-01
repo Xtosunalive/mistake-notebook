@@ -1,5 +1,5 @@
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -161,9 +161,9 @@ function syncFile(source, target) {
   copyFileSync(source, target);
 }
 
-function syncDir(sourceDir, targetDir) {
+function syncDir(sourceDir, targetDir, exclude = new Set()) {
   mkdirSync(targetDir, { recursive: true });
-  const wanted = new Set(readdirSync(sourceDir));
+  const wanted = new Set(readdirSync(sourceDir).filter(name => !exclude.has(name)));
   for (const name of readdirSync(targetDir)) {
     if (!wanted.has(name)) rmSync(join(targetDir, name), { recursive: true, force: true });
   }
@@ -184,7 +184,10 @@ try {
     if (card.status === "scheduled") card.schedule.due_date = future.toISOString().slice(0, 10);
   }
   writeFileSync(cardsPath, JSON.stringify(fixtureCards, null, 2) + "\n");
-  syncDir(fixturePaperDir, paperDir);
+  // Markdown 夹具来自另一批导入。让真实作答流程按本次卷号生成随卷笔记，避免使用同名异卷的派生文件。
+  const papers = JSON.parse(readFileSync(join(dataDir, "papers.json"), "utf8"));
+  const notebooks = new Set(papers.map(paper => basename(paper.nb_path)));
+  syncDir(fixturePaperDir, paperDir, notebooks);
   reloadView();
   evaluate(`(()=>{document.querySelectorAll('.mn-learn').forEach(card=>card.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})));return 'PASS'})()`);
   await new Promise((resolve) => setTimeout(resolve, 300));
@@ -268,7 +271,15 @@ try {
   screenshot("home-light.png");
   evaluate(`(()=>{const r=${ACTIVE_ROOT};const start=r.querySelector('[data-home-primary]');if(!start||!start.textContent.startsWith('开始复习（')||!start.textContent.includes('题'))throw new Error('今日复习缺少带题数的开始复习入口');start.click();const session=r.querySelector('.mn-review-session');if(!session)throw new Error('开始复习后没有进入复习会话');if(!session.textContent.includes('第 1 /'))throw new Error('复习会话缺少题目进度');if(session.querySelector('.mn-review-cover')||session.querySelector('[data-cover-next]')||session.querySelector('[data-cover-upload]'))throw new Error('复习会话不应再渲染封面或上传入口');const top=session.querySelector('.mn-session-top');const prog=session.querySelector('.mn-session-progress[role="progressbar"]');const pause=session.querySelector('[data-session-pause]');const finish=session.querySelector('[data-session-finish]');const count=session.querySelector('.mn-session-count');if(!top||!pause||!finish||!prog||!count)throw new Error('会话顶栏缺少暂停、进度条、题号或结束入口');if(!count.textContent.includes('第 1 /'))throw new Error('会话顶栏题号不对：'+count.textContent);if(!prog.querySelector('i')||!prog.querySelector('i').style.width)throw new Error('会话进度条缺少进度值');const answer=session.querySelector('[data-session-answer]');if(!answer)throw new Error('复习会话缺少作答入口');if(answer.type==='radio'){answer.checked=true;answer.dispatchEvent(new Event('input',{bubbles:true}))}else{answer.value='test';answer.dispatchEvent(new Event('input',{bubbles:true}))}session.querySelector('[data-session-submit]')?.click();return 'PASS'})()`);
   await new Promise((resolve) => setTimeout(resolve, 400));
-  evaluate(`(()=>{const r=${ACTIVE_ROOT};if(!r.querySelector('.mn-session-feedback'))throw new Error('提交后没有显示复习反馈');r.querySelector('[data-session-finish]').click();return 'PASS'})()`);
+  evaluate(`(() => {
+    const root = ${ACTIVE_ROOT};
+    const comparison = root.querySelector('.mn-session-feedback .mn-feedback-compare');
+    if (!comparison?.textContent.includes('你的作答') || !comparison.textContent.includes('正确答案')) {
+      throw new Error('今日复习缺少本次作答与正确答案对照');
+    }
+    root.querySelector('[data-session-finish]').click();
+    return 'PASS';
+  })()`);
   await new Promise((resolve) => setTimeout(resolve, 400));
   evaluate(`(()=>{const r=${ACTIVE_ROOT};if(r.querySelector('.mn-review-session'))throw new Error('结束复习后会话仍然存在');const receipt=r.querySelector('.mn-review-summary .mn-receipt');if(!receipt||!r.querySelector('[data-summary-home]'))throw new Error('结束复习后没有生成本轮复习小票');if(receipt.querySelector('.mn-receipt-stamp')||receipt.querySelector('.mn-receipt-title')?.textContent!=='本轮复习'||receipt.querySelectorAll('.mn-receipt-line').length!==1||!receipt.querySelector('.mn-receipt-total')?.textContent.includes('本轮共练'))throw new Error('汇总小票结构不完整');if(!r.querySelector('[data-summary-retry]'))throw new Error('有答错题时汇总缺少错题再练入口');return 'PASS'})()`);
   console.log("PASS 今日复习会话可开始、提交并结束进入汇总");
@@ -687,6 +698,7 @@ try {
     if (notebookMd.includes(marker)) throw new Error(`随卷错题本 Markdown 残留标记 ${marker}`);
   }
   if (!notebookMd.includes("Q3 拼写 environment")) throw new Error("随卷错题本缺少题目锚点");
+  if (!notebookMd.includes('paper_id: "paper-w12"')) throw new Error("随卷错题本归属错误");
   if (!notebookMd.includes("mistake-notebook-review") || !notebookMd.includes("^nb-")) throw new Error("随卷错题本缺少隐藏唯一标识");
   for (const template of ["原卷模板.md", "随卷错题本模板.md"]) {
     readFileSync(join(root, "obsidian-sample-vault/07-模板/错题本", template), "utf8");
@@ -771,6 +783,10 @@ try {
     while (!find('.mn-session-feedback') && Date.now() - start < 4000) await new Promise(done => setTimeout(done, 80));
     const last = view.state.attempts.at(-1);
     if (!find('.mn-session-feedback')?.textContent.includes('答对了') || last.qid !== 'q12-01' || last.paper_id !== 'paper-w12' || !last.is_correct || view.state.attempts.length !== before + 1) throw new Error('作答反馈、卷子归属或防重复提交异常');
+    const answers = [...root.querySelectorAll('.mn-feedback-compare .mn-feedback-block > strong')];
+    if (answers.length !== 2 || answers.some(node => node.textContent !== 'C. has lived')) {
+      throw new Error('错题作答缺少完整的选项对照');
+    }
     if (find('.mn-text-seg-count').textContent !== '0' || find('[data-notebook-practice]')) throw new Error('已消除题仍加入练习');
     click('[data-lib-learn]');
     await new Promise(done => setTimeout(done, 220));
