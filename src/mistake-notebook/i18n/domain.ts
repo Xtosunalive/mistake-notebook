@@ -170,10 +170,6 @@ export const DOMAIN_MESSAGES = {
     en: "{count} links reference missing questions. Restore the paper containing the shared question first",
     ko: "{count}개 연결이 누락된 문제를 참조합니다. 해당 공유 문제를 포함한 시험지를 먼저 복원하세요",
   },
-  "同一卷子 ID 的当前登记不同，不能覆盖": {
-    en: "An existing paper with the same ID has different data and cannot be overwritten",
-    ko: "동일한 시험지 ID의 현재 등록 정보가 달라 덮어쓸 수 없습니다",
-  },
   "恢复路径已被「{title}」占用": {
     en: "Restore path is already occupied by \"{title}\"",
     ko: "복원 경로가 「{title}」에 의해 사용 중입니다",
@@ -181,10 +177,6 @@ export const DOMAIN_MESSAGES = {
   "{count} 道题的题干指纹已被其他题目占用": {
     en: "{count} question stem fingerprints are already used by other questions",
     ko: "{count}개 문제의 지문 지문이 다른 문제에서 이미 사용 중입니다",
-  },
-  "题目 {numbers} 的题干、题型、选项、答案或解析与删除前不同，改回后才能恢复（删除前内容见 deletion_registry.json）": {
-    en: "Questions {numbers} differ from the deleted version (stem, type, options, answer or explanation). Change them back before restoring (the old content is in deletion_registry.json)",
-    ko: "문제 {numbers}의 지문, 유형, 선택지, 정답 또는 해설이 삭제 전과 다릅니다. 되돌린 후 복원하세요(삭제 전 내용은 deletion_registry.json에 있습니다)",
   },
   "恢复预检未通过": {
     en: "Restore precheck failed",
@@ -698,4 +690,8 @@ export const DOMAIN_MESSAGES = {
     en: "Suggestions out of bounds. Provide at most 3 concise topics per question",
     ko: "제안 범위를 초과했습니다. 문제당 최대 3개의 간결한 개념을 제공하세요",
   },
+  "{count} 处内容与删除前不同，请查看差异后恢复": { en: "{count} item(s) differ from the deleted version. Review the differences before restoring", ko: "{count}개 항목이 삭제 전과 다릅니다. 차이를 확인한 후 복원하세요" },
+  "无法自动确认原卷，请核对后恢复": { en: "Could not confirm the original paper automatically. Review it before restoring", ko: "원본 시험지를 자동으로 확인할 수 없습니다. 확인한 후 복원하세요" },
+  "恢复内容已变化，请关闭弹窗后重新查看差异": { en: "The data changed since the preview. Close this dialog and review the differences again", ko: "미리보기 이후 데이터가 변경되었습니다. 창을 닫고 차이를 다시 확인하세요" },
+  "当前卷子「{title}」与删除前不同且缺少部分原题，清理当前卷子后才能恢复": { en: "The current paper \"{title}\" differs from the deleted one and lacks some of its questions. Clean up the current paper before restoring", ko: "현재 시험지 「{title}」이(가) 삭제 전과 다르고 일부 문제가 없습니다. 현재 시험지를 정리한 후 복원하세요" },
 } as const satisfies Record<string, { en: string; ko: string }>;

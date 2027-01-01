@@ -309,15 +309,16 @@ export class ConfirmActionModal extends AppModal {
     private confirmLabel: string,
     private onConfirm: () => void | Promise<void>,
     private destructive = false,
+    private content: { size?: AppModalSize; extraHtml?: string } = {},
   ) {
-    super(app, { size: "sm", className: "mn-confirm-modal" });
+    super(app, { size: content.size ?? "sm", className: "mn-confirm-modal" });
   }
 
   onOpen(): void {
     const confirmText = escapeHtml(tx(this.confirmLabel));
     this.setFrame({
       header: `<h2 class="mn-app-modal-title">${escapeHtml(tx(this.title))}</h2>`,
-      body: `<p class="mn-confirm-detail">${escapeHtml(tx(this.detail))}</p><p class="mn-confirm-status" data-confirm-status role="status" aria-live="polite" hidden></p>`,
+      body: `<p class="mn-confirm-detail">${escapeHtml(tx(this.detail))}</p>${this.content.extraHtml ?? ""}<p class="mn-confirm-status" data-confirm-status role="status" aria-live="polite" hidden></p>`,
       footer: `<div class="mn-modal-actions">${actionButton({ label: "取消", variant: "subtle", attrs: "data-cancel" })}${actionButton({ label: confirmText, variant: this.destructive ? "danger" : "primary", attrs: "data-confirm" })}</div>`,
     });
     this.contentEl.querySelector("[data-cancel]")?.addEventListener("click", () => this.close());

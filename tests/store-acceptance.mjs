@@ -1201,7 +1201,7 @@ test("删除登记记录快照，原卷恢复后按条回填且冲突不覆盖",
   assert.equal(await adapter.exists(second.path), false);
 });
 
-test("手写原卷改过题干后仍可从删除登记恢复，无关文件仍阻断", async () => {
+test("手写原卷改过题干后须确认才恢复，重练卷和过期预览仍阻断", async () => {
   const { store, adapter } = await memoryVault();
   const path = "papers/手写卷.md";
   await adapter.write(path, "## Q1 Test\nI ___ here.\n> **答案：** am\n");
@@ -1210,11 +1210,55 @@ test("手写原卷改过题干后仍可从删除登记恢复，无关文件仍�
   await adapter.write(path, edited);
   await adapter.remove(path);
   await store.removeDeletedPaper(path, paper.id);
-  await adapter.write(path, "## Q1 Other\nShe ___ there.\n> **答案：** was\n");
-  await assert.rejects(store.restoreDeletedPaper((await store.listDeletedPapers())[0]), /原卷/);
+  const listed = async () => (await store.listDeletedPapers())[0];
+  const confirm = entry => store.restoreDeletedPaper(entry, store.dataFolder,
+    { version: entry.plan.version, useDeletedProgress: false });
+
+  await adapter.write(path, '---\nkind: "student_paper"\n---\n' + edited);
+  await assert.rejects(confirm(await listed()), /原卷还没有恢复/);
+
   await adapter.write(path, edited);
-  await store.restoreDeletedPaper((await store.listDeletedPapers())[0]);
+  const preview = await listed();
+  assert.deepEqual(preview.plan.sourceMatch, { matched: 0, total: 1 });
+  await assert.rejects(store.restoreDeletedPaper(preview), /请核对后恢复/);
+  await adapter.write(path, edited + "补一行备注\n");
+  await assert.rejects(confirm(preview), /恢复内容已变化/);
+  await confirm(await listed());
   assert.equal(store.snapshot.papers[0].id, paper.id);
+  assert.deepEqual(await store.listDeletedPapers(), []);
+});
+
+test("删卷后重新导入同一道题，恢复时可换回删除前的复习进度且不丢任何一版", async () => {
+  const { store, adapter } = await memoryVault();
+  const source = "## Q1 Test\nI ___ here.\n> **答案：** am\n";
+  await adapter.write("papers/a.md", source);
+  const { paper } = await store.importPaper("卷A", [{ ...question, student_answer: "is" }], "papers/a.md");
+  const oldCard = structuredClone(store.snapshot.cards[0]);
+  await adapter.remove("papers/a.md");
+  await store.removeDeletedPaper("papers/a.md", paper.id);
+  await adapter.write("papers/b.md", source);
+  await store.importPaper("卷B", [{ ...question, student_answer: "are" }], "papers/b.md");
+  const newCard = structuredClone(store.snapshot.cards[0]);
+  await adapter.write("papers/a.md", source);
+
+  const [entry] = await store.listDeletedPapers();
+  assert.deepEqual(entry.plan.cards.conflicts, [oldCard.qid]);
+  await assert.rejects(store.restoreDeletedPaper(entry), /查看差异/);
+  assert.deepEqual(store.snapshot.cards, [newCard]);
+
+  const result = await store.restoreDeletedPaper(entry, store.dataFolder,
+    { version: entry.plan.version, useDeletedProgress: true });
+  assert.equal(result.replacedCards, 1);
+  assert.deepEqual(store.snapshot.cards, [oldCard]);
+  const [restored] = await store.listDeletedPapers();
+  assert.ok(restored.restored_at);
+  assert.deepEqual(restored.cards, [newCard]);
+  await assert.rejects(store.restoreDeletedPaper(restored), /登记已变化/);
+
+  await adapter.remove("papers/a.md");
+  await store.removeDeletedPaper("papers/a.md", paper.id);
+  const records = JSON.parse(await adapter.read(store.path("deletion_registry.json"))).records;
+  assert.equal(records.length, 2, "再次删除同一卷子不能丢掉保留的旧版本");
 });
 
 test("旧作答流水加载时按题目回填标签快照，并修正与流水不一致的每日统计", async () => {

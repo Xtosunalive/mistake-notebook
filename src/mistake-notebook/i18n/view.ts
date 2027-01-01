@@ -547,4 +547,7 @@ export const VIEW_MESSAGES = {
     en: "Copy failed. Select the text and copy manually.",
     ko: "복사에 실패했습니다. 내용을 직접 선택해 복사하세요.",
   },
+  "核对后恢复": { en: "Review and restore", ko: "확인 후 복원" },
+  "已恢复于 {time}，未采用的版本保存在 deletion_registry.json": { en: "Restored {time}. Versions not used are kept in deletion_registry.json", ko: "{time}에 복원됨. 사용하지 않은 버전은 deletion_registry.json에 보관됩니다" },
+  "{count} 张复习卡换回删除前的进度": { en: "{count} review card(s) reverted to the pre-deletion progress", ko: "복습 카드 {count}장을 삭제 전 진도로 되돌렸습니다" },
 } as const satisfies Record<string, { en: string; ko: string }>;

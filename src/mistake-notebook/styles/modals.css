@@ -372,6 +372,16 @@
   color: var(--mn-muted);
   font-size: var(--mn-font-sm);
   line-height: 1.7;
+  white-space: pre-line;
+}
+
+/* 恢复差异表需要比 lg 弹窗多出的正文宽度，避免横向滚动。 */
+.modal:has(.mn-confirm-modal.mn-app-modal--lg) {
+  width: min(760px, calc(100vw - 48px));
+}
+
+.mn-confirm-detail + .mn-table-wrap {
+  margin-top: 12px;
 }
 
 .mn-confirm-status {

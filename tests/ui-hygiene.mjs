@@ -841,9 +841,13 @@ test("删除恢复登记有显式入口、危险确认和只按条合并契约",
   assert.match(transaction, /"deletion_registry"/, "删除登记必须纳入事务恢复");
   assert.match(transaction, /删除恢复登记/, "保存回执必须写明删除登记范围");
   assert.match(store, /async removeDeletedPaper\(path: string, paperId: string, sourceVersion = ""\)/, "删除登记缺少来源版本");
-  assert.match(store, /async restoreDeletedPaper\(record: DeletedPaperRecord, expectedFolder = this\.dataFolder\)/, "缺少显式恢复入口");
-  assert.match(store, /plan\.valid[\s\S]*throw new Error\(plan\.error\)/, "恢复前必须阻断无效预检");
-  assert.match(store, /records\.filter\(item => item\.paper\.id !== record\.paper\.id\)/, "恢复后应按条移除登记");
+  assert.match(store, /async restoreDeletedPaper\(record: DeletedPaperRecord, expectedFolder = this\.dataFolder, choice\?: RestoreChoice\)/, "缺少显式恢复入口");
+  assert.match(domainDeletion, /plan\.messages\.length \|\| \(!plan\.valid && !choice\)\) throw/, "恢复前必须阻断无效预检，有差异须带选择");
+  assert.match(domainDeletion, /choice\.version !== plan\.version\) throw/, "写盘前必须核对预览版本");
+  assert.match(store, /records\.flatMap\(item => item === current \? restored\.leftover \?\? \[\] : item\)/, "恢复后应按条处理登记，未采用版本保留");
+  const review = readFileSync(join(sourceRoot, "ui/restore-review.ts"), "utf8");
+  assert.match(review, /<input type="checkbox" data-use-deleted-progress>/, "覆盖复习进度必须默认不选");
+  assert.match(review, /保留当前版本并恢复/, "差异弹窗必须写明保留当前版本");
   assert.match(view, /\["deleted", "删除恢复"\]/, "数据文件页缺少恢复入口");
   assert.match(view, /this\.store\.listDeletedPapers\(\)/, "恢复列表必须读取登记真身");
   assert.match(view, /data-deleted-restore/, "缺少恢复按钮");

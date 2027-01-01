@@ -37,7 +37,7 @@ import {
   type ReconciliationReport,
 } from "../domain/reconciliation";
 import type { ReviewSessionItem } from "../domain/review-queue";
-import { draftId, isPaperDraft, indexedMarkdown, isVaultMarkdown, matchesEditedOriginal, matchesNotebook, movedPath, reconnectPapers, looksLikePracticeFile, resolveOriginal } from "./paper-source";
+import { draftId, isPaperDraft, indexedMarkdown, isVaultMarkdown, editedOriginalMatch, matchesNotebook, movedPath, reconnectPapers, looksLikePracticeFile, resolveOriginal } from "./paper-source";
 import { DEFAULT_REVIEW_CONFIG } from "../settings";
 import type {
   Attempt,
@@ -121,6 +121,8 @@ import {
   serializeDeletionRegistryText,
   type DeletedPaperRecord,
   type DeletedPaperRestorePlan,
+  type RestoreChoice,
+  type SourceMatch,
   type DeletionRegistryParse,
 } from "../domain/deletion-recovery";
 import {
@@ -558,17 +560,21 @@ export class MistakeNotebookStore {
     })();
   }
 
-  private async deletedPaperSource(record: DeletedPaperRecord): Promise<string | null> {
+  private async planRestore(record: DeletedPaperRecord): Promise<DeletedPaperRestorePlan> {
     const { paper } = record;
+    let source: string | null = null;
+    let match: SourceMatch | null = null;
     try {
       const { file, content } = await resolveOriginal(this.app, paper);
-      return file.path === paper.path && !looksLikePracticeFile(content) ? content : null;
+      if (file.path === paper.path && !looksLikePracticeFile(content)) source = content;
     } catch {
-      if (!(await this.app.vault.adapter.exists(paper.path))) return null;
-      const content = await this.app.vault.adapter.read(paper.path);
-      const questions = [...record.questions, ...this.state.questions];
-      return matchesEditedOriginal(paper, content, record.paper_links, questions) ? content : null;
+      if (await this.app.vault.adapter.exists(paper.path)) {
+        const content = await this.app.vault.adapter.read(paper.path);
+        match = editedOriginalMatch(paper, content, record.paper_links, [...record.questions, ...this.state.questions]);
+        if (match) source = content;
+      }
     }
+    return planDeletedPaperRestore(this.state, record, source, match);
   }
 
   async listDeletedPapers(): Promise<Array<DeletedPaperRecord & { plan: DeletedPaperRestorePlan }>> {
@@ -577,7 +583,7 @@ export class MistakeNotebookStore {
       if (registry.errors.length) throw new Error(registry.errors.join(t("；")));
       return Promise.all(registry.records.map(async record => ({
         ...record,
-        plan: planDeletedPaperRestore(this.state, record, await this.deletedPaperSource(record)),
+        plan: await this.planRestore(record),
       })));
     });
   }
@@ -667,6 +673,8 @@ export class MistakeNotebookStore {
           }
           for (const question of record.questions) {
             const key = `${record.paper.id}:${question.qid}`;
+            // 同一卷子的多条登记按新到旧排列，只取最新一版。
+            if (snapshotTags.has(key)) continue;
             snapshotTags.set(key, question.tags);
             const prev = byQid.get(question.qid);
             byQid.set(
@@ -1128,7 +1136,8 @@ export class MistakeNotebookStore {
       if (result.removedPaperIds.length) {
         next.daily_log = rebuildDailyLog(next.attempts);
         const raw = await this.deletionRegistryRaw();
-        const records = [record, ...registry.records.filter(item => item.paper.id !== paperId)];
+        // 同一卷子更早的登记可能还保留着复习进度，一并留下。
+        const records = [record, ...registry.records];
         await this.persist(next, [], undefined, [], true, {
           name: "deletion_registry",
           before: hash16(raw),
@@ -1138,21 +1147,19 @@ export class MistakeNotebookStore {
     });
   }
 
-  async restoreDeletedPaper(record: DeletedPaperRecord, expectedFolder = this.dataFolder): Promise<{
-    paper: number; questions: number; paper_links: number; cards: number; unchanged: number;
+  async restoreDeletedPaper(record: DeletedPaperRecord, expectedFolder = this.dataFolder, choice?: RestoreChoice): Promise<{
+    paper: number; questions: number; paper_links: number; cards: number; unchanged: number; replacedCards: number;
   }> {
     return this.serialize(async () => {
       const registry = await this.readDeletionRegistry();
       if (registry.errors.length) throw new Error(t("删除恢复登记无法读取：{error}", { error: registry.errors.join(t("；")) }));
       const current = registry.records.find(item => item.paper.id === record.paper.id && item.deleted_at === record.deleted_at);
-      if (!current) throw new Error(t("删除登记已变化，请刷新后重新操作"));
+      if (!current || current.restored_at) throw new Error(t("删除登记已变化，请刷新后重新操作"));
       if (expectedFolder !== this.dataFolder) throw new Error(t("删除登记已变化，请刷新后重新操作"));
-      const source = await this.deletedPaperSource(current);
-      const plan = planDeletedPaperRestore(this.state, current, source);
-      if (!plan.valid) throw new Error(plan.error);
-      const restored = applyDeletedPaperRestore(this.state, current, plan);
+      const plan = await this.planRestore(current);
+      const restored = applyDeletedPaperRestore(this.state, current, plan, nowIso(), choice);
       const raw = await this.deletionRegistryRaw();
-      const records = registry.records.filter(item => item.paper.id !== record.paper.id);
+      const records = registry.records.flatMap(item => item === current ? restored.leftover ?? [] : item);
       await this.persist(restored.next, [], undefined, [], true, {
         name: "deletion_registry",
         before: hash16(raw),
@@ -1166,6 +1173,7 @@ export class MistakeNotebookStore {
         paper_links: restored.paper_links.added,
         cards: restored.cards.added,
         unchanged,
+        replacedCards: restored.replacedCards,
       };
     });
   }

@@ -13,6 +13,7 @@ import {
 } from "./ui/components";
 import { Preferences } from "./ui/preferences";
 import { ConfirmActionModal, PaperPicker, QuestionDetailModal, QuestionHistoryModal } from "./ui/modals";
+import { openRestoreReview } from "./ui/restore-review";
 import { TopicManager } from "./ui/topic-manager";
 import { TopicEditor, annotationRow } from "./ui/topic-editor";
 import { KnowledgeLearningModal, KnowledgeLearningView, type LearningEntry, type LearningSource } from "./ui/knowledge-learning";
@@ -43,7 +44,7 @@ import {
 } from "./domain/analysis";
 import type { DayPoint, RangeStats } from "./domain/analysis";
 import type { ReconciliationReport } from "./domain/reconciliation";
-import type { DeletedPaperRecord, DeletedPaperRestorePlan } from "./domain/deletion-recovery";
+import type { DeletedPaperRecord, DeletedPaperRestorePlan, RestoreChoice } from "./domain/deletion-recovery";
 import { liveStatus } from "./domain/scheduler";
 import {
   buildReviewQueue,
@@ -2527,7 +2528,6 @@ export class MistakeNotebookView extends ItemView {
       return `<div class="mn-reconcile-issue"><strong>${t("登记读取失败")}</strong><p>${escapeHtml(error)}</p>${actionButton({ label: t("重新读取"), size: "sm", attrs: 'id="mn-deletion-retry"' })}</div>`;
     }
     const rows = records.map((record) => {
-      const restoreable = record.plan.valid;
       const scope = [
         record.plan.paper.added ? t("新增 {count} 份卷子", { count: record.plan.paper.added }) : t("卷子保持当前"),
         record.plan.questions.added ? t("新增 {count} 道题", { count: record.plan.questions.added }) : t("{count} 道题保持当前", { count: record.questions.length }),
@@ -2537,9 +2537,17 @@ export class MistakeNotebookView extends ItemView {
       const metaParts = [
         t("删除于 {time}", { time: formatTime(record.deleted_at) }),
         ...(record.source_version ? [t("插件 {version}", { version: record.source_version })] : []),
-        scope,
+        ...(record.restored_at ? [] : [scope]),
       ].join(semiSep());
-      return `<div class="mn-deletion-item"><strong>${escapeHtml(record.paper.title)}</strong><span>${escapeHtml(record.paper.path)}</span><small>${escapeHtml(metaParts)}</small>${restoreable ? actionButton({ label: t("恢复卷子"), size: "sm", attrs: `data-deleted-restore="${escapeHtml(record.paper.id)}|${escapeHtml(record.deleted_at)}"` }) : `<small>${escapeHtml(record.plan.error)}</small>`}</div>`;
+      const restoreButton = () => actionButton({
+        label: record.plan.valid ? t("恢复卷子") : t("核对后恢复"),
+        size: "sm",
+        attrs: `data-deleted-restore="${escapeHtml(record.paper.id)}|${escapeHtml(record.deleted_at)}"`,
+      });
+      const status = record.restored_at
+        ? `<small>${escapeHtml(t("已恢复于 {time}，未采用的版本保存在 deletion_registry.json", { time: formatTime(record.restored_at) }))}</small>`
+        : record.plan.messages.length ? `<small>${escapeHtml(record.plan.error)}</small>` : restoreButton();
+      return `<div class="mn-deletion-item"><strong>${escapeHtml(record.paper.title)}</strong><span>${escapeHtml(record.paper.path)}</span><small>${escapeHtml(metaParts)}</small>${status}</div>`;
     });
     return `<div class="mn-deletion-list">${rows.join("") || `<div class="mn-reconcile-ok">${t("没有已登记的删除记录。")}</div>`}</div>`;
   }
@@ -2703,6 +2711,19 @@ export class MistakeNotebookView extends ItemView {
         new Notice(t("删除登记已变化，请重新读取"));
         return;
       }
+      const restore = (choice?: RestoreChoice) => this.store.restoreDeletedPaper(record, deletedFolder, choice).then(async (result) => {
+        const restored = t("已恢复 {paper} 份卷子、{questions} 道题、{links} 条关联、{cards} 张复习卡；{unchanged} 条保持不变", { paper: result.paper, questions: result.questions, links: result.paper_links, cards: result.cards, unchanged: result.unchanged });
+        const replaced = result.replacedCards ? t("{count} 张复习卡换回删除前的进度", { count: result.replacedCards }) : "";
+        new Notice([restored, replaced].filter(Boolean).join(semiSep()));
+        await this.reload();
+      });
+      if (!record.plan.valid) {
+        openRestoreReview(this.app, record, [...record.questions, ...this.state.questions], choice => restore(choice).catch((error: unknown) => {
+          this.renderVault();
+          throw error;
+        }));
+        return;
+      }
       const unchanged = record.plan.paper.unchanged + record.plan.questions.unchanged
         + record.plan.paper_links.unchanged + record.plan.cards.unchanged;
       new ConfirmActionModal(
@@ -2710,10 +2731,7 @@ export class MistakeNotebookView extends ItemView {
         t("恢复「{title}」？", { title: record.paper.title }),
         t("将新增 {paper} 份卷子、{questions} 道题、{links} 条关联、{cards} 张复习卡；{unchanged} 条已有数据保持不变。只写题库登记和恢复登记，不覆盖任何冲突内容，也不修改或重建原卷。", { paper: record.plan.paper.added, questions: record.plan.questions.added, links: record.plan.paper_links.added, cards: record.plan.cards.added, unchanged }),
         t("恢复卷子"),
-        () => this.store.restoreDeletedPaper(record, deletedFolder).then(async (result) => {
-          new Notice(t("已恢复 {paper} 份卷子、{questions} 道题、{links} 条关联、{cards} 张复习卡；{unchanged} 条保持不变", { paper: result.paper, questions: result.questions, links: result.paper_links, cards: result.cards, unchanged: result.unchanged }));
-          await this.reload();
-        }),
+        () => restore(),
         true,
       ).open();
     });

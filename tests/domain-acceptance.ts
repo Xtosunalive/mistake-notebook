@@ -1798,7 +1798,10 @@ test("删除恢复登记可快照、预检、按条合并且冲突不覆盖", ()
   const ready = planDeletedPaperRestore(deleted, record, "---\nsource_hash: key-1\n---\n原卷");
   assert.equal(ready.valid, true);
   assert.deepEqual([ready.paper.added, ready.questions.added, ready.paper_links.added, ready.cards.added], [1, 1, 1, 1]);
-  const restored = applyDeletedPaperRestore(deleted, record, ready).next;
+  const restoredAt = "2026-12-30T09:00:00.000Z";
+  const applied = applyDeletedPaperRestore(deleted, record, ready, restoredAt);
+  const restored = applied.next;
+  assert.equal(applied.leftover, null);
   assert.deepEqual(restored.papers, state.papers);
   assert.deepEqual(restored.questions, state.questions);
   assert.deepEqual(restored.paper_links, state.paper_links);
@@ -1806,7 +1809,7 @@ test("删除恢复登记可快照、预检、按条合并且冲突不覆盖", ()
   assert.deepEqual(restored.attempts, state.attempts);
   assert.deepEqual(restored.daily_log, state.daily_log);
 
-  const repeat = applyDeletedPaperRestore(restored, record, planDeletedPaperRestore(restored, record, "原卷"));
+  const repeat = applyDeletedPaperRestore(restored, record, planDeletedPaperRestore(restored, record, "原卷"), restoredAt);
   assert.equal(repeat.paper.added, 0);
   assert.equal(repeat.questions.added, 0);
   assert.equal(repeat.paper_links.added, 0);
@@ -1818,16 +1821,54 @@ test("删除恢复登记可快照、预检、按条合并且冲突不覆盖", ()
   const conflict = planDeletedPaperRestore(conflictState, record, "原卷");
   assert.equal(conflict.valid, false);
   assert.match(conflict.error, /题干指纹/);
-  assert.throws(() => applyDeletedPaperRestore(conflictState, record, conflict), /题干指纹/);
+  assert.throws(() => applyDeletedPaperRestore(conflictState, record, conflict, restoredAt,
+    { version: conflict.version, useDeletedProgress: false }), /题干指纹/, "阻断项不能靠选择绕过");
 
   const reentered = structuredClone(deleted);
-  reentered.questions = [{ ...structuredClone(state.questions[0]), answer: "was" }];
+  const currentCard = createWrongCard("q1", "was", DEFAULT_REVIEW_CONFIG, today).card;
+  reentered.questions = [{ ...structuredClone(state.questions[0]), question_no: 9, answer: "was" }];
+  reentered.cards = [currentCard];
   const changed = planDeletedPaperRestore(reentered, record, "原卷");
   assert.equal(changed.valid, false);
-  assert.deepEqual(changed.questions.conflicts, ["q1"]);
-  assert.match(changed.error, /删除前不同/);
-  reentered.questions = [{ ...structuredClone(state.questions[0]), question_no: 9, tags: ["时态"] }];
-  assert.equal(planDeletedPaperRestore(reentered, record, "原卷").valid, true, "题号和知识点不同不阻断恢复");
+  assert.deepEqual(changed.messages, []);
+  assert.deepEqual(changed.differences.map(item => item.kind), ["question", "card"]);
+  assert.deepEqual([changed.questions.conflicts, changed.cards.conflicts], [["q1"], ["q1"]]);
+  assert.throws(() => applyDeletedPaperRestore(reentered, record, changed, restoredAt), /查看差异/);
+  assert.throws(() => applyDeletedPaperRestore(reentered, record, changed, restoredAt,
+    { version: "过期版本", useDeletedProgress: true }), /已变化/);
+
+  const kept = applyDeletedPaperRestore(reentered, record, changed, restoredAt,
+    { version: changed.version, useDeletedProgress: false });
+  assert.deepEqual(kept.next.questions, reentered.questions);
+  assert.deepEqual(kept.next.cards, [currentCard]);
+  assert.deepEqual(kept.next.paper_links, state.paper_links);
+  assert.equal(kept.leftover?.restored_at, restoredAt);
+  assert.deepEqual(kept.leftover?.questions, record.questions);
+  assert.deepEqual(kept.leftover?.cards, record.cards);
+  assert.deepEqual(parseDeletionRegistry(serializeDeletionRegistryText([kept.leftover!])).records, [kept.leftover]);
+
+  const reverted = applyDeletedPaperRestore(reentered, record, changed, restoredAt,
+    { version: changed.version, useDeletedProgress: true });
+  assert.equal(reverted.replacedCards, 1);
+  assert.deepEqual(reverted.next.cards, record.cards);
+  assert.deepEqual(reverted.next.questions, reentered.questions, "换回复习进度不改题目内容");
+  assert.deepEqual(reverted.leftover?.cards, [currentCard], "换下来的卡片留在登记里");
+
+  const replacedPaper = structuredClone(deleted);
+  replacedPaper.papers = [{ ...structuredClone(state.papers[0]), title: "同一编号的新卷" }];
+  const blocked = planDeletedPaperRestore(replacedPaper, record, "原卷");
+  assert.match(blocked.messages.join(), /缺少部分原题/);
+  assert.throws(() => applyDeletedPaperRestore(replacedPaper, record, blocked, restoredAt,
+    { version: blocked.version, useDeletedProgress: false }), /缺少部分原题/);
+
+  const renamed = structuredClone(state);
+  renamed.papers[0].title = "改过标题的卷子";
+  const renamedPlan = planDeletedPaperRestore(renamed, record, "原卷");
+  assert.deepEqual([renamedPlan.messages, renamedPlan.differences.map(item => item.kind)], [[], ["paper"]]);
+  const renamedResult = applyDeletedPaperRestore(renamed, record, renamedPlan, restoredAt,
+    { version: renamedPlan.version, useDeletedProgress: false });
+  assert.deepEqual(renamedResult.next, renamed);
+  assert.equal(renamedResult.leftover?.restored_at, restoredAt);
 
   assert.deepEqual(parseDeletionRegistry("not-json").records, []);
   assert.match(parseDeletionRegistry("not-json").errors[0], /解析失败/);

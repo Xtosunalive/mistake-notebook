@@ -167,15 +167,12 @@ function matchesHeadingImportKey(paper: Paper, content: string): boolean {
   return stemKey(`${paper.title}\n${keys.join("\n")}`) === paper.import_key;
 }
 
-/** 删除恢复用：手写原卷改过题干或答案后，每个登记题号仍须能按题干或答案对上。 */
-export function matchesEditedOriginal(paper: Paper, content: string, links: PaperLink[], questions: Question[]): boolean {
-  if (paper.markdown_contract === "structured" || !matchesOriginal(paper, content)) return false;
-  const items = parseBatchInput(content).items;
-  return items.length > 0 && links.every(link => {
-    const question = questions.find(entry => entry.qid === link.qid);
-    return !question || items.some(item => item.order === link.order
-      && (stemKey(item.stem) === question.stem_key || item.answer === question.answer));
-  });
+/** 删除恢复用：手写原卷与导入时不同时，统计还能找到几道题的题干，交给用户确认。 */
+export function editedOriginalMatch(paper: Paper, content: string, links: PaperLink[], questions: Question[]) {
+  if (paper.markdown_contract === "structured" || !matchesOriginal(paper, content)) return null;
+  const stems = new Set(parseBatchInput(content).items.map(item => stemKey(item.stem)));
+  const linked = links.flatMap(link => questions.find(question => question.qid === link.qid) ?? []);
+  return { matched: linked.filter(question => stems.has(question.stem_key)).length, total: linked.length };
 }
 
 /** 解析试卷当前对应的原卷文件。登记路径直接候选，否则按元数据筛选并逐个复读核对。 */
