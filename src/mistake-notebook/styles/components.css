@@ -1759,17 +1759,25 @@
   align-items: center;
   justify-content: flex-end;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
   padding-top: 12px;
   color: var(--mn-muted);
   font-size: var(--mn-font-xs);
   font-variant-numeric: tabular-nums;
 }
 
-.mn-pager-size {
-  margin-right: auto;
+.mn-root button.mn-button.mn-pager-btn,
+.mn-modal button.mn-button.mn-pager-btn {
+  min-width: 28px;
+  padding: 0 8px;
+  font-variant-numeric: tabular-nums;
 }
 
-.mn-pager-num {
-  font-variant-numeric: tabular-nums;
+.mn-pager-ellipsis {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  color: var(--mn-muted);
+  user-select: none;
 }

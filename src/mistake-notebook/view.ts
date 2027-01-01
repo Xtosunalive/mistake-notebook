@@ -24,7 +24,7 @@ import { BackupPanel } from "./ui/backup-panel";
 import { PracticeSession } from "./ui/practice-session";
 import { QuestionEditor } from "./ui/question-editor";
 import { AnalysisCards } from "./ui/analysis-cards";
-import { pagerHtml, paginate, pagerStep, type PageState } from "./ui/paging";
+import { applyPagerClick, pagerHtml, paginate, type PageState } from "./ui/paging";
 import { mountAnswerTrendChart, trendDescription, type TrendMetric } from "./ui/analysis-chart";
 import type { AnswerTrendChart } from "./ui/analysis-chart";
 import { MistakeNotebookStore } from "./adapters/store";
@@ -1659,9 +1659,7 @@ export class MistakeNotebookView extends ItemView {
         });
       }).join("") + pagerHtml("data-home-page", slice) : listEmpty;
       this.bind("[data-home-page]", "click", (_element, event) => {
-        const step = pagerStep(event, "data-home-page");
-        if (!step) return;
-        this.homePager.page += step;
+        if (!applyPagerClick(event, "data-home-page", this.homePager)) return;
         updateList();
       });
       this.bind("[data-home-search-clear]", "click", () => {

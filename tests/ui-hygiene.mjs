@@ -1138,10 +1138,10 @@ test("UI/UX 第三步：分析页口径联动与全列表自适应分页", () =>
   const paging = readFileSync(join(sourceRoot, "ui/paging.ts"), "utf8");
   const analysisChart = readFileSync(join(sourceRoot, "ui/analysis-chart.ts"), "utf8");
   const chip = readFileSync(join(sourceRoot, "ui/question-library.ts"), "utf8");
-  assert.match(paging, /const DEFAULT_MIN = 5[\s\S]*?export function fitPageSize/, "自适应分页最少保留 5 条");
-  assert.match(paging, /NARROW_WIDTH = 560/, "窄容器按更高行高估算条数");
-  assert.match(paging, /previous && previous !== size[\s\S]*?Math\.floor\(\(state\.page \* previous\) \/ size\)/, "条数变化时按比例重定位页码保住页首锚点");
-  assert.match(paging, /每页 <span class="mn-pager-num">\$\{slice\.size\}<\/span> 条/, "分页条需常驻每页 N 条");
+  assert.match(paging, /export const DEFAULT_PAGE_SIZE = 10/, "全站统一固定每页 10 条");
+  assert.match(paging, /export function pageTokens/, "分页组件提供标准页码与省略号序列");
+  assert.match(paging, /if \(slice\.pages <= 1\) return ""/, "单页时隐藏分页条");
+  assert.doesNotMatch(paging, /mn-pager-size|每页 \{count\} 条/, "分页条不再展示每页 N 条提示");
   assert.match(paging, /上一页[\s\S]*?下一页/, "多页时给出纯文字上一页下一页");
   assert.doesNotMatch(paging, /chevron|data-icon/, "分页条不得使用箭头图标");
 

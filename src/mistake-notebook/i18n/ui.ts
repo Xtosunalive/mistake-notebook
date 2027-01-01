@@ -67,6 +67,7 @@ export const UI_MESSAGES = {
   "，": { en: ", ", ko: ", " },
 
   // Paging
+  "分页": { en: "Pagination", ko: "페이지네이션" },
   "每页 {count} 条": { en: "{count} per page", ko: "페이지당 {count}개" },
   "上一页": { en: "Previous", ko: "이전" },
   "下一页": { en: "Next", ko: "다음" },

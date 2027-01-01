@@ -1,6 +1,6 @@
-import { getLocale, t } from "../i18n";
+import { t } from "../i18n";
 
-/** 自适应分页：按容器剩余高度算每页条数，最少 5 条，resize / 折叠变化时重算并保住当前页首条锚点。 */
+/** 全局统一分页状态：固定每页 10 条，多页时渲染标准页码按钮（shadcn/ui / Ant Design 规范）。 */
 export interface PageState {
   page: number;
   size: number;
@@ -22,28 +22,29 @@ export interface PageSlice<T> {
   total: number;
 }
 
-const DEFAULT_MIN = 5;
-const DEFAULT_MAX = 40;
-const NARROW_WIDTH = 560;
+export const DEFAULT_PAGE_SIZE = 10;
 
-/** 量锚点上方剩余高度；锚点不可见（卡片收起或视图不在屏上）时沿用上次条数。 */
-export function fitPageSize(anchor: HTMLElement | null, metrics: PageMetrics, previous = 0): number {
-  const min = metrics.min ?? DEFAULT_MIN;
-  const max = metrics.max ?? DEFAULT_MAX;
-  const rects = anchor?.getClientRects();
-  if (!anchor || !rects || !rects.length) return previous >= min ? Math.min(previous, max) : min;
-  const rect = anchor.getBoundingClientRect();
-  if (!rect.height && !rect.width) return previous >= min ? Math.min(previous, max) : min;
-  const row = rect.width <= NARROW_WIDTH ? metrics.rowNarrow : metrics.row;
-  const available = window.innerHeight - rect.top - metrics.reserve;
-  return Math.max(min, Math.min(max, Math.floor(available / row)));
+/** 生成标准分页页码序列（0-based 页码 + 省略号）：始终保留首尾页与当前页左右邻页。 */
+export function pageTokens(current: number, total: number): Array<number | "ellipsis"> {
+  if (total <= 7) return Array.from({ length: total }, (_, index) => index);
+  const tokens: Array<number | "ellipsis"> = [0];
+  const left = Math.max(1, current - 1);
+  const right = Math.min(total - 2, current + 1);
+  if (left > 1) tokens.push("ellipsis");
+  for (let index = left; index <= right; index += 1) tokens.push(index);
+  if (right < total - 2) tokens.push("ellipsis");
+  tokens.push(total - 1);
+  return tokens;
 }
 
-/** 切页并同步 state；条数变化时按上一页首条在列表中的比例重定位，避免跳丢。 */
-export function paginate<T>(list: T[], state: PageState, anchor: HTMLElement | null, metrics: PageMetrics): PageSlice<T> {
-  const previous = state.size;
-  const size = fitPageSize(anchor, metrics, previous);
-  if (previous && previous !== size) state.page = Math.floor((state.page * previous) / size);
+/** 统一切页并同步 state：全站固定每页 DEFAULT_PAGE_SIZE 条，保证各页面显示条目数一致。 */
+export function paginate<T>(
+  list: T[],
+  state: PageState,
+  _anchor?: HTMLElement | null,
+  _metrics?: PageMetrics,
+): PageSlice<T> {
+  const size = DEFAULT_PAGE_SIZE;
   state.size = size;
   const total = list.length;
   const pages = Math.max(1, Math.ceil(total / size));
@@ -53,21 +54,33 @@ export function paginate<T>(list: T[], state: PageState, anchor: HTMLElement | n
   return { items: list.slice(start, start + size), page: state.page, size, pages, total };
 }
 
-/** 分页条：常驻「每页 N 条」，多页时给上一页/下一页（纯文字，无箭头图标）。 */
+/** 全局统一分页条：仅在多页时显示分页按钮（上一页 + 页码按钮 + 下一页），不展示每页条数文字。 */
 export function pagerHtml(pageAttr: string, slice: PageSlice<unknown>): string {
-  if (!slice.total) return "";
-  const sizeText = getLocale() === "zh"
-    ? `每页 <span class="mn-pager-num">${slice.size}</span> 条`
-    : t("每页 {count} 条", { count: `<span class="mn-pager-num">${slice.size}</span>` });
-  const size = `<span class="mn-pager-size">${sizeText}</span>`;
-  if (slice.pages <= 1) return `<div class="mn-pager">${size}</div>`;
-  return `<div class="mn-pager">${size}<button class="mn-button mn-subtle mn-button-sm" type="button" ${pageAttr}="prev"${slice.page === 0 ? " disabled" : ""}>${t("上一页")}</button><span class="mn-pager-num">${slice.page + 1} / ${slice.pages}</span><button class="mn-button mn-subtle mn-button-sm" type="button" ${pageAttr}="next"${slice.page >= slice.pages - 1 ? " disabled" : ""}>${t("下一页")}</button></div>`;
+  if (slice.pages <= 1) return "";
+  const buttons = pageTokens(slice.page, slice.pages).map((token) => {
+    if (token === "ellipsis") return `<span class="mn-pager-ellipsis" aria-hidden="true">…</span>`;
+    const active = token === slice.page;
+    return `<button class="mn-button ${active ? "mn-primary" : "mn-subtle"} mn-button-sm mn-pager-btn${active ? " is-active" : ""}" type="button" ${pageAttr}="${token}"${active ? ' aria-current="page"' : ""}>${token + 1}</button>`;
+  }).join("");
+  return `<nav class="mn-pager" aria-label="${t("分页")}"><button class="mn-button mn-subtle mn-button-sm mn-pager-nav" type="button" ${pageAttr}="prev"${slice.page === 0 ? " disabled" : ""}>${t("上一页")}</button>${buttons}<button class="mn-button mn-subtle mn-button-sm mn-pager-nav" type="button" ${pageAttr}="next"${slice.page >= slice.pages - 1 ? " disabled" : ""}>${t("下一页")}</button></nav>`;
 }
 
-/** 读取分页条点击方向；不是分页按钮时返回 null。 */
-export function pagerStep(event: Event, pageAttr: string): -1 | 1 | null {
+/** 处理分页条点击（上一页 / 下一页 / 指定页码），页码变化时返回 true。 */
+export function applyPagerClick(event: Event, pageAttr: string, state: PageState): boolean {
   const target = event.target as HTMLElement | null;
-  const button = target?.closest<HTMLElement>(`[${pageAttr}]`);
-  if (!button || (button as HTMLButtonElement).disabled) return null;
-  return button.getAttribute(pageAttr) === "next" ? 1 : -1;
+  const button = target?.closest<HTMLButtonElement>(`[${pageAttr}]`);
+  if (!button || button.disabled) return false;
+  const value = button.getAttribute(pageAttr);
+  if (value === "prev") {
+    state.page = Math.max(0, state.page - 1);
+    return true;
+  }
+  if (value === "next") {
+    state.page += 1;
+    return true;
+  }
+  const page = Number.parseInt(value || "", 10);
+  if (!Number.isInteger(page) || page < 0 || page === state.page) return false;
+  state.page = page;
+  return true;
 }

@@ -11,6 +11,7 @@ const bundle = await build({
       export { parseBatchInput } from "./src/mistake-notebook/domain/parser";
       export { filterQueueRows } from "./src/mistake-notebook/domain/review-queue";
       export { matchesQuestionSearch } from "./src/mistake-notebook/domain/question-search";
+      export { DEFAULT_PAGE_SIZE, pageTokens, pagerHtml, paginate } from "./src/mistake-notebook/ui/paging";
       export { practiceRevision, practiceRows } from "./src/mistake-notebook/domain/practice-package";
       export { readPracticeAnswers, generatePracticePackageMarkdown } from "./src/mistake-notebook/adapters/markdown";
       export { matchesOriginal, resolveOriginal } from "./src/mistake-notebook/adapters/paper-source";
@@ -54,7 +55,7 @@ const bundle = await build({
 });
 
 const source = Buffer.from(bundle.outputFiles[0].contents).toString("base64");
-const { MESSAGES, setLocaleForTest, t, parseBatchInput, filterQueueRows, matchesQuestionSearch, readPracticeAnswers, practiceRevision, generatePracticePackageMarkdown, practiceRows, matchesOriginal, resolveOriginal, MistakeNotebookStore, TFile, TopicAnalysis, completionUrl, saveConnection, setResponder, planKnowledgeChangeNotes, todayString } = await import("data:text/javascript;base64," + source);
+const { MESSAGES, setLocaleForTest, t, parseBatchInput, filterQueueRows, matchesQuestionSearch, DEFAULT_PAGE_SIZE, pageTokens, pagerHtml, paginate, readPracticeAnswers, practiceRevision, generatePracticePackageMarkdown, practiceRows, matchesOriginal, resolveOriginal, MistakeNotebookStore, TFile, TopicAnalysis, completionUrl, saveConnection, setResponder, planKnowledgeChangeNotes, todayString } = await import("data:text/javascript;base64," + source);
 
 const question = {
   order: 1, type: "fill_blank", stem: "I ___ here.", answer: "am", student_answer: "is",
@@ -2418,4 +2419,22 @@ test("题库与复盘库统一支持按 #题号 和 第 N 题 搜索", async () 
   assert.equal(filterQueueRows(store.snapshot, "review", "all", "第 1 题").length, 1);
   assert.equal(matchesQuestionSearch(store.snapshot, q, `#${q.question_no}`, { numbers: ["第 1 题"] }), true);
   assert.equal(matchesQuestionSearch(store.snapshot, q, "第 1 题", { numbers: [`#${q.question_no}`, "第 1 题"] }), true);
+});
+
+test("全局统一分页固定每页 10 条、单页隐藏、多页渲染标准页码按钮且无每页条数文案", () => {
+  const items = Array.from({ length: 100 }, (_, i) => i + 1);
+  const single = paginate(items.slice(0, 8), { page: 0, size: 0 });
+  assert.equal(single.size, DEFAULT_PAGE_SIZE);
+  assert.equal(single.pages, 1);
+  assert.equal(pagerHtml("data-p", single), "");
+
+  const state = { page: 4, size: 0 };
+  const multi = paginate(items, state);
+  assert.equal(multi.pages, 10);
+  assert.deepEqual(pageTokens(0, 5), [0, 1, 2, 3, 4]);
+  assert.deepEqual(pageTokens(4, 10), [0, "ellipsis", 3, 4, 5, "ellipsis", 9]);
+  const html = pagerHtml("data-p", multi);
+  assert.ok(html.includes('data-p="4" aria-current="page">5<'));
+  assert.ok(html.includes('mn-pager-ellipsis'));
+  assert.equal(html.includes("每页"), false);
 });

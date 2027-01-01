@@ -17,7 +17,7 @@ import { bindLibrarySearch } from "./library-search";
 import { ConfirmActionModal } from "./modals";
 import { ManualTopicModal, TopicPicker, type SaveKnowledge } from "./topic-editor";
 import { TopicSuggestions } from "./topic-suggestions";
-import { pagerHtml, paginate, pagerStep, type PageMetrics, type PageState } from "./paging";
+import { applyPagerClick, pagerHtml, paginate, type PageMetrics, type PageState } from "./paging";
 
 const filters = { all: "全部", missing: "未分类", fresh: "未作答", wrong: "曾答错", notebook: "错题本中" };
 type Filter = keyof typeof filters;
@@ -250,9 +250,7 @@ export class QuestionLibrary {
       draw();
     };
     panel.onclick = event => {
-      const step = pagerStep(event, "data-lib-page");
-      if (step) {
-        this.pageState.page += step;
+      if (applyPagerClick(event, "data-lib-page", this.pageState)) {
         draw();
         panel.scrollIntoView({ block: "start" });
       }
