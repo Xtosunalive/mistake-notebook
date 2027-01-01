@@ -1,16 +1,50 @@
 import type { NotebookState, Question } from "../types";
 import { questionInTopic } from "./knowledge-learning";
 
-/** 清理可能泄露本地路径、URL 或内部标记的文本：图片、wiki/markdown 链接路径、http/file/obsidian URL、绝对本地路径、独立勾错/勾对标记。 */
+/** 清理可能泄露本地路径、URL 或内部标记的文本：原始 HTML 资源标签、图片、wiki/markdown 链接路径、任意 scheme:// URL（本地 scheme 目录段可含空格，网络 URL 吃掉整个地址）、已知根目录绝对路径、其他多级绝对路径（含 ~/）、Windows 盘符/UNC 路径、带扩展名的库内相对路径、独立勾错/勾对标记。 */
 function sanitizeGuideText(input: string): string {
+  // 路径单段：排除空白、"/"、中英文标点、括号、引号（含中文引号）、<>、|、冒号，路径遇到这些字符即结束
+  const pathSeg = "[^\\s/()（）<>|:\"'\u201c\u201d\u2018\u2019\\[\\]{}，。、；！？：]";
+  // Windows 单段：在 pathSeg 基础上再排除 "\"（用于盘符路径与 UNC）
+  const winSeg = "[^\\s/\\\\()（）<>|:\"'\u201c\u201d\u2018\u2019\\[\\]{}，。、；！？：]";
+  // 本地 scheme 单段：同 pathSeg 但允许 ":"（避免最后一段在 ":" 处残留，如 obsidian://v/note:123）
+  const localSeg = "[^\\s/()（）<>|\"'\u201c\u201d\u2018\u2019\\[\\]{}，。、；！？]";
+  // 目录段：允许“单个空格分隔的多个词”（如 My Vault、私人 笔记）；仅在后面紧跟 "/" 时使用，空格与段内字符互斥，不会指数回溯
+  const dirSeg = `${pathSeg}+(?: ${pathSeg}+)*`;
+  // 网络 URL 段：只在空白、中文标点、括号、引号、<>、[]、| 处结束（允许 / : ? = & % # . , 等），吃掉整个地址
+  const urlSeg = "[^\\s()（）<>|\"'\u201c\u201d\u2018\u2019\\[\\]，。、；！？：]";
+  // 常见文档扩展名（用于锚定路径终点，保留紧随其后的中文正文）
+  const ext = "(?:png|jpe?g|gif|svg|webp|bmp|md|pdf|txt|mp[34])";
+  // macOS/Linux 常见根目录
+  const knownRoot = "(?:Users|home|var|tmp|mnt|opt|private|Volumes|Applications|Library|System|data|media|srv|root|usr|etc)";
+  // 规则 B 的前一字符白名单：行首、空白、中英文逗号/句号/顿号/分号/冒号/叹号/问号/等号、开引号、开括号
+  const beforeB = "(?<![^\\s，。、；！？：：=,.!?;\\u201c\u2018\"'（(【《])";
+  const g = (body: string) => new RegExp(body, "g");
+  const gu = (body: string) => new RegExp(body, "gu");
   return input
+    // 原始 HTML 资源标签：<a> 保留链接文字，img/iframe/object/link 等资源标签整体删除
+    .replace(/<a\s[^>]*>([\s\S]*?)<\/a>/gi, "$1")
+    .replace(/<(?:img|audio|video|source|embed|iframe|object|link)\b[^>]*>/gi, "")
     .replace(/!\[\[[^\]]*\]\]/g, "")
     .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
     .replace(/\[\[([^\]]*)\]\]/g, "")
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/https?:\/\/\S+/gi, "")
-    .replace(/(?:file|obsidian):\/\/\S+/gi, "")
-    .replace(/(^|\s)(?:\/(?:Users|home|var|tmp|mnt|opt|private)\/\S+|[A-Za-z]:\\[^\s]+)/g, "$1")
+    // 本地资源 scheme（file/app/obsidian）：目录段允许含空格，最后一段允许 ":"（覆盖 file:///Users/me/中文 目录/a.md）
+    .replace(g(`\\b(?:file|app|obsidian):\\/\\/(?:(?:${dirSeg}\\/)*${localSeg}+)`), "")
+    // 其他任意 scheme://（如 https、http）：匹配整个地址直到空白/中文标点等结束符，不残留路径/端口/查询串
+    .replace(g(`\\b[A-Za-z][\\w+.-]*:\\/\\/${urlSeg}+`), "")
+    // A) 已知根目录（可带 ~ 前缀）：前一字符不是 ASCII 字母数字/下划线/反斜杠即删（可紧贴中文）；
+    //    中间目录段可含空格但必须后跟 "/"；末段不含空格，带扩展名时锚定扩展名结束，不吃后续正文
+    .replace(gu(`(?<![A-Za-z0-9_\\\\])~?\\/${knownRoot}\\/(?:(?:${dirSeg}\\/)*${pathSeg}+\\.${ext}(?![A-Za-z0-9])|(?:${dirSeg}\\/)*${pathSeg}+)`), "")
+    // B) 其他绝对路径与其他 ~/ 路径：至少两级；前一字符必须是行首/空白/中英文标点/开引号/开括号（白名单），
+    //    且整个路径至少含一个 ASCII 字母数字（避免误删 α/β/γ、①/②/③、甲/乙/丙、(a+b)/c/d 等斜杠用法）
+    .replace(gu(`${beforeB}~?\\/(?=(?:${pathSeg}|\\/)*[A-Za-z0-9])(?:${pathSeg}+\\/)+${pathSeg}+`), "")
+    // 盘符路径（C:\\... 或 C:/...），目录段可含空格
+    .replace(gu(`(?<![\\p{L}\\p{N}_])[A-Za-z]:[\\\\/](?:(?:${winSeg}+(?: ${winSeg}+)*[\\\\/])*${winSeg}+)`), "")
+    // Windows UNC 路径：至少三段（server\\share\\item）才删，两段保留（避免误删 LaTeX 的 \\\\x 之类）
+    .replace(gu(`(?<![\\p{L}\\p{N}_\\\\])\\\\\\\\(?:${winSeg}+\\\\){2}${winSeg}+(?:(?:\\\\${winSeg}+)*)`), "")
+    // 正文里带扩展名的库内相对路径（如 attachments/secret.jpg、私人/日记.md、첨부/사진.png；不影响 1/2、km/h、数学/二次函数 等无扩展名斜杠用法）
+    .replace(g(`(?<![\\w./])(?:${pathSeg}+\\/)+${pathSeg}+\\.${ext}(?![A-Za-z0-9])`), "")
     .replace(/\[(?:独立勾错|独立勾对|勾错|勾对)\]/g, "")
     .replace(/\s{2,}/g, " ")
     .trim();
