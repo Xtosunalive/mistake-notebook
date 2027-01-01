@@ -24,6 +24,7 @@ const bundle = await build({
       export { TopicAnalysis } from "./src/mistake-notebook/adapters/topic-analysis";
       export { completionUrl, saveConnection } from "./src/mistake-notebook/adapters/topic-model";
       export { parseTarget } from "./src/mistake-notebook/ui/practice-links";
+      export { openOriginalQuestion } from "./src/mistake-notebook/ui/open-original";
       export { TFile, setResponder } from "obsidian";
     `,
     resolveDir: process.cwd(),
@@ -63,7 +64,7 @@ const bundle = await build({
 });
 
 const source = Buffer.from(bundle.outputFiles[0].contents).toString("base64");
-const { MESSAGES, setLocaleForTest, t, parseBatchInput, filterQueueRows, matchesQuestionSearch, DEFAULT_PAGE_SIZE, pageTokens, pagerHtml, paginate, renderRichText, appendGuideToNote, buildTopicGuidePrompt, readPracticeAnswers, practiceRevision, generatePracticePackageMarkdown, practiceRows, questionFingerprint, checkedAnswers, matchesOriginal, resolveOriginal, MistakeNotebookStore, TFile, TopicAnalysis, completionUrl, saveConnection, setResponder, planKnowledgeChangeNotes, todayString, parseTarget } = await import("data:text/javascript;base64," + source);
+const { MESSAGES, setLocaleForTest, t, parseBatchInput, filterQueueRows, matchesQuestionSearch, DEFAULT_PAGE_SIZE, pageTokens, pagerHtml, paginate, renderRichText, appendGuideToNote, buildTopicGuidePrompt, readPracticeAnswers, practiceRevision, generatePracticePackageMarkdown, practiceRows, questionFingerprint, checkedAnswers, matchesOriginal, resolveOriginal, MistakeNotebookStore, TFile, TopicAnalysis, completionUrl, saveConnection, setResponder, planKnowledgeChangeNotes, todayString, parseTarget, openOriginalQuestion } = await import("data:text/javascript;base64," + source);
 
 const question = {
   order: 1, type: "fill_blank", stem: "I ___ here.", answer: "am", student_answer: "is",
@@ -2865,4 +2866,29 @@ test("知识点 AI 讲解总结构造 Prompt 与安全追加到笔记", async ()
     capState.attempts.push({ qid: "cap-" + i, is_correct: false, user_answer: "错答 " + i });
   }
   assert.equal(buildTopicGuidePrompt(capState, "语法", "zh").questionCount, 12);
+});
+
+test("题目详情打开原卷文件时按题号定位，原卷缺失时报错", async () => {
+  const { adapter, app, store } = await memoryVault();
+  const { paper } = await store.importPaper("卷一", [question]);
+  const qid = store.snapshot.questions[0].qid;
+  const headings = ["题目", "Q10 另一题", "Q1 填空"].map((heading, line) => ({ heading, position: { start: { line } } }));
+  const { getFileCache } = app.metadataCache;
+  app.metadataCache.getFileCache = file => ({ ...getFileCache(file), headings });
+  const opened = [];
+  app.workspace = { getLeaf: () => ({ openFile: async (file, state) => opened.push([file.path, state]) }) };
+
+  await openOriginalQuestion(app, store.snapshot, paper.id, qid);
+  assert.deepEqual(opened, [[paper.path, { eState: { line: 2 } }]]);
+
+  await adapter.remove(paper.path);
+  await assert.rejects(openOriginalQuestion(app, store.snapshot, paper.id, qid), /身份/);
+  assert.equal(opened.length, 1);
+
+  await adapter.write("papers/手写.md", "## Q1 填空\nShe ___ home.\n> **答案：** went\n");
+  const handwritten = await store.importPaper("手写", parseBatchInput(await adapter.read("papers/手写.md")).items, "papers/手写.md");
+  await adapter.write("papers/手写.md", "## Q1 填空\nShe ___ home late.\n> **答案：** went\n");
+  const editedQid = store.snapshot.paper_links.find(link => link.paper_id === handwritten.paper.id).qid;
+  await openOriginalQuestion(app, store.snapshot, handwritten.paper.id, editedQid);
+  assert.equal(opened.at(-1)[0], "papers/手写.md");
 });

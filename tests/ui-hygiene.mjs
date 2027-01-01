@@ -661,7 +661,8 @@ test("题目详情复用共享弹窗并补齐选项与标签信息", () => {
   assert.doesNotMatch(modalCss, /\.mn-detail-tag-cause/, "错因标签不得再带独立底色");
   assert.match(modalCss, /\.mn-modal button\.mn-detail-tag \{[^}]*background: transparent/, "详情知识点应为纯文字可点入口");
   assert.doesNotMatch(modalTs, /<details class="mn-detail-answer"/, "答案与解析不再用嵌套 details 卡片");
-  assert.match(modalCss, /\.mn-modal button\.mn-detail-paper \{[^}]*height: auto/, "关联卷子行必须自适应高度，禁止固定死高度");
+  assert.doesNotMatch(modalCss, /\.mn-detail-paper \{[^}]*[^-]height:/, "关联卷子行必须自适应高度，禁止固定死高度");
+  assert.match(modalTs, /data-detail-original=/, "关联卷子缺少打开原卷文件的入口");
 });
 
 test("字体与间距遵循统一尺度", () => {

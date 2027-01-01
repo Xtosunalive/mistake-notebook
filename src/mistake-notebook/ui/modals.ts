@@ -74,6 +74,7 @@ export interface QuestionDetailProps {
   currentPaperId?: string;
   defaultExpandAnswer?: boolean;
   onOpenPaper?: (paperId: string, questionId: string) => void;
+  onOpenOriginal?: (paperId: string, questionId: string) => void;
   onEdit?: (questionId: string) => void;
   onLearn?: (tag: string) => void;
   onStartPractice?: (questionId: string) => void;
@@ -183,7 +184,14 @@ export class QuestionDetailModal extends AppModal {
           ${links.length
             ? `<div class="mn-detail-paper-list">${links.map((link) => {
               const paper = this.state.papers.find((item) => item.id === link.paper_id);
-              return `<button class="mn-detail-paper" type="button" data-detail-jump="${escapeHtml(link.paper_id)}"><span class="mn-detail-paper-info"><strong>${escapeHtml(paper?.title || t("未知卷子"))}</strong><small>${escapeHtml(t("第 {order} 题", { order: link.order }))}</small></span><span class="mn-detail-arrow">${escapeHtml(t("打开"))}</span></button>`;
+              const paperId = escapeHtml(link.paper_id);
+              return `<div class="mn-detail-paper">
+                <span class="mn-detail-paper-info"><strong>${escapeHtml(paper?.title || t("未知卷子"))}</strong><small>${escapeHtml(t("第 {order} 题", { order: link.order }))}</small></span>
+                <div class="mn-button-row">
+                  ${actionButton({ label: "题库查看原卷", size: "sm", attrs: `data-detail-jump="${paperId}"` })}
+                  ${actionButton({ label: "打开原卷文件", size: "sm", attrs: `data-detail-original="${paperId}"` })}
+                </div>
+              </div>`;
             }).join("")}</div>`
             : `<div class="mn-side-empty">${escapeHtml(t("暂无关联卷子"))}</div>`}
         </section>
@@ -198,6 +206,12 @@ export class QuestionDetailModal extends AppModal {
         const paperId = button.dataset.detailJump || "";
         this.close();
         this.props.onOpenPaper?.(paperId, this.props.questionId);
+      });
+    });
+    this.contentEl.querySelectorAll<HTMLElement>("[data-detail-original]").forEach((button) => {
+      button.addEventListener("click", () => {
+        this.close();
+        this.props.onOpenOriginal?.(button.dataset.detailOriginal || "", this.props.questionId);
       });
     });
     this.contentEl.querySelector("[data-edit-topic]")?.addEventListener("click", () => {
