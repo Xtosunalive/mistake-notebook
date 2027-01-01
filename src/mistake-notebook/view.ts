@@ -2716,12 +2716,12 @@ export class MistakeNotebookView extends ItemView {
         const replaced = result.replacedCards ? t("{count} 张复习卡换回删除前的进度", { count: result.replacedCards }) : "";
         new Notice([restored, replaced].filter(Boolean).join(semiSep()));
         await this.reload();
+      }).catch((error: unknown) => {
+        this.renderVault();
+        throw error;
       });
       if (!record.plan.valid) {
-        openRestoreReview(this.app, record, [...record.questions, ...this.state.questions], choice => restore(choice).catch((error: unknown) => {
-          this.renderVault();
-          throw error;
-        }));
+        openRestoreReview(this.app, record, [...record.questions, ...this.state.questions], restore);
         return;
       }
       const unchanged = record.plan.paper.unchanged + record.plan.questions.unchanged
