@@ -64,6 +64,10 @@ export const TABLE_LABELS = {
   due: "下次复习",
   action: "操作",
   scene: "来源 / 判分",
+  item: "项目",
+  field: "字段",
+  current: "当前版本",
+  deleted: "删除前版本",
 } as const;
 
 export interface DataTableColumn {

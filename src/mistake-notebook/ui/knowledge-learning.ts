@@ -1,12 +1,10 @@
 import { App, Notice, TFile, setIcon } from "obsidian";
-import { displayAnswer } from "../adapters/markdown";
 import type { TopicNoteSnapshot } from "../adapters/store";
 import { askModel, readConnection } from "../adapters/topic-model";
-import { choiceKey, choiceOptions } from "../domain/grading";
 import { topicNoteTemplate } from "../domain/knowledge";
+import { hydrateRichImages, renderRichText } from "../ui/rich-text";
+import { buildTopicGuidePrompt } from "../domain/topic-guide";
 import {
-  appendGuideToNote,
-  buildTopicGuidePrompt,
   notePreview,
   selectAnchor,
   selectPractice,
@@ -16,6 +14,7 @@ import {
   type LearningSource,
   type PracticeResult,
 } from "../domain/knowledge-learning";
+import { answerText } from "./answer-card";
 import type { ReviewSessionItem } from "../domain/review-queue";
 import type { SessionOutcome } from "../domain/review-session";
 import { getLocale, t } from "../i18n";
@@ -49,7 +48,11 @@ export interface LearningEntry {
   /** 读笔记 / 新建 / 认领由 store 串行执行。 */
   readTopicNote: (path: string) => Promise<TopicNoteSnapshot>;
   createNote: (path: string, content: string) => Promise<TFile>;
-  adoptNote: (path: string, filePath: string) => Promise<TFile>;
+  adoptNote: (path: string, filePath: string, snapshot: TopicNoteSnapshot) => Promise<TFile>;
+  /** 追加 AI 讲解到笔记（missing 状态会先建笔记），切库时拒绝。 */
+  appendTopicGuide: (snapshot: TopicNoteSnapshot, guide: string, date: string) => Promise<void>;
+  /** 解析笔记 ID 对应的当前文件。 */
+  resolveTopicNote: (snapshot: TopicNoteSnapshot) => Promise<TFile>;
   /** 弹窗打开期间业务数据版本是否仍一致；笔记登记表自动修复不触发。 */
   isStale?: () => boolean;
 }
@@ -101,16 +104,6 @@ export function buildLearningModel(entry: LearningEntry): LearningModel {
   };
 }
 
-function answerText(question: Question, answer: string): string {
-  const raw = (answer || "").trim();
-  if (question.type === "single_choice" && !raw.startsWith("[")) {
-    const key = choiceKey(question.options, raw);
-    const option = choiceOptions(question.options).find(item => item.key === key);
-    if (option) return `${key}. ${option.text}`;
-  }
-  return displayAnswer(raw) || "—";
-}
-
 function attemptDate(attempt: Attempt): string {
   return formatTime(attempt.timestamp).slice(0, 10);
 }
@@ -128,7 +121,7 @@ function anchorSection(model: LearningModel): string {
       : t("还没有作答");
   const answers = attempt
     ? `<div class="mn-learn-answers">
-        <div class="mn-learn-answer"><span class="mn-learn-label">${escapeHtml(t("我的答案"))}</span><strong>${escapeHtml(answerText(question, attempt.student_answer))}</strong></div>
+        <div class="mn-learn-answer"><span class="mn-learn-label">${escapeHtml(t("我的答案"))}</span><strong>${escapeHtml(answerText(question, attempt.student_answer, attempt.judge_mode === "manual_mark"))}</strong></div>
         ${removed ? "" : `<div class="mn-learn-answer"><span class="mn-learn-label">${escapeHtml(t("当前答案"))}</span><strong>${escapeHtml(answerText(question, question.answer))}</strong></div>`}
       </div>`
     : "";
@@ -136,7 +129,7 @@ function anchorSection(model: LearningModel): string {
     ? `<p class="mn-learn-cause"><span class="mn-learn-label">${escapeHtml(t("错因："))}</span>${escapeHtml(model.causes.join(t("、")))}</p>`
     : "";
   return `<section class="mn-learn-section mn-learn-anchor"><h3 class="mn-learn-heading">${escapeHtml(heading)}${attempt?.judge_mode === "manual_mark" ? escapeHtml(t("，手动标记")) : ""}${removed ? escapeHtml(t("，原题已移除")) : ""}</h3>
-    <p class="mn-learn-stem">${escapeHtml(question.stem)}</p>
+    <p class="mn-learn-stem">${renderRichText(question.stem)}</p>
     ${answers}${cause}</section>`;
 }
 
@@ -153,10 +146,10 @@ function compareSection(model: LearningModel, expanded: boolean, openQid: string
         const result = attempt.is_correct ? t("答对") : t("答错");
         const detail = open ? `<div class="mn-learn-compare-panel" id="mn-learn-compare-${escapeHtml(question.qid)}" data-learn-compare-detail>
           <div class="mn-learn-answers">
-            <div class="mn-learn-answer"><span class="mn-learn-label">${escapeHtml(t("当时的作答（{result}）", { result }))}</span><strong>${escapeHtml(answerText(question, attempt.student_answer))}</strong></div>
+            <div class="mn-learn-answer"><span class="mn-learn-label">${escapeHtml(t("当时的作答（{result}）", { result }))}</span><strong>${escapeHtml(answerText(question, attempt.student_answer, attempt.judge_mode === "manual_mark"))}</strong></div>
             <div class="mn-learn-answer"><span class="mn-learn-label">${escapeHtml(t("当前答案"))}</span><strong>${escapeHtml(answerText(question, question.answer))}</strong></div>
           </div>
-          ${question.explain ? `<div class="mn-learn-explain"><span class="mn-learn-label">${escapeHtml(t("解析"))}</span><p>${escapeHtml(question.explain)}</p></div>` : ""}
+          ${question.explain ? `<div class="mn-learn-explain"><span class="mn-learn-label">${escapeHtml(t("解析"))}</span><p>${renderRichText(question.explain)}</p></div>` : ""}
           <button type="button" class="mn-learn-compare-detail" data-learn-detail="${escapeHtml(question.qid)}">${escapeHtml(t("题目详情"))}</button>
         </div>` : "";
         return `<div class="mn-learn-compare-row" data-learn-compare-row>
@@ -230,6 +223,7 @@ export class KnowledgeLearningView {
   private aiGenerating = false;
   private aiWriting = false;
   private aiGuide = "";
+  private aiWrittenGuide = "";
   private aiError = "";
   private keydownHandler: ((event: KeyboardEvent) => void) | null = null;
 
@@ -300,12 +294,13 @@ export class KnowledgeLearningView {
         ${this.options.closeLabel ? iconButton({ icon: "x", label: this.options.closeLabel, attrs: "data-learn-close", className: "mn-learn-close" }) : ""}</header>
       <div class="mn-app-modal-body"><div class="mn-learn-layout">
         <div class="mn-learn-main">${anchorSection(model)}
-          ${!model.anchor ? "" : model.anchor.question.explain ? `<div class="mn-learn-section mn-learn-explain-fold"><button type="button" class="mn-learn-fold" data-learn-explain aria-expanded="${this.explainOpen}"><span>${escapeHtml(t("解析"))}</span><span class="mn-learn-fold-side">${escapeHtml(this.explainOpen ? t("收起") : t("展开"))}</span></button>${this.explainOpen ? `<div class="mn-learn-explain"><p>${escapeHtml(model.anchor.question.explain)}</p></div>` : ""}</div>` : `<section class="mn-learn-section mn-learn-explain-fold"><div class="mn-learn-fold"><span>${escapeHtml(t("解析"))}</span><span class="mn-learn-fold-side">${escapeHtml(t("这道题暂无解析"))}</span></div></section>`}
+          ${!model.anchor ? "" : model.anchor.question.explain ? `<div class="mn-learn-section mn-learn-explain-fold"><button type="button" class="mn-learn-fold" data-learn-explain aria-expanded="${this.explainOpen}"><span>${escapeHtml(t("解析"))}</span><span class="mn-learn-fold-side">${escapeHtml(this.explainOpen ? t("收起") : t("展开"))}</span></button>${this.explainOpen ? `<div class="mn-learn-explain"><p>${renderRichText(model.anchor.question.explain)}</p></div>` : ""}</div>` : `<section class="mn-learn-section mn-learn-explain-fold"><div class="mn-learn-fold"><span>${escapeHtml(t("解析"))}</span><span class="mn-learn-fold-side">${escapeHtml(t("这道题暂无解析"))}</span></div></section>`}
           ${this.noteSection()}${this.aiGuideSection()}${compareSection(model, this.relatedOpen, this.compareOpenQid, this.showAllRelated)}</div>
       </div></div>
       <footer class="mn-app-modal-foot"><small class="mn-learn-tip">${escapeHtml(tip)}</small>
         ${actionButton({ label: this.options.returnLabel || returnLabel, variant: canPractice ? "subtle" : "primary", attrs: "data-learn-return" })}
         ${canPractice ? actionButton({ label: "换一道试试", variant: "primary", attrs: "data-learn-practice" }) : ""}</footer>`;
+    hydrateRichImages(this.host, this.app);
     const body = this.host.querySelector<HTMLElement>(".mn-app-modal-body");
     if (body && scrollTop) body.scrollTop = scrollTop;
     if (activeCompare) this.host.querySelector<HTMLElement>(`[data-learn-compare-toggle="${CSS.escape(activeCompare)}"]`)?.focus({ preventScroll: true });
@@ -361,19 +356,33 @@ export class KnowledgeLearningView {
       attrs: `data-learn-ai-guide${this.aiGenerating || this.aiWriting ? " disabled" : ""}`,
     })}</div>`;
     const error = this.aiError ? `<p class="mn-learn-empty">${escapeHtml(this.aiError)}</p>` : "";
+    const writable = (this.noteState === "ready" || this.noteState === "external" || this.noteState === "missing") && this.aiGuide !== this.aiWrittenGuide;
     const body = this.aiGuide
       ? `<div class="mn-learn-ai-body"><pre class="mn-learn-ai-text">${escapeHtml(this.aiGuide)}</pre><div class="mn-learn-ai-actions">${actionButton({
-          label: "写入知识点笔记",
+          label: this.aiGuide === this.aiWrittenGuide ? t("已写入知识点笔记") : "写入知识点笔记",
           variant: "primary",
           size: "sm",
-          attrs: `data-learn-ai-write${this.aiWriting || this.aiGenerating ? " disabled" : ""}`,
+          attrs: `data-learn-ai-write${this.aiWriting || this.aiGenerating || !writable ? " disabled" : ""}`,
         })}</div></div>`
       : "";
-    return `<section class="mn-learn-section mn-learn-ai">${heading}${error}${body}</section>`;
+    const connection = readConnection(this.app);
+    let origin = "—";
+    try {
+      origin = new URL(connection.endpoint ?? "").origin;
+    } catch {
+      origin = "—";
+    }
+    const { questionCount } = buildTopicGuidePrompt(this.entry.state, this.entry.tag, getLocale());
+    const meta = `<p class="mn-learn-ai-meta">${escapeHtml(t("将向 {origin} 发送当前知识点及 {count} 道错题的题干、选项、参考答案和解析文本。", { origin, count: String(questionCount) }))}</p>`;
+    return `<section class="mn-learn-section mn-learn-ai">${heading}${meta}${error}${body}</section>`;
   }
 
   private async generateAiGuide(): Promise<void> {
     if (this.aiGenerating || this.aiWriting) return;
+    if (this.entry.isStale?.()) {
+      new Notice(t("题库已更新，请重新打开学习卡"));
+      return;
+    }
     const connection = readConnection(this.app);
     if (!connection.endpoint || !connection.model) {
       new Notice(t("请先在「模型设置」中配置本地或云端 AI 接口。"));
@@ -388,9 +397,13 @@ export class KnowledgeLearningView {
     }
     this.aiGenerating = true;
     this.aiError = "";
+    this.aiGuide = "";
+    this.aiWrittenGuide = "";
     this.render();
     try {
-      this.aiGuide = (await askModel(this.app, connection, prompt)).trim();
+      const reply = (await askModel(this.app, connection, prompt)).trim();
+      if (!reply) throw new Error(t("AI 回复为空，生成讲解失败"));
+      this.aiGuide = reply;
     } catch (error) {
       this.aiError = t("生成讲解失败：{error}", { error: error instanceof Error ? error.message : String(error) });
     } finally {
@@ -401,20 +414,18 @@ export class KnowledgeLearningView {
 
   private async writeAiGuideToNote(): Promise<void> {
     if (!this.aiGuide || this.aiWriting || this.aiGenerating) return;
+    if (this.noteState !== "ready" && this.noteState !== "external" && this.noteState !== "missing") return;
+    if (this.entry.isStale?.()) {
+      new Notice(t("题库已更新，请重新打开学习卡"));
+      return;
+    }
     this.aiWriting = true;
     this.render();
     try {
-      const date = todayString();
-      const heading = t("AI 错题讲解与避坑总结");
       const snapshot = this.noteSnapshot;
-      if (this.noteState === "missing" || !snapshot?.path) {
-        const content = appendGuideToNote(topicNoteTemplate(this.entry.tag), this.aiGuide, date, heading);
-        await this.entry.createNote(this.entry.tag, content);
-      } else {
-        const file = this.app.vault.getAbstractFileByPath(snapshot.path);
-        if (!(file instanceof TFile)) throw new Error(t("未找到笔记，可先在库中搜索：{path}", { path: snapshot.path }));
-        await this.app.vault.process(file, current => appendGuideToNote(current, this.aiGuide, date, heading));
-      }
+      if (!snapshot) throw new Error(t("笔记尚未就绪，稍后再试。"));
+      await this.entry.appendTopicGuide(snapshot, this.aiGuide, todayString());
+      this.aiWrittenGuide = this.aiGuide;
       new Notice(t("已写入知识点笔记"));
       await this.loadNote();
     } catch (error) {
@@ -456,12 +467,17 @@ export class KnowledgeLearningView {
   }
 
   private async openNote(path: string): Promise<void> {
-    const file = this.app.vault.getAbstractFileByPath(path);
-    if (!(file instanceof TFile)) {
+    try {
+      if (this.entry.isStale?.()) {
+        new Notice(t("题库已更新，请重新打开学习卡"));
+        return;
+      }
+      const snapshot = this.noteSnapshot ?? await this.entry.readTopicNote(this.entry.tag);
+      const file = await this.entry.resolveTopicNote(snapshot);
+      await this.app.workspace.getLeaf("tab").openFile(file);
+    } catch {
       new Notice(t("未找到笔记，可先在库中搜索：{path}", { path }));
-      return;
     }
-    await this.app.workspace.getLeaf("tab").openFile(file);
   }
 
   private confirmCreateNote(): void {
@@ -506,6 +522,7 @@ export class KnowledgeLearningView {
     if (this.busy) return;
     this.busy = true;
     try {
+      if (this.entry.isStale?.()) throw new Error(t("题库已更新，请重新打开学习卡"));
       const file = await this.entry.createNote(this.entry.tag, topicNoteTemplate(this.entry.tag));
       await this.loadNote();
       await this.app.workspace.getLeaf("tab").openFile(file);
@@ -518,7 +535,9 @@ export class KnowledgeLearningView {
     if (this.busy) return;
     this.busy = true;
     try {
-      const file = await this.entry.adoptNote(this.entry.tag, path);
+      if (this.entry.isStale?.()) throw new Error(t("题库已更新，请重新打开学习卡"));
+      if (!this.noteSnapshot) throw new Error(t("题库已更新，请重新打开学习卡"));
+      const file = await this.entry.adoptNote(this.entry.tag, path, this.noteSnapshot);
       await this.loadNote();
       await this.app.workspace.getLeaf("tab").openFile(file);
     } finally {

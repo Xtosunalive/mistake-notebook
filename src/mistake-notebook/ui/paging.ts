@@ -6,13 +6,6 @@ export interface PageState {
   size: number;
 }
 
-export interface PageMetrics {
-  row: number;
-  rowNarrow: number;
-  reserve: number;
-  min?: number;
-  max?: number;
-}
 
 export interface PageSlice<T> {
   items: T[];
@@ -41,8 +34,6 @@ export function pageTokens(current: number, total: number): Array<number | "elli
 export function paginate<T>(
   list: T[],
   state: PageState,
-  _anchor?: HTMLElement | null,
-  _metrics?: PageMetrics,
 ): PageSlice<T> {
   const size = DEFAULT_PAGE_SIZE;
   state.size = size;

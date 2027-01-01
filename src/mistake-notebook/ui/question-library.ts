@@ -1,5 +1,6 @@
 import { App, Notice } from "obsidian";
 import { paperQuestionIds, practiceRows, type PracticeInspection } from "../domain/practice-package";
+import { canAutoGrade } from "../domain/grading";
 import { practiceTitle, scopeButton, ScopePicker } from "./library-scope";
 import type { PracticeSession } from "./practice-session";
 import { renderPractice, renderPracticeReturn, type SourceActions } from "./practice-answer";
@@ -17,11 +18,10 @@ import { bindLibrarySearch } from "./library-search";
 import { ConfirmActionModal } from "./modals";
 import { ManualTopicModal, TopicPicker, type SaveKnowledge } from "./topic-editor";
 import { TopicSuggestions } from "./topic-suggestions";
-import { applyPagerClick, pagerHtml, paginate, type PageMetrics, type PageState } from "./paging";
+import { applyPagerClick, pagerHtml, paginate, type PageState } from "./paging";
 
 const filters = { all: "全部", missing: "未分类", fresh: "未作答", wrong: "曾答错", notebook: "错题本中" };
 type Filter = keyof typeof filters;
-const ROW_METRICS: PageMetrics = { row: 73, rowNarrow: 112, reserve: 56 };
 
 interface LibraryActions extends AnswerActions, SourceActions {
   analysis: TopicAnalysis;
@@ -296,8 +296,7 @@ export class QuestionLibrary {
       }
       const practiceItems = (questions: Question[]) => questions.map(({ qid }) => ({ qid, paperId: links.get(qid).paperId }));
       if (notebookView) {
-        const metrics = this.answers.metrics(rows, this.pageState, actions.collapsed);
-        const slice = paginate(rows, this.pageState, results, metrics);
+        const slice = paginate(rows, this.pageState);
         results.innerHTML = head + slice.items.map(question => this.answers.card(question, numberFor(question), contextFor(question), actions.collapsed)).join("") + pagerHtml("data-lib-page", slice);
         const practice = results.querySelector<HTMLButtonElement>("[data-notebook-practice]");
         if (practice) practice.onclick = () => actions.practice(practiceItems(mistakes));
@@ -306,17 +305,14 @@ export class QuestionLibrary {
         return;
       }
       const listed = missing.length && !hasFilter ? ordered.map(row => row.entry?.question ?? row) : rows;
-      // 按列表未滚动时的位置计算容量，避免翻页时因可用高度增加而退回上一页。
-      const scrollTop = results.closest<HTMLElement>(".mn-body")?.scrollTop ?? 0;
-      const rowMetrics = { ...ROW_METRICS, reserve: ROW_METRICS.reserve + scrollTop };
-      let slice = paginate(listed, this.pageState, results, rowMetrics);
+      let slice = paginate(listed, this.pageState);
       const focusId = this.focusQid;
       if (focusId) {
         const index = rows.findIndex(question => question.qid === focusId);
         this.focusQid = "";
         if (index >= 0) {
           this.pageState.page = Math.floor(index / this.pageState.size);
-          slice = paginate(listed, this.pageState, results, rowMetrics);
+          slice = paginate(listed, this.pageState);
         }
       }
       const start = slice.page * slice.size;
@@ -394,12 +390,18 @@ export class QuestionLibrary {
           return;
         }
         if (target.closest("[data-practice-pack]")) {
-          const items = practiceItems(picked);
+          const gradable = picked.filter(question => canAutoGrade(question));
+          const excluded = picked.filter(question => !canAutoGrade(question));
+          if (!gradable.length) {
+            new Notice(t("无可自动判分题"));
+            return;
+          }
+          const items = practiceItems(gradable);
           new ConfirmActionModal(app, "生成重练卷？",
             t("从「{scope}」按列表顺序导出跨页勾选的 {count} 题，生成两份 Markdown。用「重练卷」作答，用「重练解析卷」核对答案。", {
               scope: scopeLabel,
               count: items.length,
-            }),
+            }) + (excluded.length ? ` ${t("已排除主观题：")}${excluded.map(numberFor).join(t("、"))}` : ""),
             "生成重练卷", async () => {
             const result = await actions.createPracticePack(scopeLabel, items);
             selected.clear();
@@ -585,7 +587,7 @@ export class QuestionLibrary {
     top.querySelector<HTMLButtonElement>("[data-scope]").onclick = chooseScope;
 
     this.redraw = () => {
-      // 宿主重排会改变每页题数，按当前聚焦的原题重新定位。
+      // 重绘（含翻页）时若焦点在详情内，按当前聚焦的原题重新定位。
       const active = results.ownerDocument.activeElement;
       if (results.contains(active) && active?.matches("[data-detail]")) {
         this.focusQid = active.closest<HTMLElement>("[data-notebook-qid]")?.dataset.notebookQid ?? "";

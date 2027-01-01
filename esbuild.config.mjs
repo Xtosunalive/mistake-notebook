@@ -1,5 +1,5 @@
-import { copyFileSync, existsSync, mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { basename, join, resolve } from "node:path";
 import esbuild from "esbuild";
 import process from "process";
 import builtins from "builtin-modules";
@@ -10,16 +10,72 @@ const banner = `/*
 
 const sampleVaultRoot = "obsidian-sample-vault/.obsidian";
 const sampleVaultPluginDir = join(sampleVaultRoot, "plugins", "mistake-notebook");
+const manifestAbs = resolve("manifest.json");
+const buildOutputs = ["main.js", "styles.css"];
 
-function syncSampleVault(files) {
+function bundleAndSyncSampleVault() {
   return {
-    name: "sync-sample-vault",
+    name: "bundle-and-sync-sample-vault",
     setup(build) {
+      build.onLoad({ filter: /main\.ts$/ }, (args) => {
+        return {
+          contents: readFileSync(args.path, "utf8"),
+          loader: "ts",
+          watchFiles: [manifestAbs],
+        };
+      });
       build.onEnd((result) => {
-        if (result.errors.length || !existsSync(sampleVaultRoot)) return;
-        mkdirSync(sampleVaultPluginDir, { recursive: true });
-        for (const file of files) {
-          if (existsSync(file)) copyFileSync(file, join(sampleVaultPluginDir, file));
+        if (result.errors.length) return;
+        const manifestBytes = readFileSync(manifestAbs);
+        JSON.parse(manifestBytes.toString("utf8"));
+        const outputFiles = new Map();
+        for (const file of result.outputFiles) {
+          outputFiles.set(basename(file.path), file.contents);
+        }
+        const releaseFiles = new Map();
+        for (const file of buildOutputs) {
+          releaseFiles.set(resolve(file), outputFiles.get(file));
+        }
+        if (existsSync(sampleVaultRoot)) {
+          mkdirSync(sampleVaultPluginDir, { recursive: true });
+          for (const file of [...buildOutputs, "manifest.json"]) {
+            releaseFiles.set(
+              resolve(join(sampleVaultPluginDir, file)),
+              file === "manifest.json" ? manifestBytes : outputFiles.get(file),
+            );
+          }
+        }
+        const oldBytes = new Map();
+        const tmpFiles = new Map();
+        const renamedFiles = [];
+        try {
+          try {
+            for (const [target] of releaseFiles) {
+              if (existsSync(target)) oldBytes.set(target, readFileSync(target));
+            }
+            for (const [target, bytes] of releaseFiles) {
+              const tmp = `${target}.${process.pid}.tmp`;
+              tmpFiles.set(target, tmp);
+              writeFileSync(tmp, bytes);
+            }
+            for (const [target, tmp] of tmpFiles) {
+              renameSync(tmp, target);
+              renamedFiles.push(target);
+            }
+          } catch (error) {
+            for (const target of renamedFiles.reverse()) {
+              if (!oldBytes.has(target)) {
+                if (existsSync(target)) rmSync(target);
+              } else {
+                writeFileSync(target, oldBytes.get(target));
+              }
+            }
+            throw error;
+          }
+        } finally {
+          for (const tmp of tmpFiles.values()) {
+            if (existsSync(tmp)) rmSync(tmp);
+          }
         }
       });
     },
@@ -32,12 +88,17 @@ const shared = {
   logLevel: "info",
   sourcemap: production ? false : "inline",
   minify: production,
+  outdir: ".",
+  write: false,
 };
 
-const jsContext = await esbuild.context({
+const context = await esbuild.context({
   ...shared,
   banner: { js: banner },
-  entryPoints: ["src/mistake-notebook/main.ts"],
+  entryPoints: {
+    main: "src/mistake-notebook/main.ts",
+    styles: "src/mistake-notebook/styles/index.css",
+  },
   external: [
     ...builtins,
     "obsidian",
@@ -57,21 +118,16 @@ const jsContext = await esbuild.context({
   format: "cjs",
   target: "es2018",
   treeShaking: true,
-  outfile: "main.js",
-  plugins: [syncSampleVault(["main.js", "manifest.json"])],
-});
-
-const cssContext = await esbuild.context({
-  ...shared,
-  entryPoints: ["src/mistake-notebook/styles/index.css"],
-  outfile: "styles.css",
-  plugins: [syncSampleVault(["styles.css"])],
+  plugins: [bundleAndSyncSampleVault()],
 });
 
 if (production) {
-  await Promise.all([jsContext.rebuild(), cssContext.rebuild()]);
-  await Promise.all([jsContext.dispose(), cssContext.dispose()]);
+  try {
+    await context.rebuild();
+  } finally {
+    await context.dispose();
+  }
 } else {
-  await Promise.all([jsContext.watch(), cssContext.watch()]);
+  await context.watch();
   console.log("Watching TypeScript and CSS for changes...");
 }

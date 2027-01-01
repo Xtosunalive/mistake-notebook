@@ -61,15 +61,11 @@ export const CORE_MESSAGES = {
   "08 松绿绯樱": { en: "08 Pine Sakura", ko: "08 파인 사쿠라" },
   "09 银灰陶土": { en: "09 Silver Terracotta", ko: "09 실버 테라코타" },
   "清理已删除的原卷？": { en: "Clean up deleted source paper?", ko: "삭제된 원본 시험지를 정리할까요?" },
-  "找不到「{title}」。可先在数据文件页复制备份。清理将移除卷子和仅属于这份卷子的题目；作答历史会保留，可在数据文件页清理。若正在同步或移动，请取消。": {
-    en: "Could not find \"{title}\". You can copy a backup on the Data Files page first. Cleanup removes this paper and questions belonging only to it; attempt history is kept and can be pruned on the Data Files page. Cancel if files are syncing or moving.",
-    ko: "「{title}」을(를) 찾을 수 없습니다. 먼저 데이터 파일 페이지에서 백업을 복사할 수 있습니다. 정리하면 이 시험지와 이 시험지에만 속한 문제가 제거됩니다. 풀이 기록은 유지되며 데이터 파일 페이지에서 정리할 수 있습니다. 동기화 또는 이동 중이라면 취소하세요.",
+  "找不到「{title}」。可先在数据文件页复制备份。清理将移除卷子和仅属于这份卷子的题目；作答历史会保留。若正在同步或移动，请取消。": {
+    en: "Could not find \"{title}\". You can copy a backup on the Data Files page first. Cleanup removes this paper and questions belonging only to it; attempt history is kept. Cancel if files are syncing or moving.",
+    ko: "「{title}」을(를) 찾을 수 없습니다. 먼저 데이터 파일 페이지에서 백업을 복사할 수 있습니다. 정리하면 이 시험지와 이 시험지에만 속한 문제가 제거됩니다. 풀이 기록은 유지됩니다. 동기화 또는 이동 중이라면 취소하세요.",
   },
   "清理卷子": { en: "Clean up paper", ko: "시험지 정리" },
-  "同时清理仅属于这份卷子的历史作答（清空学习分析中的残留记录）": {
-    en: "Also clear attempt history belonging only to this paper (clears remaining analytics records)",
-    ko: "이 시험지에만 속한 풀이 기록도 함께 정리 (학습 분석의 잔여 기록 비우기)",
-  },
   "打开错题本": { en: "Open Mistake Notebook", ko: "오답 노트 열기" },
   "打开错题本（主标签页）": { en: "Open Mistake Notebook (main tab)", ko: "오답 노트 열기 (메인 탭)" },
   "打开错题本（侧边栏）": { en: "Open Mistake Notebook (sidebar)", ko: "오답 노트 열기 (사이드바)" },

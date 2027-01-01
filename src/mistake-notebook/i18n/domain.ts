@@ -6,6 +6,12 @@ export const DOMAIN_MESSAGES = {
   // utils.ts
   "未命名题目": { en: "Untitled question", ko: "제목 없는 문제" },
   "未命名卷子": { en: "Untitled paper", ko: "제목 없는 시험지" },
+  "无可自动判分题": { en: "No auto-gradeable questions", ko: "자동 채점 가능한 문제가 없습니다" },
+  "主观题仅供查看": { en: "Subjective questions are view-only", ko: "주관식 문제는 조회만 가능합니다" },
+  "已排除主观题：": { en: "Excluded subjective questions: ", ko: "주관식 문제 제외: " },
+  "第 {order} 题含主观原答或主客题型冲突，需核对；原输入已保留，本次不判分": { en: "Question {order} has a subjective original answer or a subjective/objective type conflict; please review. Original input kept, not graded this time", ko: "{order}번 문제에 주관식 원답 또는 주관/객관 유형 충돌이 있어 확인이 필요합니다. 원본 입력은 유지되며 이번에는 채점하지 않습니다" },
+  "存在需人工核对的题目（主观原答或题型冲突），请返回预览核对后再导入": { en: "There are questions needing manual review (subjective original answers or type conflicts); please go back to the preview before importing", ko: "수동 확인이 필요한 문제(주관식 원답 또는 유형 충돌)가 있습니다. 미리보기로 돌아가 확인 후 가져오세요" },
+  "主观题仅支持人工判分": { en: "Subjective questions only support manual grading", ko: "주관식 문제는 수동 채점만 지원합니다" },
   "单选": { en: "Choice", ko: "객관식" },
   "填空": { en: "Fill in blank", ko: "빈칸 채우기" },
   "拼写": { en: "Spelling", ko: "철자" },
@@ -160,9 +166,9 @@ export const DOMAIN_MESSAGES = {
     en: "Source paper content identifier does not match the record. Check the file first",
     ko: "원본 시험지 내용 식별자가 등록 정보와 일치하지 않습니다. 파일을 먼저 확인하세요",
   },
-  "同一卷子 ID 的当前登记不同，不能覆盖": {
-    en: "An existing paper with the same ID has different data and cannot be overwritten",
-    ko: "동일한 시험지 ID의 현재 등록 정보가 달라 덮어쓸 수 없습니다",
+  "{count} 条关联引用的题目缺失，需先恢复包含该共享题的试卷": {
+    en: "{count} links reference missing questions. Restore the paper containing the shared question first",
+    ko: "{count}개 연결이 누락된 문제를 참조합니다. 해당 공유 문제를 포함한 시험지를 먼저 복원하세요",
   },
   "恢复路径已被「{title}」占用": {
     en: "Restore path is already occupied by \"{title}\"",
@@ -258,6 +264,10 @@ export const DOMAIN_MESSAGES = {
   "笔记归属与登记不一致": {
     en: "Note ownership does not match the registry",
     ko: "노트 소유 정보가 등록부와 일치하지 않습니다",
+  },
+  "同一知识点有多个笔记文件，请只保留一份后再改名或移动": {
+    en: "This topic has more than one note file. Keep only one before renaming or moving",
+    ko: "이 지식 항목에 노트 파일이 여러 개 있습니다. 하나만 남긴 후 이름 변경이나 이동을 하세요",
   },
   "笔记已移到知识点目录外，不会自动迁移": {
     en: "Note was moved outside the topics folder and will not be migrated automatically",
@@ -680,4 +690,8 @@ export const DOMAIN_MESSAGES = {
     en: "Suggestions out of bounds. Provide at most 3 concise topics per question",
     ko: "제안 범위를 초과했습니다. 문제당 최대 3개의 간결한 개념을 제공하세요",
   },
+  "{count} 处内容与删除前不同，请查看差异后恢复": { en: "{count} item(s) differ from the deleted version. Review the differences before restoring", ko: "{count}개 항목이 삭제 전과 다릅니다. 차이를 확인한 후 복원하세요" },
+  "无法自动确认原卷，请核对后恢复": { en: "Could not confirm the original paper automatically. Review it before restoring", ko: "원본 시험지를 자동으로 확인할 수 없습니다. 확인한 후 복원하세요" },
+  "恢复内容已变化，请关闭弹窗后重新查看差异": { en: "The data changed since the preview. Close this dialog and review the differences again", ko: "미리보기 이후 데이터가 변경되었습니다. 창을 닫고 차이를 다시 확인하세요" },
+  "当前卷子「{title}」与删除前不同且缺少部分原题，清理当前卷子后才能恢复": { en: "The current paper \"{title}\" differs from the deleted one and lacks some of its questions. Clean up the current paper before restoring", ko: "현재 시험지 「{title}」이(가) 삭제 전과 다르고 일부 문제가 없습니다. 현재 시험지를 정리한 후 복원하세요" },
 } as const satisfies Record<string, { en: string; ko: string }>;

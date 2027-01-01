@@ -136,21 +136,24 @@ function matchesLegacy(
   if (typeof scope !== "string") return false;
   const rows = practiceRows(state, pack);
   if (rows.some(row => row.problem || !row.entry)) return false;
-  const expected = generatePracticePackageMarkdown({
+  const expected = (locale: "zh" | "en" | "ko") => generatePracticePackageMarkdown({
     practice_id: pack.id, student_path: pack.studentPath, generated_at: pack.generatedAt,
     title: pack.studentPath.split("/").pop().slice(0, -3), scope_label: scope,
     entries: rows.map(row => row.entry),
-  }, true);
+  }, true, locale);
   const normalize = (text: string) => stripBom(text).replace(/\r\n?/g, "\n").trimEnd();
   const withoutAnswers = (text: string) => normalize(text).replace(
-    /^\*\*(?:作答|我的作答|学生作答|Answer|My Answer|Student Answer|답안|내 답안|학생 답안)[：:]\*\*[^\n]*$/gm,
-    `**${t("作答：")}** ______`,
+    /^\*\*((?:作答|我的作答|学生作答|Answer|My Answer|Student Answer|답안|내 답안|학생 답안)[：:])\*\*[^\n]*$/gm,
+    () => "**______**",
   );
-  const studentBody = normalize(expected.student);
-  const answerBody = normalize(expected.answers);
-  return withoutAnswers(student) === studentBody && normalize(answer) === answerBody
-    && candidates.filter(content => withoutAnswers(content) === studentBody).length === 1
-    && candidates.filter(content => normalize(content) === answerBody).length === 1;
+  return (["zh", "en", "ko"] as const).some(locale => {
+    const generated = expected(locale);
+    const studentBody = withoutAnswers(generated.student);
+    const answerBody = normalize(generated.answers);
+    return withoutAnswers(student) === studentBody && normalize(answer) === answerBody
+      && candidates.filter(content => withoutAnswers(content) === studentBody).length === 1
+      && candidates.filter(content => normalize(content) === answerBody).length === 1;
+  });
 }
 
 interface Candidate {

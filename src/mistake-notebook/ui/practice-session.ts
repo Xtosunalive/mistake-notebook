@@ -32,7 +32,7 @@ export function hasClosedPracticeDrafts(store: MistakeNotebookStore): boolean {
   return false;
 }
 
-export const practiceFilters = { all: "全部", pending: "未作答", ready: "未提交", done: "已提交", check: "需核对", invalid: "失效" };
+export const practiceFilters = { all: "全部", pending: "未作答", ready: "未提交", done: "已提交", check: "需核对", invalid: "失效", readonly: "主观题仅供查看" };
 export type PracticeFilter = keyof typeof practiceFilters;
 
 export class PracticeSession {
@@ -163,7 +163,7 @@ export class PracticeSession {
     try {
       const state = key ? await this.store.load() : this.store.snapshot;
       if (!this.current(generation)) return;
-      if (key && practiceRows(state, pack).some(row => !row.attempt)) {
+      if (key && practiceRows(state, pack).some(row => !row.readOnly && !row.attempt)) {
         this.problem = t("作答记录已变化，请重新读取。");
         this.redraw();
         return;
@@ -317,7 +317,8 @@ export class PracticeSession {
         await this.onSaved();
         if (!this.current(generation)) return;
         const rows = practiceRows(state, pack);
-        const recorded = new Map(rows.filter(row => row.attempt).map(row => [row.item.qid, row.attempt]));
+        const gradable = rows.filter(row => !row.readOnly);
+        const recorded = new Map(gradable.filter(row => row.attempt).map(row => [row.item.qid, row.attempt]));
         if (answers.some(item => recorded.get(item.qid)?.student_answer !== item.answer)) {
           throw new Error(t("作答记录尚未核对完成"));
         }
@@ -329,7 +330,7 @@ export class PracticeSession {
           total: answers.length,
           right,
           wrong: answers.length - right,
-          remaining: rows.length - recorded.size,
+          remaining: gradable.length - recorded.size,
         });
       } catch (error) {
         if (!this.current(generation)) return;

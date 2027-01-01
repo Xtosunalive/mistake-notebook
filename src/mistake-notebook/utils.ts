@@ -49,7 +49,17 @@ export function questionTitle(stem: string): string {
 
 /** 列表展示用完整题干标题：不做固定字数截断，交给容器宽度自适应并在超长时省略。 */
 export function questionDisplayTitle(stem: string): string {
-  const title = stripNumberPrefix(stem).replace(/\s+/g, " ").trim();
+  const normalized = stripNumberPrefix(stem).replace(/\s+/g, " ").trim();
+  const withoutImages = normalized
+    .replace(/!\[\[([^\]]+?)\]\]/g, (_match: string, inner: string) => {
+      const alias = inner.includes("|") ? inner.slice(inner.lastIndexOf("|") + 1).trim() : "";
+      return alias && !/^\d+$/.test(alias) && !/^\d+\s*[xX×]\s*\d+$/.test(alias) ? ` ${alias} ` : ` ${t("图片")} `;
+    })
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, (_match: string, alt: string) => {
+      const text = alt.trim();
+      return text && !/^\d+$/.test(text) && !/^\d+\s*[xX×]\s*\d+$/.test(text) ? ` ${text} ` : ` ${t("图片")} `;
+    });
+  const title = withoutImages.replace(/\s+/g, " ").trim();
   return title || t("未命名题目");
 }
 
@@ -196,24 +206,6 @@ export function reconcileMissingPapers(state: NotebookState, sourceExists: (pape
     state.cards = state.cards.filter((card) => !removedQidSet.has(card.qid));
   }
   return { removedPaperIds, removedQids };
-}
-
-export interface OrphanAttemptPruneResult {
-  removedAttemptIds: string[];
-  removedCount: number;
-}
-
-/** 清理 qid 已不在题库中的作答流水，并同步重算每日汇总、移除这些作答绑定的逐次错因。 */
-export function pruneOrphanAttempts(state: NotebookState): OrphanAttemptPruneResult {
-  const qids = new Set(state.questions.map((question) => question.qid));
-  const orphans = state.attempts.filter((attempt) => !qids.has(attempt.qid));
-  if (!orphans.length) return { removedAttemptIds: [], removedCount: 0 };
-  const removed = new Set(orphans.map((attempt) => attempt.attempt_id));
-  state.attempts = state.attempts.filter((attempt) => qids.has(attempt.qid));
-  state.daily_log = rebuildDailyLog(state.attempts);
-  const causes = Object.fromEntries(Object.entries(state.knowledge.causes).filter(([attemptId]) => !removed.has(attemptId)));
-  state.knowledge = { ...state.knowledge, causes };
-  return { removedAttemptIds: [...removed], removedCount: orphans.length };
 }
 
 export function emptyState(): NotebookState {

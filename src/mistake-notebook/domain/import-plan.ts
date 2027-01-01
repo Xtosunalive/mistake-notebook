@@ -9,6 +9,7 @@ export function planImport(questions: Question[], items: ParsedQuestion[]) {
   const byStem = new Map(questions.map(question => [question.stem_key, question]));
   const seen = new Set<string>();
   const warnings: string[] = [];
+  const blocked: string[] = [];
   const rows = items.map(item => {
     const key = stemKey(item.stem);
     const existing = byStem.get(key);
@@ -24,12 +25,18 @@ export function planImport(questions: Question[], items: ParsedQuestion[]) {
         providedAnswer: item.answer,
       }));
     }
-    const result = !skipped && item.student_answer ? gradeAnswer(existing ?? item, item.student_answer) : null;
+    const originalAnswer = item.student_answer?.trim() || "";
+    const typeConflict = existing && existing.type !== item.type && (existing.type === "subjective" || item.type === "subjective");
+    const needReview = typeConflict || ((item.type === "subjective" || existing?.type === "subjective") && originalAnswer.length > 0);
+    if (needReview) {
+      blocked.push(t("第 {order} 题含主观原答或主客题型冲突，需核对；原输入已保留，本次不判分", { order: item.order }));
+    }
+    const result = !skipped && !needReview && item.student_answer ? gradeAnswer(existing ?? item, item.student_answer) : null;
     const { labels, causes } = importLabels(item.tags, result?.ok === false);
     return { item, key, existing, skipped, result, labels, causes };
   });
   const accepted = rows.filter(row => !row.skipped);
   const reused = accepted.filter(row => row.existing).length;
   const wrong = accepted.filter(row => row.result && !row.result.ok).length;
-  return { rows, accepted, warnings, reused, wrong, added: accepted.length - reused, skipped: rows.length - accepted.length };
+  return { rows, accepted, warnings, blocked, reused, wrong, added: accepted.length - reused, skipped: rows.length - accepted.length };
 }

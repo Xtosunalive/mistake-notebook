@@ -50,9 +50,10 @@ function scopeChoices(state: NotebookState, counts: Map<string, Set<string>>, pa
       return t("{name} 选入 {selected} / {total} 题", { name, selected, total });
     }).join(t("、"));
     const path = repeated.has(practiceTitle(pack)) ? pack.studentPath + "　" : "";
-    const done = practiceRows(state, pack).filter(row => row.attempt).length;
+    const gradable = practiceRows(state, pack).filter(row => !row.readOnly);
+    const done = gradable.filter(row => row.attempt).length;
     choices.set("practice:" + pack.id, {
-      group: t("重练卷"), pack, label: `${practiceTitle(pack)}　${t("{count} 题", { count: pack.items.length })}`,
+      group: t("重练卷"), pack, label: `${practiceTitle(pack)}　${t("{count} 题", { count: gradable.length })}`,
       detail: `${path}${sources}　${formatTime(pack.generatedAt)}　${t("已提交 {count} 题", { count: done })}${dirty(pack) ? t("，有草稿") : ""}`,
     });
   }
