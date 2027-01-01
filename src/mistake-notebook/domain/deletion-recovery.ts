@@ -1,4 +1,5 @@
 import type { Card, NotebookState, Paper, PaperLink, Question } from "../types";
+import { t } from "../i18n";
 import { stripBom } from "../utils";
 
 export const DELETION_REGISTRY_FORMAT_VERSION = 1;
@@ -111,10 +112,10 @@ export function parseDeletionRegistry(raw: string): DeletionRegistryParse {
   try {
     value = JSON.parse(text);
   } catch (error) {
-    return { records: [], errors: [`deletion_registry.json 解析失败：${error instanceof Error ? error.message : String(error)}`] };
+    return { records: [], errors: [t("deletion_registry.json 解析失败：{error}", { error: error instanceof Error ? error.message : String(error) })] };
   }
   if (!isRecord(value) || value.format_version !== DELETION_REGISTRY_FORMAT_VERSION || !Array.isArray(value.records)) {
-    return { records: [], errors: ["deletion_registry.json 是较新或无效格式，插件不会覆盖它"] };
+    return { records: [], errors: [t("deletion_registry.json 是较新或无效格式，插件不会覆盖它")] };
   }
   const records: DeletedPaperRecord[] = [];
   const errors: string[] = [];
@@ -124,7 +125,7 @@ export function parseDeletionRegistry(raw: string): DeletionRegistryParse {
       || !Array.isArray(entry.paper_links) || !entry.paper_links.every(isPaperLink)
       || !Array.isArray(entry.cards) || !entry.cards.every(isCard)
       || !nonEmptyString(entry.deleted_at) || typeof entry.source_version !== "string") {
-      errors.push(`deletion_registry.json 第 ${index + 1} 条记录无效，已跳过`);
+      errors.push(t("deletion_registry.json 第 {index} 条记录无效，已跳过", { index: index + 1 }));
       return;
     }
     records.push(entry as unknown as DeletedPaperRecord);
@@ -155,23 +156,23 @@ export function planDeletedPaperRestore(
 ): DeletedPaperRestorePlan {
   const messages: string[] = [];
   const ready = source !== null;
-  if (!ready) messages.push("原卷还没有恢复到登记路径");
+  if (!ready) messages.push(t("原卷还没有恢复到登记路径"));
   else if (record.paper.import_key && !source.includes(record.paper.import_key)
     && /---\r?\n[\s\S]*?source_hash:/.test(source)) {
-    messages.push("原卷内容标识与登记不一致，请先核对文件");
+    messages.push(t("原卷内容标识与登记不一致，请先核对文件"));
   }
 
   const existingPaper = state.papers.find(item => item.id === record.paper.id);
   if (existingPaper && !sameJson(existingPaper, record.paper)) {
-    messages.push("同一卷子 ID 的当前登记不同，不能覆盖");
+    messages.push(t("同一卷子 ID 的当前登记不同，不能覆盖"));
   }
   const pathOwner = state.papers.find(item => item.id !== record.paper.id
     && (item.path === record.paper.path || item.nb_path === record.paper.nb_path));
-  if (pathOwner) messages.push(`恢复路径已被「${pathOwner.title}」占用`);
+  if (pathOwner) messages.push(t("恢复路径已被「{title}」占用", { title: pathOwner.title }));
 
   const stemOwner = record.questions.filter(question => state.questions.some(item =>
     item.qid !== question.qid && item.stem_key === question.stem_key));
-  if (stemOwner.length) messages.push(`${stemOwner.length} 道题的题干指纹已被其他题目占用`);
+  if (stemOwner.length) messages.push(t("{count} 道题的题干指纹已被其他题目占用", { count: stemOwner.length }));
 
   const paper = entityPlan([record.paper], row => ({ current: existingPaper }));
   const questions = entityPlan(record.questions, row => ({
@@ -187,7 +188,7 @@ export function planDeletedPaperRestore(
   return {
     valid,
     ready,
-    error: valid ? "" : messages.join("；") || "恢复预检未通过",
+    error: valid ? "" : messages.join(t("；")) || t("恢复预检未通过"),
     messages,
     paper,
     questions,
@@ -203,7 +204,7 @@ function existingPaperConflict(current: Paper | undefined, record: Paper): boole
 export function applyDeletedPaperRestore(
   state: NotebookState, record: DeletedPaperRecord, plan = planDeletedPaperRestore(state, record, null),
 ): { next: NotebookState; paper: RestoreEntityPlan; questions: RestoreEntityPlan; paper_links: RestoreEntityPlan; cards: RestoreEntityPlan } {
-  if (!plan.valid) throw new Error(plan.error || "恢复预检未通过");
+  if (!plan.valid) throw new Error(plan.error || t("恢复预检未通过"));
   const paperExists = state.papers.some(item => item.id === record.paper.id);
   const next: NotebookState = {
     ...state,

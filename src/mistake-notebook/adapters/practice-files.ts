@@ -1,6 +1,7 @@
 import { type TFile, type Vault } from "obsidian";
 import { type PracticePackage } from "../types";
 import { questionFingerprint } from "../domain/practice-package";
+import { t } from "../i18n";
 import { dayKey, joinPath, makeId, nowIso, safeFileName } from "../utils";
 import { generatePracticePackageMarkdown, type PracticePackageEntry } from "./markdown";
 import { practiceDirectory } from "./practice-source";
@@ -19,7 +20,12 @@ export async function rollbackCreatedFiles(
       retained.push(file.path);
     }
   }
-  if (retained.length) throw new Error(`${error.message}。以下文件已保留，请核对：${retained.join("、")}`);
+  if (retained.length) {
+    throw new Error(t("{message}。以下文件已保留，请核对：{files}", {
+      message: error.message,
+      files: retained.join(t("、")),
+    }));
+  }
   throw error;
 }
 
@@ -36,7 +42,7 @@ export async function writePracticeFiles(
   for (let suffix = 1; ; suffix++) {
     const name = suffix === 1 ? base : `${base}-${suffix}`;
     studentPath = joinPath(directory, `${name}.md`);
-    answerPath = joinPath(directory, `${name}-答案解析.md`);
+    answerPath = joinPath(directory, `${name}-${t("答案解析")}.md`);
     if (!await vault.adapter.exists(studentPath) && !await vault.adapter.exists(answerPath)) break;
   }
   const pack: PracticePackage = {

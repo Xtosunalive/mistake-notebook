@@ -1,3 +1,5 @@
+import { getLocale, t } from "../i18n";
+
 /** 自适应分页：按容器剩余高度算每页条数，最少 5 条，resize / 折叠变化时重算并保住当前页首条锚点。 */
 export interface PageState {
   page: number;
@@ -54,9 +56,12 @@ export function paginate<T>(list: T[], state: PageState, anchor: HTMLElement | n
 /** 分页条：常驻「每页 N 条」，多页时给上一页/下一页（纯文字，无箭头图标）。 */
 export function pagerHtml(pageAttr: string, slice: PageSlice<unknown>): string {
   if (!slice.total) return "";
-  const size = `<span class="mn-pager-size">每页 <span class="mn-pager-num">${slice.size}</span> 条</span>`;
+  const sizeText = getLocale() === "zh"
+    ? `每页 <span class="mn-pager-num">${slice.size}</span> 条`
+    : t("每页 {count} 条", { count: `<span class="mn-pager-num">${slice.size}</span>` });
+  const size = `<span class="mn-pager-size">${sizeText}</span>`;
   if (slice.pages <= 1) return `<div class="mn-pager">${size}</div>`;
-  return `<div class="mn-pager">${size}<button class="mn-button mn-subtle mn-button-sm" type="button" ${pageAttr}="prev"${slice.page === 0 ? " disabled" : ""}>上一页</button><span class="mn-pager-num">${slice.page + 1} / ${slice.pages}</span><button class="mn-button mn-subtle mn-button-sm" type="button" ${pageAttr}="next"${slice.page >= slice.pages - 1 ? " disabled" : ""}>下一页</button></div>`;
+  return `<div class="mn-pager">${size}<button class="mn-button mn-subtle mn-button-sm" type="button" ${pageAttr}="prev"${slice.page === 0 ? " disabled" : ""}>${t("上一页")}</button><span class="mn-pager-num">${slice.page + 1} / ${slice.pages}</span><button class="mn-button mn-subtle mn-button-sm" type="button" ${pageAttr}="next"${slice.page >= slice.pages - 1 ? " disabled" : ""}>${t("下一页")}</button></div>`;
 }
 
 /** 读取分页条点击方向；不是分页按钮时返回 null。 */

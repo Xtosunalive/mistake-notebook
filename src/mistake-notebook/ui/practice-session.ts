@@ -5,6 +5,7 @@ import { resolveOriginal } from "../adapters/paper-source";
 import { readPracticeAnswers } from "../adapters/markdown";
 import { practiceHeading, practiceRevision, practiceRows, type PracticeInspection, type PracticeAnswer } from "../domain/practice-package";
 import { PracticeDraft } from "../domain/practice-draft";
+import { t } from "../i18n";
 import type { PracticePackage } from "../types";
 import { ConfirmActionModal } from "./modals";
 import { practiceTitle } from "./library-scope";
@@ -126,7 +127,10 @@ export class PracticeSession {
     };
     if (!this.draft?.dirty) return leave();
     new ConfirmActionModal(this.app, "离开作答？",
-      `「${practiceTitle(this.pack)}」有 ${this.draft.dirty} 题已修改。草稿暂存在本次会话，重开同一份卷子可以继续。`,
+      t("「{title}」有 {count} 题已修改。草稿暂存在本次会话，重开同一份卷子可以继续。", {
+        title: practiceTitle(this.pack),
+        count: this.draft.dirty,
+      }),
       "保留草稿并离开", leave).open();
   }
 
@@ -141,12 +145,12 @@ export class PracticeSession {
         return row && !row.problem ? row.entry.paper : undefined;
       };
       const paper = source();
-      if (!paper || paper.id !== paperId) throw new Error("原题关联已失效，请核对来源");
+      if (!paper || paper.id !== paperId) throw new Error(t("原题关联已失效，请核对来源"));
       const { file } = await resolveOriginal(this.app, paper);
       if (!current()) return;
       const latest = source();
       if (latest?.id !== paperId || latest.path !== paper.path || latest.import_key !== paper.import_key) {
-        throw new Error("原卷登记已变化，请重新打开");
+        throw new Error(t("原卷登记已变化，请重新打开"));
       }
       await this.app.workspace.getLeaf("tab").openFile(file);
     } catch (error) {
@@ -160,7 +164,7 @@ export class PracticeSession {
       const state = key ? await this.store.load() : this.store.snapshot;
       if (!this.current(generation)) return;
       if (key && practiceRows(state, pack).some(row => !row.attempt)) {
-        this.problem = "作答记录已变化，请重新读取。";
+        this.problem = t("作答记录已变化，请重新读取。");
         this.redraw();
         return;
       }
@@ -178,9 +182,9 @@ export class PracticeSession {
 
   private async read(pack: PracticePackage) {
     const source = (await this.store.inspectPracticePackages()).find(item => item.pack.id === pack.id);
-    if (!source || source.status !== "available") throw new Error(source?.reason || "重练卷登记已移除");
+    if (!source || source.status !== "available") throw new Error(source?.reason || t("重练卷登记已移除"));
     if (draftKey(pack) !== draftKey(source.pack)) {
-      throw new Error("重练卷登记已变化，请重新选卷");
+      throw new Error(t("重练卷登记已变化，请重新选卷"));
     }
     return source;
   }
@@ -248,7 +252,7 @@ export class PracticeSession {
     if (!draft?.dirty || this.busy) return;
     const generation = this.generation;
     const version = draft.version;
-    this.confirm = new ConfirmActionModal(this.app, "放弃修改？", `将 ${draft.dirty} 题恢复到重练卷文件中的作答，已提交的记录保留。`, "放弃修改", () => {
+    this.confirm = new ConfirmActionModal(this.app, "放弃修改？", t("将 {count} 题恢复到重练卷文件中的作答，已提交的记录保留。", { count: draft.dirty }), "放弃修改", () => {
       if (!this.current(generation) || !this.answering || this.busy || this.draft !== draft || draft.version !== version) return;
       draft.discard();
       this.redraw();
@@ -262,7 +266,7 @@ export class PracticeSession {
     this.confirm?.close();
     this.confirm = undefined;
     if (!background) {
-      this.problem = "正在核对重练卷…";
+      this.problem = t("正在核对重练卷…");
       this.redraw();
     }
     try {
@@ -291,7 +295,7 @@ export class PracticeSession {
     this.confirm = new ConfirmActionModal(this.app, "提交答案？", detail, "确认提交", async () => {
       if (!this.current(generation) || this.busy || !this.answering) return;
       if (this.draft.version !== version) {
-        this.problem = "本卷草稿已在其他窗口修改，请重新读取并核对。";
+        this.problem = t("本卷草稿已在其他窗口修改，请重新读取并核对。");
         this.redraw();
         return;
       }
@@ -305,7 +309,7 @@ export class PracticeSession {
         if (!this.current(generation)) return;
         if (this.store.lastSaveReceipt?.status === "recovering") {
           this.recovery = true;
-          this.problem = "已记录作答，随卷错题本待同步，请重新读取。";
+          this.problem = t("已记录作答，随卷错题本待同步，请重新读取。");
           return;
         }
         const state = await this.store.load();
@@ -315,17 +319,22 @@ export class PracticeSession {
         const rows = practiceRows(state, pack);
         const recorded = new Map(rows.filter(row => row.attempt).map(row => [row.item.qid, row.attempt]));
         if (answers.some(item => recorded.get(item.qid)?.student_answer !== item.answer)) {
-          throw new Error("作答记录尚未核对完成");
+          throw new Error(t("作答记录尚未核对完成"));
         }
         const right = answers.filter(item => recorded.get(item.qid).is_correct).length;
         this.draft.merge(this.draft.base, new Set(recorded.keys()));
         this.filter = "all";
         this.draft.current = answers[0].qid;
-        this.receipt = `本次提交 ${answers.length} 题，答对 ${right} 题，答错 ${answers.length - right} 题。还有 ${rows.length - recorded.size} 题未交。`;
+        this.receipt = t("本次提交 {total} 题，答对 {right} 题，答错 {wrong} 题。还有 {remaining} 题未交。", {
+          total: answers.length,
+          right,
+          wrong: answers.length - right,
+          remaining: rows.length - recorded.size,
+        });
       } catch (error) {
         if (!this.current(generation)) return;
         this.recovery = true;
-        this.problem = (written ? "已提交，请核对记录。" : "请重新读取，核对记录后再提交。") + error.message;
+        this.problem = (written ? t("已提交，请核对记录。") : t("请重新读取，核对记录后再提交。")) + error.message;
       } finally {
         if (this.current(generation)) {
           this.busy = false;

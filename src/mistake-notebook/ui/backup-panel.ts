@@ -1,4 +1,5 @@
 import { Notice, type App } from "obsidian";
+import { t } from "../i18n";
 import { ConfirmActionModal } from "./modals";
 import { actionButton, dataTable } from "./components";
 import type { MistakeNotebookStore } from "../adapters/store";
@@ -72,7 +73,7 @@ export class BackupPanel {
           attrs: `id="mn-backup-export"${disabled}`,
         })}
         <label class="mn-button mn-subtle mn-button-sm mn-backup-file-button">
-          <span>选择备份文件</span>
+          <span>${escapeHtml(t("选择备份文件"))}</span>
           <input class="mn-backup-file-input" id="mn-backup-file" type="file" accept=".json,application/json,.md,.txt"${this.busy ? " disabled" : ""}>
         </label>
         ${this.raw && this.plan ? actionButton({
@@ -83,32 +84,45 @@ export class BackupPanel {
         }) : ""}
         ${confirmButton}
       </div>
-      ${this.plan ? `<div class="mn-backup-meta"><strong>备份文件：</strong>${escapeHtml(this.fileName || "已选内容")}<br><strong>格式：</strong>${this.plan.valid ? `v${this.plan.formatVersion}${this.plan.sourceVersion ? `，源版本 ${escapeHtml(this.plan.sourceVersion)}` : ""}` : "无效"}　<strong>导出时间：</strong>${this.plan.valid ? escapeHtml(formatTime(this.plan.exportedAt)) : "无效"}</div>` : ""}
+      ${this.plan ? `<div class="mn-backup-meta"><strong>${escapeHtml(t("备份文件："))}</strong>${escapeHtml(this.fileName || t("已选内容"))}<br><strong>${escapeHtml(t("格式："))}</strong>${this.plan.valid ? `v${this.plan.formatVersion}${this.plan.sourceVersion ? escapeHtml(t("，源版本 {version}", { version: this.plan.sourceVersion })) : ""}` : escapeHtml(t("无效"))}　<strong>${escapeHtml(t("导出时间："))}</strong>${this.plan.valid ? escapeHtml(formatTime(this.plan.exportedAt)) : escapeHtml(t("无效"))}</div>` : ""}
       ${planTable}
     </div>`;
   }
 
   private statusText(): string {
-    if (this.error) return `<span class="mn-backup-error"><strong>备份预检失败：</strong>${escapeHtml(this.error)} ${this.raw ? "可重新预检或另选文件。" : "请另选 JSON 备份文件。"}</span>`;
-    if (this.busy === "export") return "正在打包当前库和 Markdown 资产…";
-    if (this.busy === "preview") return "正在核对备份与当前库…";
-    if (this.busy === "import") return "正在按预检结果导回…";
+    if (this.error) return `<span class="mn-backup-error"><strong>${escapeHtml(t("备份预检失败："))}</strong>${escapeHtml(this.error)} ${escapeHtml(this.raw ? t("可重新预检或另选文件。") : t("请另选 JSON 备份文件。"))}</span>`;
+    if (this.busy === "export") return escapeHtml(t("正在打包当前库和 Markdown 资产…"));
+    if (this.busy === "preview") return escapeHtml(t("正在核对备份与当前库…"));
+    if (this.busy === "import") return escapeHtml(t("正在按预检结果导回…"));
     if (this.importResult) {
-      return `<strong>导回完成：</strong>${this.importResult.added} 条数据，${this.importResult.assetsCreated} 个资产；${this.importResult.conflicts} 处冲突未覆盖，${this.importResult.invalid} 条无效未导入。`;
+      return `<strong>${escapeHtml(t("导回完成："))}</strong>${escapeHtml(t("{added} 条数据，{assets} 个资产；{conflicts} 处冲突未覆盖，{invalid} 条无效未导入。", {
+        added: this.importResult.added,
+        assets: this.importResult.assetsCreated,
+        conflicts: this.importResult.conflicts,
+        invalid: this.importResult.invalid,
+      }))}`;
     }
     if (this.exportResult) {
       const missing = this.exportResult.assets.filter((asset) => asset.content === null).length;
       const assetsText = missing > 0
-        ? `${this.exportResult.counts.assets - missing} 个 Markdown 资产，另有 ${missing} 个文件缺失或无法核对`
-        : `${this.exportResult.counts.assets} 个 Markdown 资产`;
-      return `<strong>备份已下载：</strong>${this.exportResult.counts.papers} 份卷子，${this.exportResult.counts.questions} 道题目，${this.exportResult.counts.attempts} 条作答，${assetsText}；导出时间 ${escapeHtml(formatTime(this.exportResult.exported_at))}${this.exportResult.source_version ? `，源版本 ${escapeHtml(this.exportResult.source_version)}` : ""}。`;
+        ? t("{present} 个 Markdown 资产，另有 {missing} 个文件缺失或无法核对", { present: this.exportResult.counts.assets - missing, missing })
+        : t("{count} 个 Markdown 资产", { count: this.exportResult.counts.assets });
+      const version = this.exportResult.source_version ? t("，源版本 {version}", { version: this.exportResult.source_version }) : "";
+      return `<strong>${escapeHtml(t("备份已下载："))}</strong>${escapeHtml(t("{papers} 份卷子，{questions} 道题目，{attempts} 条作答，{assets}；导出时间 {time}{version}。", {
+        papers: this.exportResult.counts.papers,
+        questions: this.exportResult.counts.questions,
+        attempts: this.exportResult.counts.attempts,
+        assets: assetsText,
+        time: formatTime(this.exportResult.exported_at),
+        version,
+      }))}`;
     }
     if (this.plan) {
-      return isActionableBackupPlan(this.plan)
-        ? "预检完成。确认前请核对下方新增与冲突。"
-        : "预检完成，但当前库已包含这份备份，或没有可安全新增的内容。";
+      return escapeHtml(isActionableBackupPlan(this.plan)
+        ? t("预检完成。确认前请核对下方新增与冲突。")
+        : t("预检完成，但当前库已包含这份备份，或没有可安全新增的内容。"));
     }
-    return "完整备份包含登记数据、作答流水与 Markdown 原卷；导回只新增，不覆盖冲突。";
+    return escapeHtml(t("完整备份包含登记数据、作答流水与 Markdown 原卷；导回只新增，不覆盖冲突。"));
   }
 
   private planHtml(plan: BackupImportPlan): string {
@@ -165,11 +179,11 @@ export class BackupPanel {
       this.exportResult = backup;
       const missing = backup.assets.filter((asset) => asset.content === null).length;
       new Notice(missing > 0
-        ? `已导出备份（${missing} 个文件缺失或无法核对）：${filename}`
-        : `已导出完整备份：${filename}`);
+        ? t("已导出备份（{missing} 个文件缺失或无法核对）：{filename}", { missing, filename })
+        : t("已导出完整备份：{filename}", { filename }));
     } catch (error) {
       this.error = error instanceof Error ? error.message : String(error);
-      new Notice(`备份导出失败：${this.error}`, 8000);
+      new Notice(t("备份导出失败：{error}", { error: this.error }), 8000);
     } finally {
       this.busy = null;
       this.sync();
@@ -199,7 +213,7 @@ export class BackupPanel {
     this.sync();
     try {
       this.plan = await this.store.previewBackupImport(this.raw);
-      this.error = this.plan.valid ? "" : this.plan.error || "备份无法导入";
+      this.error = this.plan.valid ? "" : this.plan.error || t("备份无法导入");
     } catch (error) {
       this.plan = null;
       this.error = error instanceof Error ? error.message : String(error);
@@ -215,7 +229,11 @@ export class BackupPanel {
     new ConfirmActionModal(
       this.app,
       "导回这份备份？",
-      `将按预检新增 ${totals.data} 条数据和 ${totals.assets} 个 Markdown 资产；${this.plan.counts.config.conflicts} 处复习设置冲突不覆盖，其余冲突保持当前内容不变。导入前请确认已另存这份备份文件。`,
+      t("将按预检新增 {data} 条数据和 {assets} 个 Markdown 资产；{conflicts} 处复习设置冲突不覆盖，其余冲突保持当前内容不变。导入前请确认已另存这份备份文件。", {
+        data: totals.data,
+        assets: totals.assets,
+        conflicts: this.plan.counts.config.conflicts,
+      }),
       "导回备份",
       async () => {
         await this.importRaw();
@@ -239,12 +257,15 @@ export class BackupPanel {
     try {
       this.importResult = await this.store.importBackup(this.raw);
       this.clearImport();
-      new Notice(`已导回备份：${this.importResult.added} 条数据，${this.importResult.assetsCreated} 个资产`, 8000);
+      new Notice(t("已导回备份：{added} 条数据，{assets} 个资产", {
+        added: this.importResult.added,
+        assets: this.importResult.assetsCreated,
+      }), 8000);
       await this.options.reload();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       this.error = message;
-      new Notice(`备份导回失败：${message}`, 9000);
+      new Notice(t("备份导回失败：{error}", { error: message }), 9000);
     } finally {
       this.busy = null;
       this.sync();

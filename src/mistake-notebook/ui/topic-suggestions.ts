@@ -2,6 +2,7 @@ import { App, Notice } from "obsidian";
 import { analyzeTopics, askModel, readConnection } from "../adapters/topic-model";
 import { topics } from "../domain/knowledge";
 import { parseSuggestions, suggestionPrompt, type Suggestion, type TopicScope } from "../domain/topic-suggestions";
+import { getLocale, t } from "../i18n";
 import type { Question } from "../types";
 import { escapeHtml } from "../utils";
 import { actionButton } from "./components";
@@ -40,10 +41,10 @@ export class TopicSuggestions extends AppModal {
     const review = this.mode === "review";
     const batch = review ? this.questions : this.missing;
     const canSwitch = this.missing.length > 0 && this.missing.length < this.questions.length;
-    const scope = canSwitch ? `<div class="mn-ai-options" role="group" aria-label="分析范围">
-      <label><input type="radio" name="scope" value="missing" ${review ? "" : "checked"}>未分类（${this.missing.length} 题）</label>
-      <label><input type="radio" name="scope" value="review" ${review ? "checked" : ""}>全部（${this.questions.length} 题）</label>
-    </div>` : `<strong>${review ? "复核已有分类" : "补全未分类题"}（${batch.length} 题）</strong>`;
+    const scope = canSwitch ? `<div class="mn-ai-options" role="group" aria-label="${escapeHtml(t("分析范围"))}">
+      <label><input type="radio" name="scope" value="missing" ${review ? "" : "checked"}>${escapeHtml(t("未分类（{count} 题）", { count: this.missing.length }))}</label>
+      <label><input type="radio" name="scope" value="review" ${review ? "checked" : ""}>${escapeHtml(t("全部（{count} 题）", { count: this.questions.length }))}</label>
+    </div>` : `<strong>${escapeHtml(review ? t("复核已有分类（{count} 题）", { count: batch.length }) : t("补全未分类题（{count} 题）", { count: batch.length }))}</strong>`;
     const alternative = configured ? actionButton({
       label: manual ? "使用模型" : "手动粘贴", attrs: "data-switch-method", className: "mn-ai-secondary",
     }) : "";
@@ -51,15 +52,15 @@ export class TopicSuggestions extends AppModal {
       ? actionButton({ label: "核对建议", variant: "primary", attrs: "data-preview" })
       : actionButton({ label: "开始分析", variant: "primary", attrs: "data-analyze" });
     const paste = `<div class="mn-ai-line">
-        <label for="mn-ai-response">AI 返回的 JSON</label>
+        <label for="mn-ai-response">${escapeHtml(t("AI 返回的 JSON"))}</label>
         ${actionButton({ label: "复制题目和提示词", size: "sm", attrs: "data-copy-questions" })}
-      </div><textarea id="mn-ai-response" rows="5" spellcheck="false" data-response placeholder="粘贴 AI 返回的内容">${escapeHtml(this.drafts[this.mode])}</textarea>`;
-    const model = `<div class="mn-ai-line"><span>模型</span><strong>${escapeHtml(connection.model)}</strong></div>
-      <details><summary>发送内容与地址</summary>
-        <p class="mn-topic-hint">题目标识、题干、选项、标准答案、解析、知识点目录${review ? "和已有分类" : ""}<br>${escapeHtml(connection.endpoint)}</p>
+      </div><textarea id="mn-ai-response" rows="5" spellcheck="false" data-response placeholder="${escapeHtml(t("粘贴 AI 返回的内容"))}">${escapeHtml(this.drafts[this.mode])}</textarea>`;
+    const model = `<div class="mn-ai-line"><span>${escapeHtml(t("模型"))}</span><strong>${escapeHtml(connection.model)}</strong></div>
+      <details><summary>${escapeHtml(t("发送内容与地址"))}</summary>
+        <p class="mn-topic-hint">${escapeHtml(t("题目标识、题干、选项、标准答案、解析、知识点目录{extra}", { extra: review ? t("和已有分类") : "" }))}<br>${escapeHtml(connection.endpoint)}</p>
       </details>`;
     this.setFrame({
-      header: `<div class="mn-app-modal-title-row"><h2 class="mn-app-modal-title">AI 给题目分类</h2>
+      header: `<div class="mn-app-modal-title-row"><h2 class="mn-app-modal-title">${escapeHtml(t("AI 给题目分类"))}</h2>
         ${actionButton({ label: configured ? "模型设置" : "连接模型", attrs: "data-settings", size: "sm" })}</div>`,
       body: `<div class="mn-ai-setup">${scope}${manual ? paste : model}
         <div class="mn-ai-feedback"><span role="status" data-model-status></span></div></div>`,
@@ -96,8 +97,8 @@ export class TopicSuggestions extends AppModal {
       el.querySelector<HTMLButtonElement>("[data-copy-questions]").onclick = async () => {
         try {
           await navigator.clipboard.writeText(suggestionPrompt(batch, this.paths, this.mode));
-          new Notice("已复制，请粘贴到 AI 对话中");
-        } catch { new Notice("复制失败，请检查剪贴板权限"); }
+          new Notice(t("已复制，请粘贴到 AI 对话中"));
+        } catch { new Notice(t("复制失败，请检查剪贴板权限")); }
       };
       preview.onclick = () => {
         try { this.preview(parseSuggestions(raw.value, batch, this.mode)); }
@@ -118,17 +119,17 @@ export class TopicSuggestions extends AppModal {
       controls.forEach(button => button.disabled = true);
       status.setAttribute("role", "status");
       status.parentElement.removeClass("mn-ai-error");
-      status.setText(`正在分析 ${batch.length} 题…`);
+      status.setText(t("正在分析 {count} 题…", { count: batch.length }));
       try {
         const entries = await analyzeTopics(batch, this.paths, this.mode, prompt => askModel(this.app, connection, prompt), current);
         if (current()) this.preview(entries);
       } catch (error) {
         if (run !== this.run || !status.isConnected) return;
         status.setAttribute("role", "alert");
-        status.setText(error.message || "分析失败，请重试");
+        status.setText(error.message || t("分析失败，请重试"));
         const feedback = status.parentElement;
         feedback.addClass("mn-ai-error");
-        analyze.querySelector("span").textContent = "重试";
+        analyze.querySelector("span").textContent = t("重试");
         feedback.append(settings, analyze);
         feedback.scrollIntoView({ block: "nearest" });
       } finally {
@@ -143,29 +144,35 @@ export class TopicSuggestions extends AppModal {
     const currentKey = (entry: Suggestion) => JSON.stringify(entry.question.tags);
     const sameCurrent = entries.filter(entry => JSON.stringify(entry.tags) === currentKey(entry));
     const actionable = entries.filter(entry => JSON.stringify(entry.tags) !== currentKey(entry));
-    if (!actionable.length) throw new Error(`AI 未给出新建议：${sameCurrent.length} 条与现分类相同，请手动标注或重新分析`);
+    if (!actionable.length) throw new Error(t("AI 未给出新建议：{count} 条与现分类相同，请手动标注或重新分析", { count: sameCurrent.length }));
     const missing = total - actionable.length - sameCurrent.length;
-    const note = review ? "保存后，关联卷子中的分类也会更新。" : "";
+    const note = review ? t("保存后，关联卷子中的分类也会更新。") : "";
+    const excludedText = sameCurrent.length
+      ? (getLocale() === "zh"
+        ? `已排除 ${sameCurrent.length} 条与现分类相同的建议。`
+        : t("已排除 {count} 条与现分类相同的建议。", { count: sameCurrent.length }))
+      : "";
+    const sep = t("、");
     this.setFrame({
-      header: `<h2 class="mn-app-modal-title">核对知识点（${actionable.length} 题）</h2>`,
+      header: `<h2 class="mn-app-modal-title">${escapeHtml(t("核对知识点（{count} 题）", { count: actionable.length }))}</h2>`,
       body: `<div class="mn-topic-hint mn-suggestion-summary" role="status">
-          ${sameCurrent.length ? `已排除 ${sameCurrent.length} 条与现分类相同的建议。` : ""}
-          ${missing ? `另有 ${missing} 题没有建议。` : "所有题目都有建议。"}
-          ${note}${note ? " " : ""}多个知识点用逗号分隔。
+          ${escapeHtml(excludedText)}
+          ${escapeHtml(missing ? t("另有 {count} 题没有建议。", { count: missing }) : t("所有题目都有建议。"))}
+          ${escapeHtml(note)}${note ? " " : ""}${escapeHtml(t("多个知识点用逗号分隔。"))}
         </div>
         <fieldset class="mn-suggestion-list">
-          <legend class="mn-visually-hidden">选择要保存的知识点建议</legend>
+          <legend class="mn-visually-hidden">${escapeHtml(t("选择要保存的知识点建议"))}</legend>
           ${actionable.map(({ question, tags }) => {
             const number = this.number(question);
-            const current = topics(question.tags).join("、") || "未分类";
+            const current = topics(question.tags).join(sep) || t("未分类");
             return `<div class="mn-suggestion-row">
               <label class="mn-suggestion-question">
-                <input type="checkbox" ${review || this.suggestions.length ? "" : "checked"} aria-label="选择 ${escapeHtml(number)}">
+                <input type="checkbox" ${review || this.suggestions.length ? "" : "checked"} aria-label="${escapeHtml(t("选择 {number}", { number }))}">
                 <span class="mn-suggestion-number">${escapeHtml(number)}</span>
                 <span class="mn-suggestion-stem">${escapeHtml(question.stem)}</span>
               </label>
-              ${review ? `<span class="mn-topic-hint mn-suggestion-current">已有分类：${escapeHtml(current)}</span>` : ""}
-              <input class="mn-topic-input" type="text" aria-label="${escapeHtml(number)}知识点" value="${escapeHtml(tags.join("，"))}">
+              ${review ? `<span class="mn-topic-hint mn-suggestion-current">${escapeHtml(t("已有分类：{current}", { current }))}</span>` : ""}
+              <input class="mn-topic-input" type="text" aria-label="${escapeHtml(t("{number}知识点", { number }))}" value="${escapeHtml(tags.join("，"))}">
             </div>`;
           }).join("")}
         </fieldset>`,
@@ -176,7 +183,7 @@ export class TopicSuggestions extends AppModal {
     const updateCount = () => {
       const count = this.contentEl.querySelectorAll(".mn-suggestion-row input:checked").length;
       submit.disabled = count === 0;
-      submit.querySelector("span").textContent = count ? `保存 ${count} 题` : "保存所选";
+      submit.querySelector("span").textContent = count ? t("保存 {count} 题", { count }) : t("保存所选");
     };
     this.contentEl.querySelectorAll<HTMLInputElement>('input[type="checkbox"]').forEach(box => box.onchange = updateCount);
     updateCount();
@@ -193,7 +200,7 @@ export class TopicSuggestions extends AppModal {
       try {
         await this.save({ kind: "suggest", entries: selected, review });
         this.close();
-        new Notice(`已为 ${selected.length} 题更新知识点`);
+        new Notice(t("已为 {count} 题更新知识点", { count: selected.length }));
       } catch (error) {
         new Notice(error.message);
         controls.forEach(control => control.disabled = false);

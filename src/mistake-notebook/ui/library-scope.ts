@@ -1,4 +1,5 @@
 import { App, FuzzySuggestModal, type FuzzyMatch } from "obsidian";
+import { t } from "../i18n";
 import type { NotebookState, PracticePackage } from "../types";
 import { practiceRows, practiceSources, type PracticeInspection } from "../domain/practice-package";
 import { escapeHtml, formatTime } from "../utils";
@@ -16,7 +17,7 @@ interface ScopeChoice {
 export function scopeButton(label: string, count: number): string {
   const name = escapeHtml(label);
   return `<button class="mn-scope-button" type="button" data-scope aria-haspopup="dialog"
-    aria-label="选择卷子范围：${name}" title="${name}"><span class="mn-scope-name">${name}</span><span class="mn-scope-count">${count} 题</span></button>`;
+    aria-label="${escapeHtml(t("选择卷子范围：{name}", { name: label }))}" title="${name}"><span class="mn-scope-name">${name}</span><span class="mn-scope-count">${escapeHtml(t("{count} 题", { count }))}</span></button>`;
 }
 
 export function practiceTitle(pack: PracticePackage): string {
@@ -26,7 +27,7 @@ export function practiceTitle(pack: PracticePackage): string {
 function scopeChoices(state: NotebookState, counts: Map<string, Set<string>>, packs: PracticePackage[],
   dirty: (pack: PracticePackage) => boolean) {
   const choices = new Map<string, ScopeChoice>();
-  choices.set("all", { group: "", label: "全部卷子", paperId: "" });
+  choices.set("all", { group: "", label: t("全部卷子"), paperId: "" });
   const titles = new Set<string>();
   const repeated = new Set<string>();
   for (const paper of state.papers) {
@@ -39,20 +40,20 @@ function scopeChoices(state: NotebookState, counts: Map<string, Set<string>>, pa
     titles.add(title);
   }
   for (const paper of state.papers) {
-    choices.set("paper:" + paper.id, { group: "原卷", paperId: paper.id, detail: repeated.has(paper.title) ? paper.path : "",
-      label: `${paper.title}　${counts.get(paper.id)?.size ?? 0} 题` });
+    choices.set("paper:" + paper.id, { group: t("原卷"), paperId: paper.id, detail: repeated.has(paper.title) ? paper.path : "",
+      label: `${paper.title}　${t("{count} 题", { count: counts.get(paper.id)?.size ?? 0 })}` });
   }
   for (const pack of packs.slice().sort((a, b) => b.generatedAt.localeCompare(a.generatedAt))) {
     const sources = practiceSources(state, pack, counts).map(({ paper, selected, total }) => {
-      if (!paper) return "原卷登记已失效";
+      if (!paper) return t("原卷登记已失效");
       const name = repeated.has(paper.title) ? paper.path : paper.title;
-      return `${name} 选入 ${selected} / ${total} 题`;
-    }).join("、");
+      return t("{name} 选入 {selected} / {total} 题", { name, selected, total });
+    }).join(t("、"));
     const path = repeated.has(practiceTitle(pack)) ? pack.studentPath + "　" : "";
     const done = practiceRows(state, pack).filter(row => row.attempt).length;
     choices.set("practice:" + pack.id, {
-      group: "重练卷", pack, label: `${practiceTitle(pack)}　${pack.items.length} 题`,
-      detail: `${path}${sources}　${formatTime(pack.generatedAt)}　已提交 ${done} 题${dirty(pack) ? "，有草稿" : ""}`,
+      group: t("重练卷"), pack, label: `${practiceTitle(pack)}　${t("{count} 题", { count: pack.items.length })}`,
+      detail: `${path}${sources}　${formatTime(pack.generatedAt)}　${t("已提交 {count} 题", { count: done })}${dirty(pack) ? t("，有草稿") : ""}`,
     });
   }
   return choices;
@@ -80,8 +81,8 @@ export class ScopePicker extends FuzzySuggestModal<string> {
     super(app);
     this.choices = scopeChoices(options.state, options.counts, [], options.dirty);
     this.limit = this.choices.size;
-    this.setPlaceholder("搜索卷子");
-    this.emptyStateText = "没有匹配的卷子";
+    this.setPlaceholder(t("搜索卷子"));
+    this.emptyStateText = t("没有匹配的卷子");
   }
 
   onOpen() {
@@ -106,20 +107,20 @@ export class ScopePicker extends FuzzySuggestModal<string> {
       if (!this.toolbar.isConnected) return;
       const available = inspections.filter(item => item.status === "available").map(item => item.pack);
       const unavailable = inspections.length - available.length;
-      if (unavailable) this.warning = `${unavailable} 份重练卷暂不可用，请核对文件。`;
+      if (unavailable) this.warning = t("{count} 份重练卷暂不可用，请核对文件。", { count: unavailable });
       this.choices = scopeChoices(state, counts, available, dirty);
       for (const { status, pack, reason } of inspections) {
         if (status === "available" || !dirty(pack)) continue;
         this.choices.set("draft:" + pack.id, {
-          group: "暂存草稿", label: practiceTitle(pack), pack, draftOnly: true,
-          detail: reason + "。可查看草稿，恢复文件后才能提交。",
+          group: t("暂存草稿"), label: practiceTitle(pack), pack, draftOnly: true,
+          detail: t("{reason}。可查看草稿，恢复文件后才能提交。", { reason }),
         });
       }
       this.limit = this.choices.size;
       this.related = new Set(available.filter(pack => pack.items.some(item => item.paperId === paperId))
         .map(pack => "practice:" + pack.id));
     } catch (error) {
-      this.warning = "重练卷读取失败：" + (error instanceof Error ? error.message : String(error));
+      this.warning = t("重练卷读取失败：{error}", { error: error instanceof Error ? error.message : String(error) });
     } finally {
       this.loading = false;
       if (this.toolbar.isConnected) this.updateResults();
@@ -133,9 +134,9 @@ export class ScopePicker extends FuzzySuggestModal<string> {
 
   private renderTools() {
     const tools: string[] = [];
-    if (this.loading) tools.push('<span role="status">正在核对重练卷…</span>');
+    if (this.loading) tools.push(`<span role="status">${escapeHtml(t("正在核对重练卷…"))}</span>`);
     if (this.options.paperId && !this.loading && this.related.size) {
-      tools.push(actionButton({ label: this.relatedOnly ? "显示全部卷子" : `关联重练卷（${this.related.size}）`,
+      tools.push(actionButton({ label: this.relatedOnly ? "显示全部卷子" : escapeHtml(t("关联重练卷（{count}）", { count: this.related.size })),
         size: "sm", attrs: `data-related aria-pressed="${this.relatedOnly}"` }));
     }
     if (this.warning) {
@@ -143,9 +144,9 @@ export class ScopePicker extends FuzzySuggestModal<string> {
         linkButton({ label: "重试", attrs: "data-retry-packs" }),
         linkButton({ label: "查看对账", attrs: "data-reconcile-packs" }));
     } else if (!this.loading && this.choices.size === this.options.state.papers.length + 1) {
-      tools.push("<span>暂无重练卷。在题目列表勾选题目后生成。</span>");
+      tools.push(`<span>${escapeHtml(t("暂无重练卷。在题目列表勾选题目后生成。"))}</span>`);
     } else if (!this.loading && this.options.paperId && !this.related.size) {
-      tools.push("<span>此原卷暂无关联重练卷。</span>");
+      tools.push(`<span>${escapeHtml(t("此原卷暂无关联重练卷。"))}</span>`);
     }
     this.toolbar.hidden = !tools.length;
     this.toolbar.innerHTML = tools.join("");

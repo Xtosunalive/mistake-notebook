@@ -1,4 +1,5 @@
 import type { MistakeNotebookSettings, ReviewConfig } from "./types";
+import { t, type MessageKey } from "./i18n";
 
 export const VIEW_TYPE_MISTAKE_NOTEBOOK = "mistake-notebook";
 export const DEFAULT_DATA_FOLDER = ".mistake-notebook/english-srs";
@@ -9,10 +10,11 @@ export const DEFAULT_SETTINGS: MistakeNotebookSettings = {
   templateFolder: "07-模板/错题本",
   openOnStartup: false,
   themePreset: "00",
+  language: "auto",
 };
 
 /** Mose-Isolate 外观主题预设：编号与设置页显示名，色值在 styles/tokens.css。 */
-export const THEME_PRESETS: ReadonlyArray<{ value: string; label: string }> = [
+export const THEME_PRESETS: ReadonlyArray<{ value: string; label: MessageKey }> = [
   { value: "00", label: "00 黑白原版" },
   { value: "01", label: "01 烟灰珊瑚" },
   { value: "02", label: "02 紫雾莓果" },
@@ -24,6 +26,10 @@ export const THEME_PRESETS: ReadonlyArray<{ value: string; label: string }> = [
   { value: "08", label: "08 松绿绯樱" },
   { value: "09", label: "09 银灰陶土" },
 ];
+
+export function themePresetLabel(label: MessageKey): string {
+  return t(label);
+}
 
 /** 校验主题预设编号，旧数据缺字段或非法值一律回落黑白原版。 */
 export function normalizeThemePreset(value: unknown): string {

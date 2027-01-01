@@ -1,6 +1,7 @@
 import type { App } from "obsidian";
 import { catalog, topics } from "../domain/knowledge";
 import type { Suggestion } from "../domain/topic-suggestions";
+import { t } from "../i18n";
 import type { Question } from "../types";
 import type { MistakeNotebookStore } from "./store";
 import { analyzeTopics, askModel, readConnection } from "./topic-model";
@@ -34,7 +35,7 @@ export class TopicAnalysis {
     const connection = readConnection(this.app);
     if (this.jobs.get(paperId)?.running) return;
     if (!connection.automatic) {
-      if (retry) this.notify(paperId, "请在「模型设置」中开启自动整理，或手动开始分析");
+      if (retry) this.notify(paperId, t("请在「模型设置」中开启自动整理，或手动开始分析"));
       return;
     }
     const state = this.store.snapshot;
@@ -60,7 +61,7 @@ export class TopicAnalysis {
         job.saved = ready.length;
       }
     } catch (error) {
-      job.error = error.message || "自动整理失败，请重试";
+      job.error = error.message || t("自动整理失败，请重试");
     } finally {
       job.running = false;
       if (job.cancelled) return;
@@ -69,11 +70,11 @@ export class TopicAnalysis {
         const review = this.status(paperId, pending).suggestions.length;
         const missing = pending.length - review;
         const result = [
-          job.saved && `AI 已补全 ${job.saved} 题`,
-          review && `${review} 题待核对`,
-          missing && `${missing} 题需手动标注`,
+          job.saved && t("AI 已补全 {count} 题", { count: job.saved }),
+          review && t("{count} 题待核对", { count: review }),
+          missing && t("{count} 题需手动标注", { count: missing }),
         ].filter(Boolean);
-        this.notify(paperId, job.error || result.join("，") || "本卷已全部分类");
+        this.notify(paperId, job.error || result.join(t("，")) || t("本卷已全部分类"));
       }
     }
   }

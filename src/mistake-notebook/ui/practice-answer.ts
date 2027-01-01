@@ -1,4 +1,5 @@
 import { practiceRows, practiceChoice } from "../domain/practice-package";
+import { t } from "../i18n";
 import type { NotebookState } from "../types";
 import { escapeHtml } from "../utils";
 import { actionButton, emptyState, linkButton } from "./components";
@@ -43,7 +44,7 @@ export function renderPracticeReturn(root: HTMLElement, top: HTMLElement, sessio
   if (!back) return;
   const status = top.createDiv({ cls: "mn-notebook-head" });
   status.innerHTML = `<span class="mn-page-meta">${escapeHtml(practiceTitle(back.pack))}</span>
-    ${actionButton({ label: "返回作答 " + back.heading, size: "sm", attrs: "data-return-practice" })}`;
+    ${actionButton({ label: escapeHtml(t("返回作答 {heading}", { heading: back.heading })), size: "sm", attrs: "data-return-practice" })}`;
   const resume = status.querySelector("button");
   resume.onclick = () => beforeLeave(async () => {
     if (session.returnTo !== back) return;
@@ -75,25 +76,26 @@ export function renderPractice(root: HTMLElement, state: NotebookState, session:
     const ready = rows.filter(row => row.status === "ready");
     const next = rows.find(row => row.status === "pending");
     const blocked = session.problem || session.busy || rows.some(row => row.status === "check");
-    const counts = Object.entries(filters).map(([key, label]) => {
+    const filterLabel = (key: Filter) => t(filters[key] as "全部" | "未作答" | "未提交" | "已提交" | "需核对" | "失效");
+    const counts = (Object.keys(filters) as Filter[]).map(key => {
       const count = key === "all" ? rows.length : rows.filter(row => row.status === key).length;
-      return count || key === session.filter ? button(`${label} ${count}`, `data-filter="${key}" aria-pressed="${key === session.filter}"`) : "";
+      return count || key === session.filter ? button(`${escapeHtml(filterLabel(key))} ${count}`, `data-filter="${key}" aria-pressed="${key === session.filter}"`) : "";
     });
     const tiles = visible.map(row => {
       const active = draft?.current === row.qid;
-      return button(`${row.heading}　${filters[row.status]}`, `data-number="${row.heading}" aria-pressed="${active}"`, active);
+      return button(`${row.heading}　${escapeHtml(filterLabel(row.status))}`, `data-number="${row.heading}" aria-pressed="${active}"`, active);
     });
     const complete = rows.every(row => row.attempt);
-    let submit = button(`提交答案（${ready.length} 题）`, "data-submit" + (blocked || !ready.length ? " disabled" : ""), true);
+    let submit = button(escapeHtml(t("提交答案（{count} 题）", { count: ready.length })), "data-submit" + (blocked || !ready.length ? " disabled" : ""), true);
     if (complete) submit = button("打开重练解析卷", "data-answers" + (blocked ? " disabled" : ""), true);
-    else if (!ready.length && next && current()?.attempt && !blocked) submit = button("继续补录 " + next.heading, "data-continue", true);
+    else if (!ready.length && next && current()?.attempt && !blocked) submit = button(escapeHtml(t("继续补录 {heading}", { heading: next.heading })), "data-continue", true);
     const controls = host.querySelector<HTMLElement>("[data-navigation]");
     controls.innerHTML = `<div class="mn-notebook-head">
       <div class="mn-button-row">${counts.join("")}</div>
       <div class="mn-button-row">
         ${draft?.canUndo ? linkButton({ label: "撤销上一步", attrs: "data-undo" }) : ""}
         ${draft?.dirty ? linkButton({ label: "放弃修改", attrs: "data-discard" }) : ""}${submit}
-      </div></div><div class="mn-button-row mn-practice-numbers" role="group" aria-label="题号">${tiles.join("")}</div>`;
+      </div></div><div class="mn-button-row mn-practice-numbers" role="group" aria-label="${escapeHtml(t("题号"))}">${tiles.join("")}</div>`;
     const numbers = controls.querySelector<HTMLElement>(".mn-practice-numbers");
     const active = numbers.querySelector<HTMLElement>('[aria-pressed="true"]');
     if (active && numbers.scrollHeight > numbers.clientHeight) {
@@ -103,7 +105,7 @@ export function renderPractice(root: HTMLElement, state: NotebookState, session:
 
   function card() {
     const row = current();
-    if (!row || !visible.length) return emptyState("没有符合当前筛选的题目", "", button("清除筛选", 'data-filter="all"'));
+    if (!row || !visible.length) return emptyState(t("没有符合当前筛选的题目"), "", button("清除筛选", 'data-filter="all"'));
     const { entry, attempt, heading, problem, qid, display, value } = row;
     const index = visible.indexOf(row);
     const move = (n: number, label: string) => button(label, `data-move="${n}"${visible[index + n] ? "" : " disabled"}`);
@@ -112,29 +114,32 @@ export function renderPractice(root: HTMLElement, state: NotebookState, session:
       ${!attempt && !problem && conflict === undefined ? linkButton({ label: "清除作答", attrs: "data-clear" }) : ""}
       ${move(1, "下一题")}</div>`;
     const manual = attempt?.judge_mode === "manual_mark";
-    const recorded = manual && /^\[独立勾[对错]\]$/.test(attempt.student_answer) ? "未记录" : attempt?.student_answer;
+    const recorded = manual && /^\[独立勾[对错]\]$/.test(attempt.student_answer) ? t("未记录") : attempt?.student_answer;
     if (problem) {
-      const fact = attempt ? `已提交，作答：${recorded}，${attempt.is_correct ? "答对" : "答错"}` : value ? "草稿：" + value : "";
+      const fact = attempt
+        ? t("已提交，作答：{answer}，{result}", { answer: recorded || "", result: attempt.is_correct ? t("答对") : t("答错") })
+        : value ? t("草稿：{value}", { value }) : "";
       return emptyState(heading + " " + problem, fact) + tools;
     }
     const resolve = (label: string, side: string, answer: string) =>
-      button(label + "：" + escapeHtml(answer ? answerText(entry.question, answer) : "（空白）"), `data-resolve="${side}"`);
+      button(escapeHtml(t("{label}：{answer}", { label, answer: answer ? answerText(entry.question, answer) : t("（空白）") })), `data-resolve="${side}"`);
     const fileValue = draft.base.get(qid);
-    let note = !attempt && fileValue ? `<div class="mn-page-meta">重练卷已填：${escapeHtml(fileValue)}</div>` : "";
+    let note = !attempt && fileValue ? `<div class="mn-page-meta">${escapeHtml(t("重练卷已填：{value}", { value: fileValue }))}</div>` : "";
     if (conflict !== undefined) {
-      note = `<div role="alert" class="mn-stack">两处作答不同，选择要保留的答案。
-        ${resolve("重练卷中填写", "file", conflict)}${resolve("本页填写", "local", value)}</div>`;
+      note = `<div role="alert" class="mn-stack">${escapeHtml(t("两处作答不同，选择要保留的答案。"))}
+        ${resolve(t("重练卷中填写"), "file", conflict)}${resolve(t("本页填写"), "local", value)}</div>`;
     } else if (row.status === "check") {
-      note = `<div role="alert">请核对作答「${escapeHtml(value)}」，重新填写或清除。</div>`;
+      note = `<div role="alert">${escapeHtml(t("请核对作答「{value}」，重新填写或清除。", { value }))}</div>`;
     }
     const id = "practice-" + qid;
+    const statusLabel = t(filters[row.status] as "全部" | "未作答" | "未提交" | "已提交" | "需核对" | "失效");
     return renderAnswerCard({
       question: entry.question, groupName, value: display, locked: session.busy || conflict !== undefined,
       header: { kind: "library", id, collapsed: actions.collapsed.has(id), number: heading,
-        sourceAction: linkButton({ label: "定位原题", attrs: 'data-locate-source title="在题库中定位原卷题目"' }),
-        context: `${entry.paper.title} Q${row.item.order}　${filters[row.status]}` },
+        sourceAction: linkButton({ label: "定位原题", attrs: `data-locate-source title="${escapeHtml(t("在题库中定位原卷题目"))}"` }),
+        context: `${entry.paper.title} Q${row.item.order}　${statusLabel}` },
       result: attempt ? { answer: recorded, correct: attempt.is_correct, manual,
-        verdict: manual ? `手动标记答${attempt.is_correct ? "对" : "错"}` : undefined } : undefined,
+        verdict: manual ? (attempt.is_correct ? t("手动标记答对") : t("手动标记答错")) : undefined } : undefined,
       actionsHtml: note + sources(row.item.paperId) + tools,
     });
   }
@@ -165,7 +170,7 @@ export function renderPractice(root: HTMLElement, state: NotebookState, session:
       visible = rows.filter(row => session.filter === "all" || row.status === session.filter);
       navigation();
       const subtitle = host.querySelector(".mn-card-head-sub");
-      if (subtitle) subtitle.textContent = subtitle.textContent.replace(/　[^　]+$/, "　" + filters[current().status]);
+      if (subtitle) subtitle.textContent = subtitle.textContent.replace(/　[^　]+$/, "　" + t(filters[current().status] as "全部" | "未作答" | "未提交" | "已提交" | "需核对" | "失效"));
       host.querySelectorAll<HTMLButtonElement>("[data-move]").forEach(el => {
         el.disabled = !visible[visible.indexOf(current()) + Number(el.dataset.move)];
       });
@@ -217,10 +222,16 @@ export function renderPractice(root: HTMLElement, state: NotebookState, session:
       const pending = rows.filter(row => row.status === "pending");
       const hidden = ready.filter(row => !visible.includes(row)).length;
       const count = (status: Filter) => rows.filter(row => row.status === status).length;
-      const detail = `「${practiceTitle(pack)}」共 ${rows.length} 题。本次提交 ${ready.length} 题（${ready.map(row => row.heading).join("、")}）。`
-        + (hidden ? `其中 ${hidden} 题在当前筛选之外。` : "")
-        + (pending.length ? `${pending.map(row => row.heading).join("、")} 可稍后补录。` : "")
-        + `已提交 ${count("done")} 题，失效 ${count("invalid")} 题。提交后自动判分，已交答案不能修改。`;
+      const sep = t("、");
+      const detail = t("「{title}」共 {total} 题。本次提交 {ready} 题（{readyList}）。", {
+        title: practiceTitle(pack),
+        total: rows.length,
+        ready: ready.length,
+        readyList: ready.map(row => row.heading).join(sep),
+      })
+        + (hidden ? t("其中 {hidden} 题在当前筛选之外。", { hidden }) : "")
+        + (pending.length ? t("{pendingList} 可稍后补录。", { pendingList: pending.map(row => row.heading).join(sep) }) : "")
+        + t("已提交 {done} 题，失效 {invalid} 题。提交后自动判分，已交答案不能修改。", { done: count("done"), invalid: count("invalid") });
       session.submit(ready.map(row => ({ qid: row.qid, answer: row.value.trim() })), detail);
       return;
     }

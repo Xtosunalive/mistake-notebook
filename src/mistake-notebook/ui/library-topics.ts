@@ -1,6 +1,7 @@
 import { App } from "obsidian";
 import type { TopicAnalysis } from "../adapters/topic-analysis";
 import { readConnection } from "../adapters/topic-model";
+import { t } from "../i18n";
 import { escapeHtml } from "../utils";
 import { actionButton, linkButton } from "./components";
 import { TopicConnectionModal } from "./topic-connection";
@@ -19,13 +20,13 @@ interface LibraryTopics {
 export function mountLibraryTopics(app: App, bar: HTMLElement | null, actions: LibraryTopics): void {
   if (!bar) return;
   const { scope, total, pending, job } = actions;
-  const count = pending ? `${pending} 题未分类` : `已分类 ${total} 题`;
+  const count = pending ? t("{count} 题未分类", { count: pending }) : t("已分类 {count} 题", { count: total });
   const error = pending && job?.error && readConnection(app).automatic ? job.error : "";
   bar.innerHTML = `${scope ? actionButton({ label: escapeHtml(scope), attrs: "data-scope" }) : ""}
-    <div class="mn-library-count" role="status">${total ? `<strong>${count}</strong>` : ""}
-      ${job?.running ? '<div class="mn-topic-hint">AI 正在分析…</div>' : ""}</div>
+    <div class="mn-library-count" role="status">${total ? `<strong>${escapeHtml(count)}</strong>` : ""}
+      ${job?.running ? `<div class="mn-topic-hint">${escapeHtml(t("AI 正在分析…"))}</div>` : ""}</div>
     <div class="mn-library-actions">
-      ${job?.suggestions.length ? actionButton({ label: `核对 ${job.suggestions.length} 题`, variant: "primary", size: "sm", attrs: "data-review-ai" }) : ""}
+      ${job?.suggestions.length ? actionButton({ label: escapeHtml(t("核对 {count} 题", { count: job.suggestions.length })), variant: "primary", size: "sm", attrs: "data-review-ai" }) : ""}
     </div>
     ${error ? `<div class="mn-ai-error"><span role="alert">${escapeHtml(error)}</span>
       <div class="mn-button-row">

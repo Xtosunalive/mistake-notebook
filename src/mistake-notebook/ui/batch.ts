@@ -1,3 +1,5 @@
+import { t } from "../i18n";
+
 export interface BatchFailure<T> {
   item: T;
   error: string;
@@ -25,6 +27,6 @@ export async function runBatch<T>(items: T[], operation: (item: T) => Promise<vo
 export function batchResultMessage(action: string, result: BatchResult<unknown>): string {
   const succeeded = result.succeeded.length;
   const failed = result.failures.length;
-  if (!failed) return `${action}完成：${succeeded} 题`;
-  return `${action}部分完成：${succeeded} 题成功，${failed} 题未完成。未完成项已保留，可重试。`;
+  if (!failed) return t("{action}完成：{count} 题", { action, count: succeeded });
+  return t("{action}部分完成：{succeeded} 题成功，{failed} 题未完成。未完成项已保留，可重试。", { action, succeeded, failed });
 }

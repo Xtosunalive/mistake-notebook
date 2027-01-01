@@ -3,11 +3,16 @@ import { choiceKey, choiceOptions } from "../domain/grading";
 import { topics } from "../domain/knowledge";
 import { attemptsForQuestion } from "../domain/review";
 import { liveStatus } from "../domain/scheduler";
+import { MESSAGES, getLocale, t, type MessageKey } from "../i18n";
 import type { NotebookState, Question } from "../types";
 import { escapeHtml, formatTime, questionDisplayTitle, todayString } from "../utils";
 import { displayAnswer } from "../adapters/markdown";
 import { TABLE_LABELS, actionButton, dataTable, resultStatus, statusPill } from "./components";
 import { getCurrentThemePreset } from "../settings";
+
+function tx(text: string): string {
+  return Object.prototype.hasOwnProperty.call(MESSAGES, text) ? t(text as MessageKey) : text;
+}
 
 export type AppModalSize = "sm" | "md" | "lg";
 
@@ -75,9 +80,9 @@ export interface QuestionDetailProps {
 }
 
 function questionTypeLabel(question: Question): string {
-  if (question.type === "single_choice") return "单选";
-  if (question.type === "fill_blank") return "填空";
-  return "拼写";
+  if (question.type === "single_choice") return t("单选");
+  if (question.type === "fill_blank") return t("填空");
+  return t("拼写");
 }
 
 function renderDetailTags(tags: string[]): string {
@@ -97,7 +102,7 @@ function renderOptions(question: Question): string {
   const options = choiceOptions(question.options);
   return `<ul class="mn-detail-options">${options.map((option) => {
     const isAnswer = correctKey ? option.key === correctKey : option.text.trim() === question.answer.trim();
-    return `<li class="mn-detail-option${isAnswer ? " is-answer" : ""}"><span class="mn-option-key">${escapeHtml(option.key)}</span><span class="mn-option-text">${escapeHtml(option.text)}</span>${isAnswer ? '<span class="mn-option-mark">正确答案</span>' : ""}</li>`;
+    return `<li class="mn-detail-option${isAnswer ? " is-answer" : ""}"><span class="mn-option-key">${escapeHtml(option.key)}</span><span class="mn-option-text">${escapeHtml(option.text)}</span>${isAnswer ? `<span class="mn-option-mark">${escapeHtml(t("正确答案"))}</span>` : ""}</li>`;
   }).join("")}</ul>`;
 }
 
@@ -128,11 +133,14 @@ export class QuestionDetailModal extends AppModal {
     const answerText = answerOneline(question);
     const practiceAttrs = links.length ? "data-detail-practice" : "data-detail-practice disabled";
     const archived = card?.status === "archived";
+    const countUnit = t("次");
     this.setFrame({
-      header: `<h2 class="mn-app-modal-title">详情</h2>`,
+      header: getLocale() === "zh"
+        ? `<h2 class="mn-app-modal-title">详情</h2>`
+        : `<h2 class="mn-app-modal-title">${escapeHtml(t("详情"))}</h2>`,
       footer: this.props.onStartPractice || this.props.onToggleArchive
         ? `<div class="mn-modal-actions">
-            ${links.length ? "" : '<span class="mn-detail-hint">该题未关联卷子</span>'}
+            ${links.length ? "" : `<span class="mn-detail-hint">${escapeHtml(t("该题未关联卷子"))}</span>`}
             ${this.props.onToggleArchive && card ? actionButton({
               label: archived ? "恢复复习卡" : "归档复习卡",
               variant: "subtle",
@@ -143,25 +151,25 @@ export class QuestionDetailModal extends AppModal {
         : "",
       body: `
         <div class="mn-detail-meta">
-          <span class="mn-tag mn-detail-type">${questionTypeLabel(question)}</span>
+          <span class="mn-tag mn-detail-type">${escapeHtml(questionTypeLabel(question))}</span>
           ${card ? statusPill(liveStatus(card, todayString())) : ""}
           ${renderDetailTags(question.tags)}
           ${this.props.onEdit ? actionButton({ label: "编辑知识点", attrs: "data-edit-topic", size: "sm" }) : ""}
         </div>
         ${attempts.length
           ? `<div class="mn-detail-stats">
-              <span>累计作答 <strong>${attempts.length}</strong> 次</span>
-              <span>答对 <strong>${correctCount}</strong></span>
-              <span>答错 <strong>${attempts.length - correctCount}</strong></span>
-              ${lastAttempt ? `<span>最近一次 <strong>${escapeHtml(formatTime(lastAttempt.timestamp))}</strong></span>` : ""}
+              <span>${escapeHtml(t("累计作答"))} <strong>${attempts.length}</strong>${countUnit ? ` ${escapeHtml(countUnit)}` : ""}</span>
+              <span>${escapeHtml(t("答对"))} <strong>${correctCount}</strong></span>
+              <span>${escapeHtml(t("答错"))} <strong>${attempts.length - correctCount}</strong></span>
+              ${lastAttempt ? `<span>${escapeHtml(t("最近一次"))} <strong>${escapeHtml(formatTime(lastAttempt.timestamp))}</strong></span>` : ""}
             </div>`
-          : '<div class="mn-detail-stats"><span>暂无作答记录</span></div>'}
+          : `<div class="mn-detail-stats"><span>${escapeHtml(t("暂无作答记录"))}</span></div>`}
         <section class="mn-detail-section mn-detail-question">
           <p class="mn-detail-stem">${escapeHtml(question.stem)}</p>
           ${renderOptions(question)}
         </section>
         <section class="mn-detail-section mn-detail-answer">
-          <div class="mn-detail-section-heading">答案与解析</div>
+          <div class="mn-detail-section-heading">${escapeHtml(t("答案与解析"))}</div>
           <div class="mn-detail-answer-line">
             <strong class="mn-detail-answer-key">${escapeHtml(displayAnswer(question.answer))}</strong>
             ${answerText ? `<span class="mn-detail-answer-text">${escapeHtml(answerText)}</span>` : ""}
@@ -169,13 +177,13 @@ export class QuestionDetailModal extends AppModal {
           ${question.explain ? `<p class="mn-detail-explain">${escapeHtml(question.explain)}</p>` : ""}
         </section>
         <section class="mn-detail-section mn-detail-related">
-          <div class="mn-detail-section-heading">关联卷子 <span class="mn-detail-count">${links.length}</span></div>
+          <div class="mn-detail-section-heading">${escapeHtml(t("关联卷子"))} <span class="mn-detail-count">${links.length}</span></div>
           ${links.length
             ? `<div class="mn-detail-paper-list">${links.map((link) => {
               const paper = this.state.papers.find((item) => item.id === link.paper_id);
-              return `<button class="mn-detail-paper" type="button" data-detail-jump="${escapeHtml(link.paper_id)}"><span class="mn-detail-paper-info"><strong>${escapeHtml(paper?.title || "未知卷子")}</strong><small>第 ${link.order} 题</small></span><span class="mn-detail-arrow">打开</span></button>`;
+              return `<button class="mn-detail-paper" type="button" data-detail-jump="${escapeHtml(link.paper_id)}"><span class="mn-detail-paper-info"><strong>${escapeHtml(paper?.title || t("未知卷子"))}</strong><small>${escapeHtml(t("第 {order} 题", { order: link.order }))}</small></span><span class="mn-detail-arrow">${escapeHtml(t("打开"))}</span></button>`;
             }).join("")}</div>`
-            : '<div class="mn-side-empty">暂无关联卷子</div>'}
+            : `<div class="mn-side-empty">${escapeHtml(t("暂无关联卷子"))}</div>`}
         </section>
       `,
     });
@@ -240,7 +248,11 @@ export class QuestionHistoryModal extends AppModal {
       body: `
         <div class="mn-modal-links">${links.map((link) => {
           const paper = this.state.papers.find((item) => item.id === link.paper_id);
-          return actionButton({ label: `${escapeHtml(paper?.title || "错题本")} 第 ${link.order} 题`, variant: "subtle", attrs: `data-modal-jump="${escapeHtml(link.paper_id)}" title="在题库中查看第 ${link.order} 题"` });
+          return actionButton({
+            label: escapeHtml(t("{title} 第 {order} 题", { title: paper?.title || t("错题本"), order: link.order })),
+            variant: "subtle",
+            attrs: `data-modal-jump="${escapeHtml(link.paper_id)}" title="${escapeHtml(t("在题库中查看第 {order} 题", { order: link.order }))}"`,
+          });
         }).join("")}</div>
         ${dataTable({
           columns: [
@@ -255,12 +267,12 @@ export class QuestionHistoryModal extends AppModal {
           rows: attempts.map((attempt, index) => ({
             order: String(index + 1),
             time: escapeHtml(formatTime(attempt.timestamp)),
-            scene: `${attempt.practice_id ? "重练卷" : attempt.scene === "first_attempt" ? "导入" : "练习"} / ${attempt.judge_mode === "manual_mark" ? "手动" : "自动"}`,
-            responded: attempt.judge_mode === "manual_mark" && /^\[独立勾[对错]\]$/.test(attempt.student_answer) ? "未记录"
+            scene: `${escapeHtml(attempt.practice_id ? t("重练卷") : attempt.scene === "first_attempt" ? t("导入") : t("练习"))} / ${escapeHtml(attempt.judge_mode === "manual_mark" ? t("手动") : t("自动"))}`,
+            responded: attempt.judge_mode === "manual_mark" && /^\[独立勾[对错]\]$/.test(attempt.student_answer) ? escapeHtml(t("未记录"))
               : escapeHtml(attempt.student_answer || "—"),
             result: resultStatus(attempt.is_correct),
             causes: attempt.is_correct || !attempt.attempt_id ? "—" : actionButton({
-              label: escapeHtml(this.state.knowledge.causes[attempt.attempt_id]?.join("、") || "标注错因"),
+              label: escapeHtml(this.state.knowledge.causes[attempt.attempt_id]?.join(t("、")) || t("标注错因")),
               size: "sm", attrs: `data-edit-cause="${escapeHtml(attempt.attempt_id)}"`,
             }),
             due: escapeHtml(attempt.due_after || "—"),
@@ -299,10 +311,10 @@ export class ConfirmActionModal extends AppModal {
   }
 
   onOpen(): void {
-    const confirmText = escapeHtml(this.confirmLabel);
+    const confirmText = escapeHtml(tx(this.confirmLabel));
     this.setFrame({
-      header: `<h2 class="mn-app-modal-title">${escapeHtml(this.title)}</h2>`,
-      body: `<p class="mn-confirm-detail">${escapeHtml(this.detail)}</p><p class="mn-confirm-status" data-confirm-status role="status" aria-live="polite" hidden></p>`,
+      header: `<h2 class="mn-app-modal-title">${escapeHtml(tx(this.title))}</h2>`,
+      body: `<p class="mn-confirm-detail">${escapeHtml(tx(this.detail))}</p><p class="mn-confirm-status" data-confirm-status role="status" aria-live="polite" hidden></p>`,
       footer: `<div class="mn-modal-actions">${actionButton({ label: "取消", variant: "subtle", attrs: "data-cancel" })}${actionButton({ label: confirmText, variant: this.destructive ? "danger" : "primary", attrs: "data-confirm" })}</div>`,
     });
     this.contentEl.querySelector("[data-cancel]")?.addEventListener("click", () => this.close());
@@ -328,20 +340,20 @@ export class ConfirmActionModal extends AppModal {
       this.contentEl.setAttribute("aria-busy", "false");
       cancelButton?.removeAttribute("disabled");
       confirmButton?.removeAttribute("disabled");
-      if (confirmText) confirmText.textContent = this.confirmLabel;
+      if (confirmText) confirmText.textContent = tx(this.confirmLabel);
       if (status) {
         status.classList.add("is-error");
-        status.textContent = `执行失败：${error instanceof Error ? error.message : String(error)}，可直接重试或取消。`;
+        status.textContent = t("执行失败：{error}，可直接重试或取消。", { error: error instanceof Error ? error.message : String(error) });
         status.hidden = false;
       }
     };
     this.contentEl.setAttribute("aria-busy", "true");
     cancelButton?.setAttribute("disabled", "");
     confirmButton?.setAttribute("disabled", "");
-    if (confirmText) confirmText.textContent = "正在执行…";
+    if (confirmText) confirmText.textContent = t("正在执行…");
     if (status) {
       status.classList.remove("is-error");
-      status.textContent = "正在执行，请勿关闭弹窗。";
+      status.textContent = t("正在执行，请勿关闭弹窗。");
       status.hidden = false;
     }
     try {
@@ -357,7 +369,7 @@ export class ConfirmActionModal extends AppModal {
 export class PaperPicker extends FuzzySuggestModal<TFile> {
   constructor(app: App, private choose: (file: TFile) => void) {
     super(app);
-    this.setPlaceholder("搜索原卷文件名或路径");
+    this.setPlaceholder(t("搜索原卷文件名或路径"));
   }
 
   getItems(): TFile[] {

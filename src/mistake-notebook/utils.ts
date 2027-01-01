@@ -1,4 +1,5 @@
 import type { Attempt, DailyRecord, NotebookState } from "./types";
+import { t } from "./i18n";
 import { DEFAULT_REVIEW_CONFIG } from "./settings";
 
 export function normalizeText(value: unknown): string {
@@ -43,13 +44,13 @@ export function stemKey(stem: string): string {
 
 export function questionTitle(stem: string): string {
   const title = stripNumberPrefix(stem).trim();
-  return title.length > 28 ? `${title.slice(0, 28)}…` : title || "未命名题目";
+  return title.length > 28 ? `${title.slice(0, 28)}…` : title || t("未命名题目");
 }
 
 /** 列表展示用完整题干标题：不做固定字数截断，交给容器宽度自适应并在超长时省略。 */
 export function questionDisplayTitle(stem: string): string {
   const title = stripNumberPrefix(stem).replace(/\s+/g, " ").trim();
-  return title || "未命名题目";
+  return title || t("未命名题目");
 }
 
 export function escapeHtml(value: unknown): string {
@@ -72,14 +73,14 @@ export function stripBom(value: string): string {
 }
 
 export function safeFileName(value: string): string {
-  let cleaned = String(value || "未命名卷子")
+  let cleaned = String(value || t("未命名卷子"))
     .replace(/[\x00-\x1f\\/:*?"<>|#^[\]]/g, "-")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 100)
     .replace(/[. ]+$/g, "")
     .trim();
-  if (!cleaned) return "未命名卷子";
+  if (!cleaned) return t("未命名卷子");
   if (WINDOWS_RESERVED_NAME.test(cleaned)) cleaned = `_${cleaned}`;
   return cleaned;
 }
@@ -236,9 +237,9 @@ export function formatTime(timestamp: string): string {
 }
 
 export function typeLabel(type: string): string {
-  return { single_choice: "单选", fill_blank: "填空", spelling: "拼写" }[type] || type;
+  return { single_choice: t("单选"), fill_blank: t("填空"), spelling: t("拼写") }[type] || type;
 }
 
 export function statusLabel(status: string): string {
-  return { due: "待作答", scheduled: "待重现", mastered: "已掌握", archived: "已归档" }[status] || status;
+  return { due: t("待作答"), scheduled: t("待重现"), mastered: t("已掌握"), archived: t("已归档") }[status] || status;
 }

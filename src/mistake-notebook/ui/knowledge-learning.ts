@@ -15,6 +15,7 @@ import {
 } from "../domain/knowledge-learning";
 import type { ReviewSessionItem } from "../domain/review-queue";
 import type { SessionOutcome } from "../domain/review-session";
+import { getLocale, t } from "../i18n";
 import type { Attempt, NotebookState, Question } from "../types";
 import { escapeHtml, formatTime, questionDisplayTitle } from "../utils";
 import { actionButton, iconButton, linkButton } from "./components";
@@ -117,20 +118,20 @@ function anchorSection(model: LearningModel): string {
   const removed = model.anchor?.removed;
   const isCorrect = Boolean(attempt?.is_correct);
   const heading = model.inlineFeedback || model.source === "review" || model.source === "receipt"
-    ? (isCorrect ? "这次答对" : "这次答错")
+    ? (isCorrect ? t("这次答对") : t("这次答错"))
     : attempt
-      ? `上次${isCorrect ? "答对" : "答错"}，${attemptDate(attempt)}`
-      : "还没有作答";
+      ? (isCorrect ? t("上次答对，{date}", { date: attemptDate(attempt) }) : t("上次答错，{date}", { date: attemptDate(attempt) }))
+      : t("还没有作答");
   const answers = attempt
     ? `<div class="mn-learn-answers">
-        <div class="mn-learn-answer"><span class="mn-learn-label">我的答案</span><strong>${escapeHtml(answerText(question, attempt.student_answer))}</strong></div>
-        ${removed ? "" : `<div class="mn-learn-answer"><span class="mn-learn-label">当前答案</span><strong>${escapeHtml(answerText(question, question.answer))}</strong></div>`}
+        <div class="mn-learn-answer"><span class="mn-learn-label">${escapeHtml(t("我的答案"))}</span><strong>${escapeHtml(answerText(question, attempt.student_answer))}</strong></div>
+        ${removed ? "" : `<div class="mn-learn-answer"><span class="mn-learn-label">${escapeHtml(t("当前答案"))}</span><strong>${escapeHtml(answerText(question, question.answer))}</strong></div>`}
       </div>`
     : "";
   const cause = attempt && !attempt.is_correct && model.causes.length
-    ? `<p class="mn-learn-cause"><span class="mn-learn-label">错因：</span>${escapeHtml(model.causes.join("、"))}</p>`
+    ? `<p class="mn-learn-cause"><span class="mn-learn-label">${escapeHtml(t("错因："))}</span>${escapeHtml(model.causes.join(t("、")))}</p>`
     : "";
-  return `<section class="mn-learn-section mn-learn-anchor"><h3 class="mn-learn-heading">${heading}${attempt?.judge_mode === "manual_mark" ? "，手动标记" : ""}${removed ? "，原题已移除" : ""}</h3>
+  return `<section class="mn-learn-section mn-learn-anchor"><h3 class="mn-learn-heading">${escapeHtml(heading)}${attempt?.judge_mode === "manual_mark" ? escapeHtml(t("，手动标记")) : ""}${removed ? escapeHtml(t("，原题已移除")) : ""}</h3>
     <p class="mn-learn-stem">${escapeHtml(question.stem)}</p>
     ${answers}${cause}</section>`;
 }
@@ -138,26 +139,26 @@ function anchorSection(model: LearningModel): string {
 function compareSection(model: LearningModel, expanded: boolean, openQid: string | null, showAll: boolean): string {
   if (!model.related.length) return "";
   const toggle = `<button type="button" class="mn-learn-fold" data-learn-related aria-expanded="${expanded}" aria-controls="mn-learn-compare-list">
-    <span>对照着看</span><span class="mn-learn-fold-side">${model.related.length} 题</span></button>`;
+    <span>${escapeHtml(t("对照着看"))}</span><span class="mn-learn-fold-side">${escapeHtml(t("{count} 题", { count: model.related.length }))}</span></button>`;
   const shown = showAll ? model.related : model.related.slice(0, 3);
-  const more = model.related.length > 3 ? `<button type="button" class="mn-learn-fold" data-learn-more aria-expanded="${showAll}">${showAll ? "收起" : `还有 ${model.related.length - 3} 题`}</button>` : "";
+  const more = model.related.length > 3 ? `<button type="button" class="mn-learn-fold" data-learn-more aria-expanded="${showAll}">${escapeHtml(showAll ? t("收起") : t("还有 {count} 题", { count: model.related.length - 3 }))}</button>` : "";
   const list = expanded
     ? `<div id="mn-learn-compare-list">${shown.map(({ question, attempt }) => {
         const open = openQid === question.qid;
         const manualMark = attempt.judge_mode === "manual_mark";
-        const result = attempt.is_correct ? "答对" : "答错";
+        const result = attempt.is_correct ? t("答对") : t("答错");
         const detail = open ? `<div class="mn-learn-compare-panel" id="mn-learn-compare-${escapeHtml(question.qid)}" data-learn-compare-detail>
           <div class="mn-learn-answers">
-            <div class="mn-learn-answer"><span class="mn-learn-label">当时的作答（${result}）</span><strong>${escapeHtml(answerText(question, attempt.student_answer))}</strong></div>
-            <div class="mn-learn-answer"><span class="mn-learn-label">当前答案</span><strong>${escapeHtml(answerText(question, question.answer))}</strong></div>
+            <div class="mn-learn-answer"><span class="mn-learn-label">${escapeHtml(t("当时的作答（{result}）", { result }))}</span><strong>${escapeHtml(answerText(question, attempt.student_answer))}</strong></div>
+            <div class="mn-learn-answer"><span class="mn-learn-label">${escapeHtml(t("当前答案"))}</span><strong>${escapeHtml(answerText(question, question.answer))}</strong></div>
           </div>
-          ${question.explain ? `<div class="mn-learn-explain"><span class="mn-learn-label">解析</span><p>${escapeHtml(question.explain)}</p></div>` : ""}
-          <button type="button" class="mn-learn-compare-detail" data-learn-detail="${escapeHtml(question.qid)}">题目详情</button>
+          ${question.explain ? `<div class="mn-learn-explain"><span class="mn-learn-label">${escapeHtml(t("解析"))}</span><p>${escapeHtml(question.explain)}</p></div>` : ""}
+          <button type="button" class="mn-learn-compare-detail" data-learn-detail="${escapeHtml(question.qid)}">${escapeHtml(t("题目详情"))}</button>
         </div>` : "";
         return `<div class="mn-learn-compare-row" data-learn-compare-row>
           <button type="button" class="mn-learn-compare-top" data-learn-compare-toggle="${escapeHtml(question.qid)}" aria-expanded="${open}" aria-controls="mn-learn-compare-${escapeHtml(question.qid)}">
             <span class="mn-learn-compare-stem">${escapeHtml(questionDisplayTitle(question.stem))}</span>
-            <span class="mn-learn-compare-result">${manualMark ? "手动 " : ""}${result}</span>
+            <span class="mn-learn-compare-result">${manualMark ? escapeHtml(t("手动 ")) : ""}${escapeHtml(result)}</span>
           </button>${detail}</div>`;
       }).join("")}${more}</div>`
     : "";
@@ -274,11 +275,11 @@ export class KnowledgeLearningView {
     const returnLabel = model.inlineFeedback || this.entry.source === "review" || this.entry.source === "receipt" ? "继续作答" : "返回";
     const tip = !model.anchor ? "" : this.entry.source === "review"
       ? canPractice
-        ? "临时加练，提交后排期；练完回到本题，本轮进度不变"
-        : "本轮进度不变"
+        ? t("临时加练，提交后排期；练完回到本题，本轮进度不变")
+        : t("本轮进度不变")
       : canPractice
-        ? model.practice.kind === "candidate" && model.practice.candidate.kind === "unseen" ? "未作答题，提交后记入正常作答" : "另一道待复习题，提交后记入正常作答"
-        : model.inlineFeedback ? "" : "暂时没有另一道合适的题";
+        ? model.practice.kind === "candidate" && model.practice.candidate.kind === "unseen" ? t("未作答题，提交后记入正常作答") : t("另一道待复习题，提交后记入正常作答")
+        : model.inlineFeedback ? "" : t("暂时没有另一道合适的题");
     if (!this.host) return;
     const oldBody = this.host.querySelector<HTMLElement>(".mn-app-modal-body");
     const scrollTop = oldBody?.scrollTop || 0;
@@ -291,7 +292,7 @@ export class KnowledgeLearningView {
         ${this.options.closeLabel ? iconButton({ icon: "x", label: this.options.closeLabel, attrs: "data-learn-close", className: "mn-learn-close" }) : ""}</header>
       <div class="mn-app-modal-body"><div class="mn-learn-layout">
         <div class="mn-learn-main">${anchorSection(model)}
-          ${!model.anchor ? "" : model.anchor.question.explain ? `<div class="mn-learn-section mn-learn-explain-fold"><button type="button" class="mn-learn-fold" data-learn-explain aria-expanded="${this.explainOpen}"><span>解析</span><span class="mn-learn-fold-side">${this.explainOpen ? "收起" : "展开"}</span></button>${this.explainOpen ? `<div class="mn-learn-explain"><p>${escapeHtml(model.anchor.question.explain)}</p></div>` : ""}</div>` : `<section class="mn-learn-section mn-learn-explain-fold"><div class="mn-learn-fold"><span>解析</span><span class="mn-learn-fold-side">这道题暂无解析</span></div></section>`}
+          ${!model.anchor ? "" : model.anchor.question.explain ? `<div class="mn-learn-section mn-learn-explain-fold"><button type="button" class="mn-learn-fold" data-learn-explain aria-expanded="${this.explainOpen}"><span>${escapeHtml(t("解析"))}</span><span class="mn-learn-fold-side">${escapeHtml(this.explainOpen ? t("收起") : t("展开"))}</span></button>${this.explainOpen ? `<div class="mn-learn-explain"><p>${escapeHtml(model.anchor.question.explain)}</p></div>` : ""}</div>` : `<section class="mn-learn-section mn-learn-explain-fold"><div class="mn-learn-fold"><span>${escapeHtml(t("解析"))}</span><span class="mn-learn-fold-side">${escapeHtml(t("这道题暂无解析"))}</span></div></section>`}
           ${this.noteSection()}${compareSection(model, this.relatedOpen, this.compareOpenQid, this.showAllRelated)}</div>
       </div></div>
       <footer class="mn-app-modal-foot"><small class="mn-learn-tip">${escapeHtml(tip)}</small>
@@ -343,37 +344,39 @@ export class KnowledgeLearningView {
   }
 
   private noteSection(): string {
-    const heading = `<h3 class="mn-learn-heading">知识点笔记</h3>`;
+    const heading = `<h3 class="mn-learn-heading">${escapeHtml(t("知识点笔记"))}</h3>`;
     const snapshot = this.noteSnapshot;
-    if (this.noteState === "loading") return `<section class="mn-learn-section mn-learn-notes">${heading}<p class="mn-learn-empty">正在读取笔记…</p></section>`;
+    if (this.noteState === "loading") return `<section class="mn-learn-section mn-learn-notes">${heading}<p class="mn-learn-empty">${escapeHtml(t("正在读取笔记…"))}</p></section>`;
     if (this.noteState === "error" || !snapshot) {
-      return `<section class="mn-learn-section mn-learn-notes">${heading}<p class="mn-learn-empty">${escapeHtml(snapshot?.message || "笔记读取失败，请重试。")}</p>${linkButton({ label: "重试", attrs: "data-learn-note-retry" })}</section>`;
+      return `<section class="mn-learn-section mn-learn-notes">${heading}<p class="mn-learn-empty">${escapeHtml(snapshot?.message || t("笔记读取失败，请重试。"))}</p>${linkButton({ label: "重试", attrs: "data-learn-note-retry" })}</section>`;
     }
     if (this.noteState === "conflict") {
       const items = snapshot.conflicts.map(message => `<li>${escapeHtml(message)}</li>`).join("");
-      return `<section class="mn-learn-section mn-learn-notes">${heading}<p class="mn-learn-empty">笔记关联有冲突，插件不会自动选择。</p><ul class="mn-learn-note-issues">${items}</ul>${linkButton({ label: "重新检查", attrs: "data-learn-note-retry" })}</section>`;
+      return `<section class="mn-learn-section mn-learn-notes">${heading}<p class="mn-learn-empty">${escapeHtml(t("笔记关联有冲突，插件不会自动选择。"))}</p><ul class="mn-learn-note-issues">${items}</ul>${linkButton({ label: "重新检查", attrs: "data-learn-note-retry" })}</section>`;
     }
     if (this.noteState === "unclaimed") {
       const items = snapshot.unclaimed.map(note => `<li><div class="mn-learn-note-path">${escapeHtml(note.file_path)}</div>${linkButton({ label: "认领这篇笔记", attrs: `data-learn-note-adopt="${escapeHtml(note.file_path)}"` })}</li>`).join("");
-      return `<section class="mn-learn-section mn-learn-notes">${heading}<p class="mn-learn-empty">选择已有笔记，确认后关联到这个知识点。</p><ul class="mn-learn-note-issues">${items}</ul></section>`;
+      return `<section class="mn-learn-section mn-learn-notes">${heading}<p class="mn-learn-empty">${escapeHtml(t("选择已有笔记，确认后关联到这个知识点。"))}</p><ul class="mn-learn-note-issues">${items}</ul></section>`;
     }
     if (this.noteState === "missing_registered") {
-      return `<section class="mn-learn-section mn-learn-notes">${heading}<p class="mn-learn-empty">${escapeHtml(snapshot.message || "登记的笔记文件已不在库中。")}</p>${linkButton({ label: "重新检查", attrs: "data-learn-note-retry" })}</section>`;
+      return `<section class="mn-learn-section mn-learn-notes">${heading}<p class="mn-learn-empty">${escapeHtml(snapshot.message || t("登记的笔记文件已不在库中。"))}</p>${linkButton({ label: "重新检查", attrs: "data-learn-note-retry" })}</section>`;
     }
     if (this.noteState === "missing") {
-      return `<section class="mn-learn-section mn-learn-notes"><button type="button" class="mn-learn-fold" data-learn-note-create><span>知识点笔记</span><span class="mn-learn-fold-side">新建</span></button></section>`;
+      return getLocale() === "zh"
+        ? `<section class="mn-learn-section mn-learn-notes"><button type="button" class="mn-learn-fold" data-learn-note-create><span>知识点笔记</span><span class="mn-learn-fold-side">新建</span></button></section>`
+        : `<section class="mn-learn-section mn-learn-notes"><button type="button" class="mn-learn-fold" data-learn-note-create><span>${escapeHtml(t("知识点笔记"))}</span><span class="mn-learn-fold-side">${escapeHtml(t("新建"))}</span></button></section>`;
     }
     const notePath = snapshot.path || snapshot.preferred_path;
     const preview = notePreview(snapshot.content || "");
-    const status = this.noteState === "external" ? '<p class="mn-learn-note-status">笔记路径已移动，仍按笔记 ID 关联。</p>' : "";
-    const open = `<button type="button" class="mn-learn-fold" data-learn-note-open="${escapeHtml(notePath)}"><span>知识点笔记</span><span class="mn-learn-fold-side">打开</span></button>`;
-    return `<section class="mn-learn-section mn-learn-notes">${open}${status}${preview ? `<p class="mn-learn-note-preview">${escapeHtml(preview)}</p>` : '<p class="mn-learn-empty">这篇笔记还没写内容。</p>'}</section>`;
+    const status = this.noteState === "external" ? `<p class="mn-learn-note-status">${escapeHtml(t("笔记路径已移动，仍按笔记 ID 关联。"))}</p>` : "";
+    const open = `<button type="button" class="mn-learn-fold" data-learn-note-open="${escapeHtml(notePath)}"><span>${escapeHtml(t("知识点笔记"))}</span><span class="mn-learn-fold-side">${escapeHtml(t("打开"))}</span></button>`;
+    return `<section class="mn-learn-section mn-learn-notes">${open}${status}${preview ? `<p class="mn-learn-note-preview">${escapeHtml(preview)}</p>` : `<p class="mn-learn-empty">${escapeHtml(t("这篇笔记还没写内容。"))}</p>`}</section>`;
   }
 
   private async openNote(path: string): Promise<void> {
     const file = this.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) {
-      new Notice(`未找到笔记，可先在库中搜索：${path}`);
+      new Notice(t("未找到笔记，可先在库中搜索：{path}", { path }));
       return;
     }
     await this.app.workspace.getLeaf("tab").openFile(file);
@@ -386,7 +389,7 @@ export class KnowledgeLearningView {
     const modal = new ConfirmActionModal(
       this.app,
       "新建知识点笔记？",
-      `将在 ${path} 新建并写入稳定 ID 元数据，不会改动题库或复习计划。`,
+      t("将在 {path} 新建并写入稳定 ID 元数据，不会改动题库或复习计划。", { path }),
       "新建并打开",
       () => this.createNote(),
     );
@@ -404,7 +407,7 @@ export class KnowledgeLearningView {
     const modal = new ConfirmActionModal(
       this.app,
       "认领这篇笔记？",
-      `将为 ${path} 写入或补齐稳定 ID 元数据；正文不会改动。`,
+      t("将为 {path} 写入或补齐稳定 ID 元数据；正文不会改动。", { path }),
       "认领并打开",
       () => this.adoptNote(path),
     );
@@ -462,7 +465,7 @@ export class KnowledgeLearningView {
     const { onPractice } = this.entry;
     if (!onPractice || this.busy) return;
     if (this.entry.isStale?.()) {
-      new Notice("题库已更新，请重新打开学习卡");
+      new Notice(t("题库已更新，请重新打开学习卡"));
       return;
     }
     const picked = this.model.practice;
@@ -476,7 +479,7 @@ export class KnowledgeLearningView {
     if (!still) {
       this.model = fresh;
       this.render();
-      new Notice("这道题已不可开练，已刷新学习卡");
+      new Notice(t("这道题已不可开练，已刷新学习卡"));
       return;
     }
     this.close();

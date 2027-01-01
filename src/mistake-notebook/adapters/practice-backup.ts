@@ -3,6 +3,7 @@ import type { CreatedMarkdown } from "./practice-files";
 import type { NotebookState, PracticePackage } from "../types";
 import type { BackupEnvelope } from "../domain/backup";
 import { checkPracticePackages, type PracticeInspection } from "../domain/practice-package";
+import { t } from "../i18n";
 import { isVaultMarkdown, looksLikePracticeFile } from "./paper-source";
 import { inspectPracticeContents, inspectPracticeFiles, isPracticePath, practiceDirectory } from "./practice-source";
 
@@ -52,7 +53,7 @@ export async function checkPracticeBackup(
     const pack = owners.get(attempt.practice_id) ?? target.get(attempt.practice_id);
     if (!pack && localAttempts.has(attempt.attempt_id)) continue;
     if (!pack?.items.some(item => item.paperId === attempt.paper_id && item.qid === attempt.qid)) {
-      throw new Error("作答的卷号或题号与重练卷登记不符");
+      throw new Error(t("作答的卷号或题号与重练卷登记不符"));
     }
   }
   const attempts = new Map<string, string>();
@@ -60,7 +61,7 @@ export async function checkPracticeBackup(
     if (!attempt.practice_id) continue;
     const key = JSON.stringify([attempt.practice_id, attempt.qid]);
     const prior = attempts.get(key);
-    if (prior && prior !== attempt.attempt_id) throw new Error("同一重练卷的同一题已有不同作答记录，请核对后再导入");
+    if (prior && prior !== attempt.attempt_id) throw new Error(t("同一重练卷的同一题已有不同作答记录，请核对后再导入"));
     attempts.set(key, attempt.attempt_id);
   }
   const files = new Map<string, string>();
@@ -69,31 +70,31 @@ export async function checkPracticeBackup(
   for (const asset of backup.assets) {
     if (asset.role !== "practice_student" && asset.role !== "practice_answer") {
       if (asset.content !== null && looksLikePracticeFile(asset.content)) {
-        throw new Error("备份资产角色冲突，重练卷不能作为其他笔记导入");
+        throw new Error(t("备份资产角色冲突，重练卷不能作为其他笔记导入"));
       }
-      if (isPracticePath(asset.path, directory)) throw new Error("其他备份资产不能写入重练卷目录");
+      if (isPracticePath(asset.path, directory)) throw new Error(t("其他备份资产不能写入重练卷目录"));
       continue;
     }
     const pack = owners.get(asset.owner_id);
     const expected = asset.role === "practice_student" ? pack?.studentPath : pack?.answerPath;
     if (!pack || asset.path !== expected || !isVaultMarkdown(asset.path)) {
-      throw new Error("重练卷备份的登记、角色或路径不符");
+      throw new Error(t("重练卷备份的登记、角色或路径不符"));
     }
     const seen = roles.get(pack.id) ?? new Set<string>();
-    if (seen.has(asset.role)) throw new Error("重练卷备份包含重复角色");
+    if (seen.has(asset.role)) throw new Error(t("重练卷备份包含重复角色"));
     seen.add(asset.role);
     roles.set(pack.id, seen);
     if (asset.content === null) continue;
-    if (files.has(asset.path)) throw new Error("多份重练卷占用同一路径");
+    if (files.has(asset.path)) throw new Error(t("多份重练卷占用同一路径"));
     files.set(asset.path, asset.content);
     withFiles.add(pack.id);
   }
   for (const pack of incoming) {
     const current = target.get(pack.id);
-    if (current && JSON.stringify(current) !== JSON.stringify(pack)) throw new Error("同一重练卷编号已有不同登记");
-    if (roles.get(pack.id)?.size !== 2 || pack.studentPath === pack.answerPath) throw new Error("重练卷备份的文件登记不完整");
+    if (current && JSON.stringify(current) !== JSON.stringify(pack)) throw new Error(t("同一重练卷编号已有不同登记"));
+    if (roles.get(pack.id)?.size !== 2 || pack.studentPath === pack.answerPath) throw new Error(t("重练卷备份的文件登记不完整"));
     if (withFiles.has(pack.id) && (!files.has(pack.studentPath) || !files.has(pack.answerPath))) {
-      throw new Error("重练卷备份缺少配对文件");
+      throw new Error(t("重练卷备份缺少配对文件"));
     }
     target.set(pack.id, pack);
   }
@@ -104,7 +105,7 @@ export async function checkPracticeBackup(
       if (!withFiles.has(pack.id)) continue;
       const owner = owners.get(pack.id);
       if (status !== "available" || pack.studentPath !== owner.studentPath || pack.answerPath !== owner.answerPath) {
-        throw new Error(`重练卷备份核验失败：${reason || "文件与登记路径不符"}`);
+        throw new Error(t("重练卷备份核验失败：{reason}", { reason: reason || t("文件与登记路径不符") }));
       }
     }
   }
@@ -116,7 +117,7 @@ export async function checkPracticeBackup(
   const verified = new Map<string, string>();
   for (const { file, path, text } of created) {
     const current = await app.vault.adapter.read(path).catch(() => null);
-    if (file.path !== path || current !== text) throw new Error("备份文件核验失败，写入期间已变化或无法读取：" + path);
+    if (file.path !== path || current !== text) throw new Error(t("备份文件核验失败，写入期间已变化或无法读取：{path}", { path }));
     verified.set(path, current);
   }
   verify(await inspectPracticeFiles(app, paperFolder, restored, [...target.values()], overlay, verified));

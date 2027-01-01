@@ -1,30 +1,32 @@
 import type { Knowledge, KnowledgeNote, KnowledgeTopic, NotebookState, Question } from "../types";
+import { getLocale, isCauseTag, isUncategorizedTag, stripCausePrefix, t, UNCATEGORIZED_TAGS, uncategorizedTag } from "../i18n";
 import { makeId, nowIso, safeFileName } from "../utils";
 
 export const UNCLASSIFIED = "未分类";
+export const CAUSE_PREFIX = "错因/";
 
 export function isCause(tag: string): boolean {
-  return tag === "错因" || tag.startsWith("错因/");
+  return tag === "错因" || tag === "Cause" || tag === "오답원인" || isCauseTag(tag);
 }
 
 export function topics(tags: string[]): string[] {
-  return [...new Set(tags.filter(tag => tag && tag !== UNCLASSIFIED && tag !== "知识点" && !isCause(tag)))];
+  return [...new Set(tags.filter(tag => tag && !isUncategorizedTag(tag) && tag !== "知识点" && !isCause(tag)))];
 }
 
 /** 仅在能对应到一次错误作答时提取导入错因。其余旧标签保留为题目参考。 */
 export function importLabels(tags: string[], wrong: boolean) {
-  const causes = wrong ? tags.filter(tag => tag.startsWith("错因/")).map(tag => tag.slice(3).trim()).filter(Boolean) : [];
+  const causes = wrong ? tags.filter(isCauseTag).map(stripCausePrefix).filter(Boolean) : [];
   const labels = causes.length ? topics(tags) : [...tags];
-  return { causes, labels: labels.length ? labels : [UNCLASSIFIED] };
+  return { causes, labels: labels.length ? labels : [uncategorizedTag()] };
 }
 
 export function topicPath(raw: string): string {
   const path = raw.trim().replace(/^#/, "").split("/").map(part => part.trim()).join("/");
   if (!path || path.split("/").some(part => !part) || /[#|,，\x00-\x1f]/.test(path)) {
-    throw new Error("请填写完整的知识点，用 / 分隔层级，每次添加一个。");
+    throw new Error(t("请填写完整的知识点，用 / 分隔层级，每次添加一个。"));
   }
-  if (isCause(path) || path === "知识点" || path === UNCLASSIFIED || path.startsWith("未分类/")) {
-    throw new Error("请使用具体的知识点名称，错因在作答后记录。");
+  if (isCause(path) || path === "知识点" || isUncategorizedTag(path) || [...UNCATEGORIZED_TAGS].some(tag => path.startsWith(`${tag}/`))) {
+    throw new Error(t("请使用具体的知识点名称，错因在作答后记录。"));
   }
   return path;
 }
@@ -42,7 +44,7 @@ export function topicNotePath(path: string): string {
 /** 知识点笔记骨架：简介 / 要点 / 说明与思考三段，来源留空待填。 */
 export function topicNoteTemplate(path: string): string {
   const name = path.split("/").map(part => part.trim()).filter(Boolean).pop() ?? path;
-  return `# ${name}\n\n来源：\n\n${TOPIC_NOTE_SECTIONS.map(section => `## ${section}`).join("\n\n")}\n`;
+  return `# ${name}\n\n${t("来源：")}\n\n${TOPIC_NOTE_SECTIONS.map(section => `## ${t(section)}`).join("\n\n")}\n`;
 }
 
 export function topicNotePathConflicts(state: NotebookState): Map<string, string[]> {
@@ -58,9 +60,9 @@ function assertTopicNotesUnique(state: NotebookState): void {
   const conflicts = topicNotePathConflicts(state);
   if (!conflicts.size) return;
   const detail = [...conflicts]
-    .map(([notePath, names]) => `${names.join("、")} → ${notePath}`)
-    .join("；");
-  throw new Error(`知识点笔记路径冲突，请改名后重试：${detail}`);
+    .map(([notePath, names]) => `${names.join(t("、"))} → ${notePath}`)
+    .join(t("；"));
+  throw new Error(t("知识点笔记路径冲突，请改名后重试：{detail}", { detail }));
 }
 
 export function catalog(state: NotebookState): string[] {
@@ -71,7 +73,8 @@ export function catalog(state: NotebookState): string[] {
   for (const question of state.questions) {
     for (const tag of topics(question.tags)) names.add(tag);
   }
-  return [...names].sort((a, b) => a.localeCompare(b, "zh-CN"));
+  const locale = getLocale();
+  return [...names].sort((a, b) => a.localeCompare(b, locale === "en" ? "en" : locale === "ko" ? "ko" : "zh-CN"));
 }
 
 export function belongsTo(path: string, parent: string): boolean {
@@ -134,7 +137,7 @@ export function readKnowledge(value: Knowledge): Knowledge {
   if (!validList(value?.paths) || value.paths.some(path => !path)
     || !value.causes || typeof value.causes !== "object" || Array.isArray(value.causes)
     || !Object.values(value.causes).every(validList)) {
-    throw new Error("knowledge.json 格式异常，请检查目录和错因记录");
+    throw new Error(t("knowledge.json 格式异常，请检查目录和错因记录"));
   }
   const now = nowIso();
   const topicIds = new Set<string>();
@@ -149,9 +152,9 @@ export function readKnowledge(value: Knowledge): Knowledge {
   for (const raw of Array.isArray(value.topics) ? value.topics : []) {
     if (!raw || typeof raw.id !== "string" || typeof raw.path !== "string"
       || (raw.status !== "active" && raw.status !== "archived")) {
-      throw new Error("knowledge.json 的 topics 格式异常");
+      throw new Error(t("knowledge.json 的 topics 格式异常"));
     }
-    if (topicIds.has(raw.id)) throw new Error(`knowledge.json 里有重复 topic_id：${raw.id}`);
+    if (topicIds.has(raw.id)) throw new Error(t("knowledge.json 里有重复 topic_id：{id}", { id: raw.id }));
     topicIds.add(raw.id);
     topics.push({ ...raw, created_at: raw.created_at ?? now });
   }
@@ -162,9 +165,9 @@ export function readKnowledge(value: Knowledge): Knowledge {
   for (const raw of Array.isArray(value.notes) ? value.notes : []) {
     if (!raw || typeof raw.id !== "string" || typeof raw.topic_id !== "string"
       || typeof raw.preferred_path !== "string") {
-      throw new Error("knowledge.json 的 notes 格式异常");
+      throw new Error(t("knowledge.json 的 notes 格式异常"));
     }
-    if (noteIds.has(raw.id)) throw new Error(`knowledge.json 里有重复 note_id：${raw.id}`);
+    if (noteIds.has(raw.id)) throw new Error(t("knowledge.json 里有重复 note_id：{id}", { id: raw.id }));
     noteIds.add(raw.id);
     notes.push({
       ...raw,
@@ -187,7 +190,7 @@ export function ensureKnowledgeTopic(knowledge: Knowledge, path: string): { know
 
 function withTags(question: Question, names: string[]): Question {
   const tags = [...new Set(names), ...question.tags.filter(isCause)];
-  if (!tags.length) tags.push(UNCLASSIFIED);
+  if (!tags.length) tags.push(uncategorizedTag());
   return { ...question, tags };
 }
 
@@ -201,24 +204,24 @@ function applyKnowledgeChange(state: NotebookState, change: KnowledgeChange): No
   const { knowledge, questions } = state;
   if (change.kind === "suggest") {
     const pending = new Map(change.entries.map(entry => [entry.question.qid, entry]));
-    if (!pending.size || pending.size !== change.entries.length) throw new Error("请重新选择建议");
+    if (!pending.size || pending.size !== change.entries.length) throw new Error(t("请重新选择建议"));
     const updated = questions.map(question => {
       const entry = pending.get(question.qid);
       if (!entry) return question;
       if ((!change.review && topics(question.tags).length) || JSON.stringify(question) !== JSON.stringify(entry.question)) {
-        throw new Error("题目或知识点已更新，请重新核对建议");
+        throw new Error(t("题目或知识点已更新，请重新核对建议"));
       }
-      if (!entry.tags.length) throw new Error("请填写知识点或取消勾选");
+      if (!entry.tags.length) throw new Error(t("请填写知识点或取消勾选"));
       pending.delete(question.qid);
       return withTags(question, entry.tags.map(topicPath));
     });
-    if (pending.size) throw new Error("部分题目已被移除，请重新选择");
+    if (pending.size) throw new Error(t("部分题目已被移除，请重新选择"));
     return { ...state, questions: updated };
   }
   if (change.kind === "edit") {
     const question = questions.find(q => q.qid === change.qid);
     if (!question || JSON.stringify(question.tags) !== JSON.stringify(change.previous)) {
-      throw new Error("题目已更新，请重新打开后编辑");
+      throw new Error(t("题目已更新，请重新打开后编辑"));
     }
     const current = topics(question.tags);
     const names = change.tags.map(name => current.includes(name) ? name : topicPath(name));
@@ -229,10 +232,10 @@ function applyKnowledgeChange(state: NotebookState, change: KnowledgeChange): No
     if (change.attemptId) {
       const id = change.attemptId;
       if (!state.attempts.some(a => a.attempt_id === id && a.qid === question.qid && !a.is_correct)) {
-        throw new Error("找不到本次错误作答");
+        throw new Error(t("找不到本次错误作答"));
       }
       if (JSON.stringify(knowledge.causes[id] ?? []) !== JSON.stringify(change.previousCauses ?? [])) {
-        throw new Error("本次错因已更新，请重新打开后编辑");
+        throw new Error(t("本次错因已更新，请重新打开后编辑"));
       }
       const values = [...new Set((change.causes ?? []).map(value => value.trim()).filter(Boolean))];
       if (JSON.stringify(values) === JSON.stringify(knowledge.causes[id] ?? [])) return next;
@@ -245,7 +248,7 @@ function applyKnowledgeChange(state: NotebookState, change: KnowledgeChange): No
   }
   if (change.kind === "create") {
     const path = topicPath(change.path);
-    if (catalog(state).some(name => belongsTo(name, path))) throw new Error("该知识点已存在");
+    if (catalog(state).some(name => belongsTo(name, path))) throw new Error(t("该知识点已存在"));
     const ensured = ensureKnowledgeTopic(knowledge, path);
     return { ...state, knowledge: { ...ensured.knowledge, paths: [...knowledge.paths, path] } };
   }
@@ -257,18 +260,18 @@ function applyKnowledgeChange(state: NotebookState, change: KnowledgeChange): No
       const names = topics(question.tags);
       return withTags(question, change.kind === "add" ? [...names, path] : names.filter(name => !belongsTo(name, path)));
     });
-    if (selected.size) throw new Error("部分题目已被移除，请重新选择");
+    if (selected.size) throw new Error(t("部分题目已被移除，请重新选择"));
     const ensured = change.kind === "add" ? ensureKnowledgeTopic(knowledge, path) : { knowledge, topic_id: "", changed: false };
     return { ...state, questions: updated, knowledge: ensured.knowledge };
   }
   const { from, to, kind } = change;
   const target = topicPath(to);
   const paths = catalog(state);
-  if (!from || !paths.some(path => belongsTo(path, from))) throw new Error("原知识点已变更");
-  if (belongsTo(target, from)) throw new Error("目标不能是原知识点或其下级");
+  if (!from || !paths.some(path => belongsTo(path, from))) throw new Error(t("原知识点已变更"));
+  if (belongsTo(target, from)) throw new Error(t("目标不能是原知识点或其下级"));
   const exists = paths.some(path => belongsTo(path, target));
-  if (kind === "merge" && !exists) throw new Error("请选择已有知识点");
-  if (kind === "move" && exists) throw new Error("目标已存在，请改用合并");
+  if (kind === "merge" && !exists) throw new Error(t("请选择已有知识点"));
+  if (kind === "move" && exists) throw new Error(t("目标已存在，请改用合并"));
   const replace = (name: string) => belongsTo(name, from) ? target + name.slice(from.length) : name;
   const sourceTopics = (knowledge.topics ?? []).filter(topic => topic.status === "active" && belongsTo(topic.path, from));
   const survivor = (knowledge.topics ?? []).find(topic => topic.status === "active" && topic.path === target)
@@ -303,13 +306,13 @@ function applyKnowledgeChange(state: NotebookState, change: KnowledgeChange): No
 
 export function importPrompt(state: NotebookState, format: "text" | "json"): string {
   const structure = format === "json"
-    ? '仅输出 JSON 数组。每题含 stem、options（字符串数组）、answer、student_answer、explain、tags（知识点路径数组）。'
-    : '每行一题，严格输出六列　题干 | 选项 | 标准答案 | 学生作答 | 解析 | 标签。选项用分号、标签用逗号分隔。字段内禁止使用竖线和换行，空列保留分隔符。';
+    ? t("仅输出 JSON 数组。每题含 stem、options（字符串数组）、answer、student_answer、explain、tags（知识点路径数组）。")
+    : t("每行一题，严格输出六列　题干 | 选项 | 标准答案 | 学生作答 | 解析 | 标签。选项用分号、标签用逗号分隔。字段内禁止使用竖线和换行，空列保留分隔符。");
   return [
-    "请将随后提供的英语试卷按原顺序整理成错题本导入格式。保留题干、空格、选项标号和原有作答。缺少的学生作答或无法确定的标准答案留空，勿编造。",
+    t("请将随后提供的英语试卷按原顺序整理成错题本导入格式。保留题干、空格、选项标号和原有作答。缺少的学生作答或无法确定的标准答案留空，勿编造。"),
     structure,
-    "根据题干、标准答案和解析提取具体考点，优先复用目录中的完整名称。新考点用 / 分层，例如英语/语法/时态/现在完成时。无法判断时留空。不要猜测学生错因。",
-    "已有知识点目录（仅作名称参考）" + JSON.stringify(catalog(state)),
-    "仅返回可直接粘贴的内容，省略代码围栏和说明。",
+    t("根据题干、标准答案和解析提取具体考点，优先复用目录中的完整名称。新考点用 / 分层，例如英语/语法/时态/现在完成时。无法判断时留空。不要猜测学生错因。"),
+    t("已有知识点目录（仅作名称参考）") + JSON.stringify(catalog(state)),
+    t("仅返回可直接粘贴的内容，省略代码围栏和说明。"),
   ].join("\n");
 }
