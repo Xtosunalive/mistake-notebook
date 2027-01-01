@@ -2132,4 +2132,60 @@ test("sanitizeGuideText 吃掉网络 URL 的整个地址（含路径、端口、
   }
 });
 
+test("sanitizeGuideText 路径清理回归：删除已知根目录/多级/UNC 绝对路径且不吃正文，保留斜杠用法、LaTeX 与公式", () => {
+  const runStem = (stem: string) => {
+    const s = {
+      questions: [{ qid: "qr", question_no: 1, type: "single_choice", stem, options: [], answer: "x", explain: "", tags: ["数学"] }],
+      attempts: [{ qid: "qr", is_correct: false }],
+    } as unknown as NotebookState;
+    return buildTopicGuidePrompt(s, "数学", "zh").prompt.split("Stem: ")[1].split("\n   Answer")[0];
+  };
+  const removed: [string, string][] = [
+    ["图在 /Volumes/移动盘/错题库/图k1.png 后", "图在 后"],
+    ["见/Volumes/盘P2/aW8.png看", "见看"],
+    ["见 /Applications/x/yq7.md 后", "见 后"],
+    ["/data/notes/nk6/aa5.md 尾", "尾"],
+    ["/Library/Mobile Documents/iCloud~md~obsidian/Documents/kk4/pp3.png 尾", "尾"],
+    ["\\\\server\\share\\私人\\am2.png 尾", "尾"],
+    ["见 /Volumes/盘/目录 后续正文 很长", "见 后续正文 很长"],
+    ["放在 /Users/me/笔记 然后计算", "放在 然后计算"],
+    ["见 /nas/private2/notes 然后计算", "见 然后计算"],
+    ["~/Documents/私人/az1.md 尾", "尾"],
+    ["/Users/me/an0.png 尾", "尾"],
+    ["说明（/nas/x9/y8）结束", "说明（）结束"],
+    ["路径：/nas/x9/y7 结束", "路径： 结束"],
+  ];
+  const kept = [
+    "甲/乙/丙",
+    "增/减/不变",
+    "是 / 否 / 不确定",
+    "速度 m/s，1/2 和 km/h，A/B/C，和/或",
+    "1/2/3",
+    "知识点 数学/二次函数/顶点式",
+    "α/β/γ 和 ①/②/③",
+    "$a \\ b$",
+    "x\\\\alpha\\beta",
+    "\\\\x\\le 3",
+    "\\frac{1}{2}",
+    "a</b> 和 c</sub>",
+    "局域网 \\\\server\\share 尾",
+    "(a+b)/c/d",
+    "$\\frac{m}{V}/t/s$",
+    "[x]/y/z",
+    "$x^{2}/y/2$",
+    "50%/h/m",
+    "J·mol^{-1}/K/s",
+    "（a）/b/c",
+    "|x|/a/b",
+    "$a$/b/c",
+    "3+/a/b",
+  ];
+  for (const [stem, expected] of removed) {
+    assert.equal(runStem(stem), expected, `应删除路径并保留正文: ${stem}`);
+  }
+  for (const stem of kept) {
+    assert.equal(runStem(stem), stem, `应原样保留: ${stem}`);
+  }
+});
+
 console.log(`\nDomain acceptance passed: ${passed} tests`);
