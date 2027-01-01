@@ -1,7 +1,7 @@
 import { choiceOptions } from "../domain/grading";
 import type { Card, NotebookState, Paper, PaperLink, Question } from "../types";
 import { liveStatus } from "../domain/scheduler";
-import { dayKey, nowIso, todayString, withoutMd } from "../utils";
+import { dayKey, nowIso, stripBom, todayString, withoutMd } from "../utils";
 import { practiceHeading } from "../domain/practice-package";
 
 /** 模板文件名（位于设置里的模板目录；不存在时按内置默认模板自动创建） */
@@ -356,6 +356,23 @@ export function generatePaperMarkdown(
   return `${content.trimEnd()}\n`;
 }
 
+function notebookTemplateWithIdentity(template: string): string {
+  const text = stripBom(template).replace(/\r\n?/g, "\n");
+  const header = text.match(/^---[ \t]*\n([\s\S]*?)^---[ \t]*$/m);
+  const hasHeader = header?.index === 0;
+  const fields = hasHeader ? header[1] : "";
+  const missing = [
+    ["paper_id", "paper_id"],
+    ["source_paper", "paper_link"],
+    ["source_hash", "source_hash"],
+    ["mistake_notebook_source", "mistake_notebook_source"],
+  ].filter(([key]) => !new RegExp(`^["']?${key}["']?\\s*:`, "m").test(fields))
+    .map(([key, variable]) => `${key}: "{{${variable}}}"`);
+  if (!missing.length) return text;
+  const prefix = ["---", ...missing].join("\n") + "\n";
+  return prefix + (hasHeader ? text.slice(text.indexOf("\n") + 1) : "---\n" + text);
+}
+
 export function generateNotebookMarkdown(
   state: NotebookState,
   paper: Paper,
@@ -416,7 +433,7 @@ export function generateNotebookMarkdown(
     ),
   );
   const links = paperLinks(state, paper.id);
-  const content = fillTemplate(stripTemplateGuides(template), {
+  const content = fillTemplate(stripTemplateGuides(notebookTemplateWithIdentity(template)), {
     ...paperTemplateVars(paper, links, active.length, updatedAt),
     active_count: String(active.length),
     cleared_count: String(structured ? scheduled.length : cleared.length),
@@ -441,21 +458,23 @@ export interface PracticePackageInput {
   generated_at: string;
   entries: PracticePackageEntry[];
   student_path: string;
+  practice_id: string;
 }
 
-function practiceSourceLink(entry: PracticePackageEntry): string {
+function practiceSourceLink(entry: PracticePackageEntry, index: number, v2: boolean): string {
   const heading = questionHeading(entry.link.order, entry.question);
   const sourceStructured = entry.paper.markdown_contract !== "heading" && entry.link.local_block_id;
   const target = sourceStructured ? `#^${entry.link.local_block_id}` : `#${heading}`;
-  return `[[${withoutMd(entry.paper.path)}${target}|${entry.paper.title} Q${entry.link.order}]]`;
+  const href = v2 ? `#^mn-source-${practiceHeading(index)}` : withoutMd(entry.paper.path) + target;
+  return `[[${href}|${entry.paper.title} Q${entry.link.order}]]`;
 }
 
-function practiceBody(entry: PracticePackageEntry, index: number, withAnswer: boolean): string {
+function practiceBody(entry: PracticePackageEntry, index: number, withAnswer: boolean, v2 = false): string {
   const lines = [
     `### ${practiceHeading(index)} ${oneLine(entry.question.title) || "未命名题目"}`,
     "",
     `- 题库ID：\`${entry.question.qid}\``,
-    `- 来源：${withAnswer ? practiceSourceLink(entry) : `${oneLine(entry.paper.title)} Q${entry.link.order}`}`,
+    `- 来源：${withAnswer ? practiceSourceLink(entry, index, v2) : `${oneLine(entry.paper.title)} Q${entry.link.order}`}`,
   ];
   const tags = tagText(entry.question.tags);
   if (tags) lines.push(`- 知识点：${tags}`);
@@ -473,13 +492,14 @@ function practiceBody(entry: PracticePackageEntry, index: number, withAnswer: bo
   return lines.join("\n").trimEnd();
 }
 
-export function generatePracticePackageMarkdown(input: PracticePackageInput): {
+export function generatePracticePackageMarkdown(input: PracticePackageInput, legacy = false): {
   student: string;
   answers: string;
 } {
   if (!input.entries.length) throw new Error("没有可导出的题目");
   const common = {
-    schema: "mistake-notebook-practice-v1",
+    schema: legacy ? "mistake-notebook-practice-v1" : "mistake-notebook-practice-v2",
+    ...(legacy ? {} : { practice_id: input.practice_id }),
     title: oneLine(input.title),
     date: dayKey(input.generated_at),
     generated_at: input.generated_at,
@@ -491,20 +511,22 @@ export function generatePracticePackageMarkdown(input: PracticePackageInput): {
     .map(([key, value]) => `${key}: ${JSON.stringify(value)}`)
     .join("\n");
   const studentBlocks = input.entries.map((entry, index) => practiceBody(entry, index, false));
-  const answerBlocks = input.entries.map((entry, index) => practiceBody(entry, index, true));
-  const sourceLink = `[[${withoutMd(input.student_path)}|学生卷]]`;
+  const answerBlocks = input.entries.map((entry, index) => practiceBody(entry, index, true, !legacy));
+  const sourceLink = legacy
+    ? `[[${withoutMd(input.student_path)}|学生卷]]`
+    : "[[#^mn-student|重练卷]]";
   return {
     student: [
       "---", frontmatter("student_paper"), "---", "",
       `# ${oneLine(input.title)}`, "",
       `范围：${oneLine(input.scope_label)} | 共 **${input.entries.length}** 题`, "",
-      "按顺序作答；答案和解析在答案解析卷中。", "",
+      legacy ? "按顺序作答；答案和解析在答案解析卷中。" : "请按顺序作答，完成后用重练解析卷核对答案。", "",
       "## 题目", "",
       studentBlocks.join("\n\n"),
     ].join("\n").trimEnd() + "\n",
     answers: [
       "---", frontmatter("answer_key"), "---", "",
-      `# ${oneLine(input.title)} 答案解析`, "",
+      `# ${oneLine(input.title)} ${legacy ? "答案解析" : "重练解析卷"}`, "",
       `范围：${oneLine(input.scope_label)} | 共 **${input.entries.length}** 题 | ${sourceLink}`, "",
       "## 答案与解析", "",
       answerBlocks.join("\n\n"),

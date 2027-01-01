@@ -272,7 +272,7 @@ export class QuestionLibrary {
           ${actionButton({ label: "移出分类", size: "sm", attrs: "data-batch-remove" })}
           ${actionButton({ label: "手动标注知识点", size: "sm", attrs: "data-batch-manual" })}
           ${actionButton({ label: `练习 ${picked.length} 题`, variant: "primary", size: "sm", attrs: "data-practice" })}
-          ${actionButton({ label: "生成重练包", size: "sm", attrs: "data-practice-pack" })}
+          ${actionButton({ label: "生成重练卷", size: "sm", attrs: "data-practice-pack" })}
           ${actionButton({ label: "取消选择", size: "sm", attrs: "data-batch-cancel" })}</div>` : "";
       const table = collapsibleCard({ id: "lib-list", collapsed: actions.collapsed.has("lib-list"), className: "mn-library-table",
         headLead: `<label><input type="checkbox" data-all> ${selected.size ? `已选 ${selected.size} 题` : `全选 ${rows.length} 题`}</label>`,
@@ -320,13 +320,13 @@ export class QuestionLibrary {
         if (target.closest("[data-practice]")) actions.practice(practiceItems(picked));
         if (target.closest("[data-practice-pack]")) {
           const items = practiceItems(picked);
-          new ConfirmActionModal(app, "生成重练包？",
-            `从「${scopeLabel}」按列表顺序导出跨页勾选的 ${items.length} 题，生成学生卷和答案解析卷两份 Markdown。学生卷不附答案。`,
-            "生成重练包", async () => {
+          new ConfirmActionModal(app, "生成重练卷？",
+            `从「${scopeLabel}」按列表顺序导出跨页勾选的 ${items.length} 题，生成两份 Markdown。用「重练卷」作答，用「重练解析卷」核对答案。`,
+            "生成重练卷", async () => {
             const result = await actions.createPracticePack(scopeLabel, items);
             selected.clear();
             draw();
-            new Notice(`已生成 ${items.length} 题，可在题库「纸面回填」登记成绩。\n学生卷：${result.studentPath}\n答案解析：${result.answerPath}`, 10000);
+            new Notice(`已生成 ${items.length} 题，可在题库「纸面回填」登记成绩。\n重练卷：${result.studentPath}\n重练解析卷：${result.answerPath}`, 10000);
           }).open();
           return;
         }

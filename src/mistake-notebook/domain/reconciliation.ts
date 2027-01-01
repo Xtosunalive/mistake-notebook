@@ -1,6 +1,6 @@
 import type { NotebookState, PracticePackage, ReviewConfig } from "../types";
 import { rebuildDailyLog } from "../utils";
-import { practiceRows } from "./practice-package";
+import { practiceRows, type PracticeInspection } from "./practice-package";
 import type { KnowledgeNoteReconciliation, ScannedKnowledgeNote } from "./knowledge-notes";
 
 export interface FileStatus {
@@ -60,6 +60,7 @@ export interface ReconciliationInput {
   notebookFiles: FileStatus[];
   scannedNotes: ScannedKnowledgeNote[];
   noteReconciliation: KnowledgeNoteReconciliation;
+  practiceInspections?: PracticeInspection[];
   knowledgeError?: string;
   practiceError?: string;
   pendingSave: boolean;
@@ -116,13 +117,15 @@ export function reconcileNotebookState(input: ReconciliationInput): Reconciliati
 
   const practice = { packs: input.practicePackages.length, items: 0, recorded: 0, pending: 0, invalid: 0 };
   const invalidPractice: string[] = [];
+  const inspections = new Map(input.practiceInspections?.map(item => [item.pack.id, item]));
   for (const pack of input.practicePackages) {
+    const inspection = inspections.get(pack.id);
+    const blocked = inspection && inspection.status !== "available";
     for (const row of practiceRows(state, pack)) {
       practice.items += 1;
-      if (row.problem) {
-        practice.invalid += 1;
-        invalidPractice.push(`${pack.studentPath} ${row.heading}：${row.problem}`);
-      } else if (row.attempt) practice.recorded += 1;
+      if (row.problem) invalidPractice.push(`${pack.studentPath} ${row.heading}：${row.problem}`);
+      if (row.attempt) practice.recorded += 1;
+      else if (blocked || row.problem) practice.invalid += 1;
       else practice.pending += 1;
     }
   }
@@ -161,7 +164,21 @@ export function reconcileNotebookState(input: ReconciliationInput): Reconciliati
     issue("invalid_practice_items", "失效重练题", invalidPractice, row => String(row)),
   ];
   if (input.practiceError) {
-    issues.push({ key: "practice_error", label: "重练包清单读取失败", count: 1, detail: [input.practiceError] });
+    issues.push({ key: "practice_error", label: "重练卷清单读取失败", count: 1, detail: [input.practiceError] });
+  }
+  if (input.practiceInspections) {
+    for (const [status, label] of [
+      ["available", "重练卷可用"], ["missing", "重练卷文件缺失"],
+      ["conflict", "重练卷文件冲突"], ["unknown", "重练卷暂时无法核验"],
+    ] as const) {
+      const rows = input.practiceInspections.filter(item => item.status === status);
+      const key = "practice_" + status;
+      counts.push({ key, label, value: rows.length });
+      if (status !== "available" && rows.length) {
+        const detail = rows.map(item => `${item.pack.studentPath}：${item.reason}`);
+        issues.push(issue(key, label, detail, String));
+      }
+    }
   }
   const noteReconciliation = input.noteReconciliation;
   const knowledgeIssues = [

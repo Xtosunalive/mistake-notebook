@@ -97,7 +97,11 @@ export class BackupPanel {
       return `<strong>导回完成：</strong>${this.importResult.added} 条数据，${this.importResult.assetsCreated} 个资产；${this.importResult.conflicts} 处冲突未覆盖，${this.importResult.invalid} 条无效未导入。`;
     }
     if (this.exportResult) {
-      return `<strong>备份已下载：</strong>${this.exportResult.counts.papers} 份卷子，${this.exportResult.counts.questions} 道题目，${this.exportResult.counts.attempts} 条作答，${this.exportResult.counts.assets} 个 Markdown 资产；导出时间 ${escapeHtml(formatTime(this.exportResult.exported_at))}${this.exportResult.source_version ? `，源版本 ${escapeHtml(this.exportResult.source_version)}` : ""}。`;
+      const missing = this.exportResult.assets.filter((asset) => asset.content === null).length;
+      const assetsText = missing > 0
+        ? `${this.exportResult.counts.assets - missing} 个 Markdown 资产，另有 ${missing} 个文件缺失或无法核对`
+        : `${this.exportResult.counts.assets} 个 Markdown 资产`;
+      return `<strong>备份已下载：</strong>${this.exportResult.counts.papers} 份卷子，${this.exportResult.counts.questions} 道题目，${this.exportResult.counts.attempts} 条作答，${assetsText}；导出时间 ${escapeHtml(formatTime(this.exportResult.exported_at))}${this.exportResult.source_version ? `，源版本 ${escapeHtml(this.exportResult.source_version)}` : ""}。`;
     }
     if (this.plan) {
       return isActionableBackupPlan(this.plan)
@@ -158,7 +162,10 @@ export class BackupPanel {
       anchor.click();
       URL.revokeObjectURL(url);
       this.exportResult = backup;
-      new Notice(`已导出完整备份：${filename}`);
+      const missing = backup.assets.filter((asset) => asset.content === null).length;
+      new Notice(missing > 0
+        ? `已导出备份（${missing} 个文件缺失或无法核对）：${filename}`
+        : `已导出完整备份：${filename}`);
     } catch (error) {
       this.error = error instanceof Error ? error.message : String(error);
       new Notice(`备份导出失败：${this.error}`, 8000);

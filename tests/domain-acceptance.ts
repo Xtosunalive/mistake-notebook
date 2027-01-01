@@ -369,15 +369,20 @@ test("重练包分离学生卷和答案解析，保留题库身份与原卷来�
   };
   const paper = { id: "p1", title: "周测", path: "04-项目/英语/试卷/周测.md", nb_path: "04-项目/英语/试卷/周测-错题本.md", created_at: today, markdown_contract: "structured" as const };
   const link = { paper_id: paper.id, qid: q.qid, order: 1, local_block_id: "q01-0001" };
-  const pack = generatePracticePackageMarkdown({
+  const input = {
     title: '薄弱"知识点"重练',
     scope_label: "周测 语法/时态",
     generated_at: `${today}T10:00:00.000Z`,
     entries: [{ question: q, paper, link: { ...link, order: 7 } },
-      { question: { ...q, qid: "q-2", title: "第二题" }, paper: { ...paper, id: "p2", path: "卷二.md", title: "卷二", markdown_contract: "heading" }, link: { ...link, paper_id: "p2", order: 7, qid: "q-2" } }],
+      { question: { ...q, qid: "q-2", title: "第二题" }, paper: { ...paper, id: "p2", path: "卷二.md", title: "卷二", markdown_contract: "heading" as const }, link: { ...link, paper_id: "p2", order: 7, qid: "q-2" } }],
     student_path: "04-项目/英语/试卷/重练包/薄弱知识点重练.md",
-  });
-  assert.ok(pack.student.includes("schema: \"mistake-notebook-practice-v1\""));
+    practice_id: "practice-abc123",
+  };
+  const pack = generatePracticePackageMarkdown(input);
+  const legacy = generatePracticePackageMarkdown(input, true);
+  assert.ok(pack.student.includes("schema: \"mistake-notebook-practice-v2\""));
+  assert.ok(legacy.student.includes("schema: \"mistake-notebook-practice-v1\""));
+  assert.ok(!legacy.student.includes("practice_id"));
   assert.ok(pack.student.includes("kind: \"student_paper\""));
   assert.ok(pack.student.includes("### P01 现在完成时"));
   assert.ok(pack.student.includes("题库ID：`q-1`"));
@@ -385,11 +390,18 @@ test("重练包分离学生卷和答案解析，保留题库身份与原卷来�
     assert.deepEqual(text.match(/^### P\d+/gm), ["### P01", "### P02"]);
     assert.ok(text.includes('title: "薄弱\\"知识点\\"重练"'));
     assert.ok(text.includes("tags: []"));
+    assert.ok(text.includes("practice_id: \"practice-abc123\""));
   }
+  const body = (text: string) => text.slice(text.indexOf("### P01"));
+  assert.equal(body(legacy.student), body(pack.student));
   assert.ok(pack.student.includes("来源：周测 Q7"));
   assert.ok(!pack.student.includes("[["));
-  assert.ok(pack.answers.includes("[[04-项目/英语/试卷/周测#^q01-0001|周测 Q7]]"));
-  assert.ok(pack.answers.includes("[[卷二#Q7 第二题|卷二 Q7]]"));
+  assert.ok(pack.answers.includes("[[#^mn-source-P01|周测 Q7]]"));
+  assert.ok(pack.answers.includes("[[#^mn-source-P02|卷二 Q7]]"));
+  assert.ok(!pack.answers.includes("[[04-项目/英语/试卷/周测"));
+  assert.ok(!pack.answers.includes("[[卷二#"));
+  assert.ok(legacy.answers.includes("[[04-项目/英语/试卷/周测#^q01-0001|周测 Q7]]"));
+  assert.ok(legacy.answers.includes("[[卷二#Q7 第二题|卷二 Q7]]"));
   assert.ok(pack.student.includes("- B. has lived"));
   assert.ok(pack.student.includes("**作答：** ______"));
   assert.ok(!pack.student.includes("**答案：** B"));
@@ -397,7 +409,9 @@ test("重练包分离学生卷和答案解析，保留题库身份与原卷来�
   assert.ok(pack.answers.includes("kind: \"answer_key\""));
   assert.ok(pack.answers.includes("**答案：** B"));
   assert.ok(pack.answers.includes("**解析：** since 加过去时间点。"));
-  assert.ok(pack.answers.includes("[[04-项目/英语/试卷/重练包/薄弱知识点重练|学生卷]]"));
+  assert.ok(pack.answers.includes("[[#^mn-student|重练卷]]"));
+  assert.ok(!pack.answers.includes("[[04-项目/英语/试卷/重练包"));
+  assert.ok(legacy.answers.includes("|学生卷]]"));
 });
 
 test("答对巩固按艾宾浩斯阶梯拉长间隔，巩固次数用完转掌握", () => {

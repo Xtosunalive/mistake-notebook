@@ -28,6 +28,21 @@ export interface BackupAsset {
   content: string | null;
 }
 
+function validateBackupAssets(assets: BackupAsset[]): void {
+  const seen = new Map<string, BackupAsset>();
+  for (const asset of assets) {
+    if (asset.content === null) continue;
+    const key = asset.path.toLowerCase();
+    const previous = seen.get(key);
+    if (previous === undefined) {
+      seen.set(key, asset);
+      continue;
+    }
+    if (previous.content !== asset.content) throw new Error(`备份中同一文件有两份不同内容：${asset.path}`);
+    if (previous.role !== asset.role || previous.owner_id !== asset.owner_id) throw new Error(`备份中同一文件角色冲突：${asset.path}`);
+  }
+}
+
 export interface BackupData {
   papers: Paper[];
   questions: Question[];
@@ -121,8 +136,10 @@ function id(value: unknown, message: string): string {
 }
 
 function backupPath(value: unknown): string {
-  const path = cleanFolder(id(value, "备份资产路径无效"));
-  if (!path || path.startsWith("/")) throw new Error("备份资产路径无效");
+  const path = id(value, "备份资产路径无效");
+  if (cleanFolder(path) !== path || /[\u0000-\u001f\u007f:]/.test(path) || !/\.md$/i.test(path)) {
+    throw new Error("备份资产路径无效");
+  }
   return path;
 }
 
@@ -195,6 +212,7 @@ export function createBackupEnvelope(input: {
   };
   const counts = backupCounts(data);
   counts.assets = input.assets.length;
+  validateBackupAssets(input.assets);
   return {
     kind: BACKUP_KIND,
     format_version: BACKUP_FORMAT_VERSION,
@@ -233,7 +251,7 @@ export function parseBackup(raw: string): BackupEnvelope {
     config: isObject(dataValue.config) ? dataValue.config as unknown as ReviewConfig : {
       wrong_delay_days: 2, wrong_repeat_count: 2, right_delay_days: 5, right_repeat_count: 1, leech_threshold: 3,
     },
-    practice_packages: array<PracticePackage>(dataValue.practice_packages ?? [], "备份重练包数组无效"),
+    practice_packages: array<PracticePackage>(dataValue.practice_packages ?? [], "备份重练卷数组无效"),
   };
   const exportedAt = id(value.exported_at, "备份缺少导出时间");
   const date = new Date(exportedAt);
@@ -245,12 +263,7 @@ export function parseBackup(raw: string): BackupEnvelope {
     path: backupPath(item?.path),
     content: item?.content === null ? null : String(item?.content ?? ""),
   }));
-  const seenPaths = new Map<string, string>();
-  for (const asset of assets) {
-    const previous = seenPaths.get(asset.path);
-    if (previous && previous !== asset.content) throw new Error(`备份中同一文件有两份不同内容：${asset.path}`);
-    seenPaths.set(asset.path, asset.content ?? "");
-  }
+  validateBackupAssets(assets);
   const uniqueIds = (rows: unknown[], key: string, message: string) => {
     const seen = new Set<string>();
     for (const row of rows) {
@@ -264,7 +277,7 @@ export function parseBackup(raw: string): BackupEnvelope {
   uniqueIds(data.cards, "qid", "复习卡 ID 无效");
   uniqueIds(data.attempts, "attempt_id", "作答 ID 无效");
   uniqueIds(data.rounds, "round_id", "轮次 ID 无效");
-  uniqueIds(data.practice_packages, "id", "重练包 ID 无效");
+  uniqueIds(data.practice_packages, "id", "重练卷 ID 无效");
   const topics = array<KnowledgeTopic>(data.knowledge.topics ?? [], "知识点实体数组无效");
   const notes = array<KnowledgeNote>(data.knowledge.notes ?? [], "知识点登记数组无效");
   uniqueIds(topics, "id", "知识点 ID 无效");
@@ -297,7 +310,14 @@ export function planBackupImport(input: BackupImportInput): BackupImportPlan {
 
   const backupAssets = new Map<string, BackupAsset>();
   const assetPlan = new Map<string, Status>();
+  const practiceAssets = new Map<string, BackupAsset[]>();
   for (const asset of input.backup.assets) {
+    if (asset.role === "practice_student" || asset.role === "practice_answer") {
+      const pair = practiceAssets.get(asset.owner_id) ?? [];
+      pair.push(asset);
+      practiceAssets.set(asset.owner_id, pair);
+      continue;
+    }
     const previous = backupAssets.get(asset.path);
     if (previous && previous.content !== asset.content) {
       assetPlan.set(asset.path, "conflicts");
@@ -376,6 +396,16 @@ export function planBackupImport(input: BackupImportInput): BackupImportPlan {
     if (value === "added") selection.cards.push(card.qid);
   }
 
+  const registeredSources = new Set<string>();
+  for (const pack of input.backup.data.practice_packages) {
+    for (const item of pack.items) {
+      registeredSources.add(JSON.stringify([pack.id, item.paperId, item.qid]));
+      registeredSources.add(JSON.stringify([null, item.paperId, item.qid]));
+    }
+  }
+  const removedSource = (paperId: string, qid: string) =>
+    !paperOk.has(paperId) && !currentPaper.has(paperId)
+    && ((!questionOk.has(qid) && !currentQuestion.has(qid)) || questionOk.get(qid) === true);
   const currentAttempt = new Map(input.state.attempts.map(item => [item.attempt_id, item]));
   const attemptOk = new Map<string, boolean>();
   for (const attempt of input.backup.data.attempts) {
@@ -384,7 +414,9 @@ export function planBackupImport(input: BackupImportInput): BackupImportPlan {
       bump(counts, "attempts", same(current, attempt) ? "unchanged" : "conflicts");
       continue;
     }
-    const ready = questionOk.get(attempt.qid) === true && paperOk.get(attempt.paper_id) === true;
+    const restoredOnly = removedSource(attempt.paper_id, attempt.qid)
+      && registeredSources.has(JSON.stringify([attempt.practice_id ?? null, attempt.paper_id, attempt.qid]));
+    const ready = (questionOk.get(attempt.qid) === true && paperOk.get(attempt.paper_id) === true) || restoredOnly;
     bump(counts, "attempts", ready ? "added" : "invalid");
     if (ready) {
       attemptOk.set(attempt.attempt_id, true);
@@ -449,19 +481,27 @@ export function planBackupImport(input: BackupImportInput): BackupImportPlan {
   const currentPackage = new Map(input.packages.map(item => [item.id, item]));
   for (const pack of input.backup.data.practice_packages) {
     const current = currentPackage.get(pack.id);
-    if (current) {
-      bump(counts, "practice_packages", same(current, pack) ? "unchanged" : "conflicts");
-      continue;
-    }
-    const referencesReady = pack.items.every(item => questionOk.get(item.qid) === true && paperOk.get(item.paperId) === true);
-    const studentAsset = assetStatusFor(backupAssets, assetPlan, "practice_student", pack.id);
-    const answerAsset = assetStatusFor(backupAssets, assetPlan, "practice_answer", pack.id);
-    const ready = referencesReady
-      && (studentAsset === "added" || studentAsset === "unchanged")
-      && (answerAsset === "added" || answerAsset === "unchanged");
-    const value = !referencesReady ? "invalid" : studentAsset === "conflicts" || answerAsset === "conflicts" ? "conflicts" : ready ? "added" : "invalid";
+    const pair = practiceAssets.get(pack.id) ?? [];
+    const complete = pair.length === 2
+      && pair.some(asset => asset.role === "practice_student" && asset.path === pack.studentPath)
+      && pair.some(asset => asset.role === "practice_answer" && asset.path === pack.answerPath);
+    const historyOnly = complete && pair.every(asset => asset.content === null);
+    const statuses = pair.map(asset => assetStatus(input.files[asset.path], asset));
+    const referencesReady = pack.items.every(item =>
+      removedSource(item.paperId, item.qid)
+      || (questionOk.get(item.qid) === true && paperOk.get(item.paperId) === true));
+    let value: Status = current ? "unchanged" : "added";
+    if ((current && !same(current, pack)) || statuses.includes("conflicts")) value = "conflicts";
+    else if (!complete || (!historyOnly && (statuses.includes("invalid") || !referencesReady))) value = "invalid";
+    if (historyOnly) messages.push(`${pack.studentPath} 缺少重练卷文件，仅恢复登记和历史。`);
+    if (pack.items.some(item => removedSource(item.paperId, item.qid))) messages.push(`${pack.studentPath} 原卷已清理，失效题仅恢复历史。`);
     bump(counts, "practice_packages", value);
     if (value === "added") selection.practice_packages.push(pack.id);
+    pair.forEach((asset, index) => {
+      const status = value === "conflicts" || value === "invalid" ? value : statuses[index];
+      bump(counts, "assets", status);
+      if (status === "added") selection.assets.push(asset.path);
+    });
   }
 
   return {
@@ -520,7 +560,7 @@ export function labelForBackupKey(key: BackupEntityKey | "assets"): string {
   const labels: Record<BackupEntityKey | "assets", string> = {
     papers: "卷子", questions: "题目", paper_links: "卷题关联", cards: "复习卡", attempts: "作答",
     rounds: "轮次", topics: "知识点实体", notes: "知识点笔记", causes: "逐次错因", config: "复习设置",
-    practice_packages: "重练包", assets: "Markdown 资产",
+    practice_packages: "重练卷", assets: "Markdown 资产",
   };
   return labels[key];
 }

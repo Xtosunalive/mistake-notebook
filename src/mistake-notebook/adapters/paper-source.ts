@@ -1,13 +1,41 @@
-import { App, getFrontMatterInfo, parseYaml } from "obsidian";
+import { App, TFile, getFrontMatterInfo, parseYaml } from "obsidian";
 import type { Paper } from "../types";
-import { stemKey, stripBom } from "../utils";
+import { cleanFolder, stemKey, stripBom } from "../utils";
 
 export function draftId(path: string): string {
   return "paper-" + stemKey("draft:" + path).slice(3);
 }
 
+/** 只接受 vault 内相对、非隐藏、无控制字符的 .md 路径。 */
+export function isVaultMarkdown(path: string): boolean {
+  return Boolean(path) && cleanFolder(path) === path && /\.md$/i.test(path)
+    && !/(^|\/)\.|[\u0000-\u001f\u007f:]/.test(path);
+}
+
+class IndexPendingError extends Error {}
+
+/** 通过索引筛选候选文件，本批已核验的内容优先于暂缺或过期的索引。 */
+export function indexedMarkdown(
+  app: App,
+  accept: (meta: Record<string, unknown>, path: string) => boolean,
+  requireReady = false,
+  verified?: ReadonlyMap<string, string>,
+): TFile[] {
+  return app.vault.getMarkdownFiles().filter(file => {
+    if (!isVaultMarkdown(file.path)) return false;
+    const current = verified?.get(file.path);
+    if (current !== undefined) return accept(frontmatter(current) ?? {}, file.path);
+    const cache = app.metadataCache?.getFileCache(file);
+    if (requireReady && (cache === null || cache === undefined)) {
+      throw new IndexPendingError("文件索引尚未就绪，请稍后重试");
+    }
+    const meta = cache?.frontmatter ?? {};
+    return accept(meta, file.path);
+  });
+}
+
 /** 旧宿主没有 getFrontMatterInfo 时也只读取文首的 YAML。 */
-function frontmatter(content: string): Record<string, unknown> | null {
+export function frontmatter(content: string): Record<string, unknown> | null {
   const text = stripBom(content).replace(/\r\n?/g, "\n");
   if (!text.startsWith("---\n")) return null;
   try {
@@ -20,40 +48,99 @@ function frontmatter(content: string): Record<string, unknown> | null {
   }
 }
 
+export function looksLikePracticeFile(content: string): boolean {
+  const meta = frontmatter(content);
+  if (meta?.practice_id || meta?.kind === "student_paper" || meta?.kind === "answer_key") return true;
+  if (meta?.schema === "mistake-notebook-practice-v1" || meta?.schema === "mistake-notebook-practice-v2") return true;
+  // 卷头若被移到随卷笔记位置可能缺一个"-"，frontmatter 解析不到，这里按残缺卷头兜底。
+  const header = stripBom(content.slice(0, 2048)).replace(/\r\n?/g, "\n").split("\n---", 1)[0];
+  return /^(practice_id\s*:|schema:\s*["']?mistake-notebook-practice-)/m.test(header);
+}
+
+/** 只核对登记路径上的原卷。自定义模板可能仅在题目块登记原卷 ID。 */
+export function matchesOriginal(paper: Paper, content: string, requireIdentity = false): boolean {
+  const text = stripBom(content).replace(/\r\n?/g, "\n");
+  const meta = frontmatter(text);
+  if (/^---[ \t]*\n/.test(text) && (!meta || typeof meta !== "object" || Array.isArray(meta))) return false;
+  if (meta?.practice_id || meta?.source_paper || meta?.kind === "student_paper" || meta?.kind === "answer_key") return false;
+  if (meta?.paper_id && meta.paper_id !== paper.id) return false;
+  if (meta?.source_hash && paper.import_key && meta.source_hash !== paper.import_key) return false;
+  if (meta?.mistake_notebook_source != null && String(meta.mistake_notebook_source) !== "true") return false;
+  if (meta?.paper_id === paper.id) return true;
+  if (paper.markdown_contract !== "structured") {
+    if (!requireIdentity || (paper.import_key && meta?.source_hash === paper.import_key)) return true;
+  }
+  const block = text.match(/<!-- mistake-notebook-question\nqid: [^\n]+\npaper_id: ([^\n]+)\n/);
+  return block?.[1] === paper.id;
+}
+
+/** 只核对登记路径上的随卷笔记：必须同时登记本卷 paper_id 与 source_paper，其余角色一律拒绝。 */
+export function matchesNotebook(paper: Paper, content: string): boolean {
+  const meta = frontmatter(content);
+  return meta?.paper_id === paper.id && Boolean(meta.source_paper) && !meta.notebook
+    && !meta.note_id && !meta.topic_id && !looksLikePracticeFile(content);
+}
+
 export function isPaperDraft(path: string, content: string): boolean {
   const meta = frontmatter(content);
   return meta?.paper_id === draftId(path) && String(meta.mistake_notebook_source) === "true"
     && !meta.source_hash && !meta.source_paper;
 }
 
-/** 只在路径缺失时查询宿主索引。再读候选文件头核对身份，多个匹配时保留原路径。 */
+/** 原卷或随卷笔记离线移动后，即使旧位置被其他文件占用也按身份重新定位。 */
 export async function reconnectPapers(app: App, papers: Paper[]): Promise<Paper[]> {
   const missing = new Map<string, Paper>();
   const registered = new Set<string>();
+  const occupied = new Map<string, TFile>();
   for (const paper of papers) {
     registered.add(paper.path);
     registered.add(paper.nb_path);
-    if (paper.import_key && (!app.vault.getAbstractFileByPath(paper.path) || !app.vault.getAbstractFileByPath(paper.nb_path))) {
+    if (!paper.import_key) continue;
+    for (const path of [paper.path, paper.nb_path]) {
+      const file = app.vault.getAbstractFileByPath(path);
+      if (file instanceof TFile) {
+        const meta = app.metadataCache.getFileCache(file)?.frontmatter;
+        if (meta?.paper_id === paper.id && Boolean(meta.source_paper) === (path === paper.nb_path)) continue;
+        occupied.set(path, file);
+      }
       missing.set(paper.id, paper);
     }
   }
   if (!missing.size) return papers;
   const candidates = new Map<string, string | null>();
-  for (const file of app.vault.getMarkdownFiles()) {
+  let found: TFile[];
+  try {
+    found = indexedMarkdown(app, meta => typeof meta.paper_id === "string" && missing.has(meta.paper_id), true);
+  } catch (error) {
+    if (error instanceof IndexPendingError) return papers;
+    throw error;
+  }
+  for (const file of found) {
     if (registered.has(file.path)) continue;
     const cached = app.metadataCache.getFileCache(file)?.frontmatter;
     const paper = missing.get(cached?.paper_id);
     if (!paper || cached?.source_hash !== paper.import_key) continue;
-    const meta = frontmatter(await app.vault.read(file).catch(() => ""));
+    const content = await app.vault.read(file);
+    if (looksLikePracticeFile(content)) continue;
+    const meta = frontmatter(content);
     if (meta?.paper_id !== paper.id || meta.source_hash !== paper.import_key || String(meta.mistake_notebook_source) !== "true") continue;
     const original = meta.source_paper ? paper.nb_path : paper.path;
     if (Boolean(meta.source_paper) === Boolean(meta.notebook)) continue;
-    if (app.vault.getAbstractFileByPath(original)) continue;
+    if (app.vault.getAbstractFileByPath(original) && !occupied.has(original)) continue;
     candidates.set(original, candidates.has(original) ? null : file.path);
   }
   const paths = new Map<string, string>();
   for (const [original, path] of candidates) {
-    if (path && !(await app.vault.adapter.exists(original))) paths.set(original, path);
+    if (!path) continue;
+    const file = occupied.get(original);
+    if (file) {
+      const paper = papers.find(item => item.path === original || item.nb_path === original);
+      if (!paper || file.path !== original) continue;
+      const matches = paper.path === original ? matchesOriginal : matchesNotebook;
+      const current = await app.vault.read(file);
+      if (matches(paper, current) || (original === paper.nb_path && looksLikePracticeFile(current))) continue;
+    } else if (await app.vault.adapter.exists(original)) continue;
+    paths.set(original, path);
   }
   if (!paths.size) return papers;
   return papers.map(paper => ({
@@ -66,4 +153,27 @@ export async function reconnectPapers(app: App, papers: Paper[]): Promise<Paper[
 export function movedPath(path: string, from: string, to: string): string {
   if (path === from || path.startsWith(from + "/")) return to + path.slice(from.length);
   return path;
+}
+
+/** 解析试卷当前对应的原卷文件。登记路径直接候选，否则按元数据筛选并逐个复读核对。 */
+export async function resolveOriginal(app: App, paper: Paper): Promise<TFile> {
+  const candidates = indexedMarkdown(app, (meta, path) =>
+    path === paper.path || (meta.paper_id === paper.id && !meta.source_paper), true);
+  const verified: TFile[] = [];
+  for (const file of candidates) {
+    const content = await app.vault.read(file);
+    if (!matchesOriginal(paper, content, true)) continue;
+    if (file.path !== paper.path) {
+      const meta = frontmatter(content);
+      if (meta?.paper_id !== paper.id) continue;
+      if (String(meta.mistake_notebook_source) !== "true") continue;
+      if (paper.import_key && meta.source_hash !== paper.import_key) continue;
+    }
+    verified.push(file);
+  }
+  if (verified.length > 1) {
+    throw new Error("原卷存在多个同编号的文件，请核对后重试");
+  }
+  if (verified.length === 1) return verified[0];
+  throw new Error("找不到身份匹配的原卷，请核对来源");
 }
