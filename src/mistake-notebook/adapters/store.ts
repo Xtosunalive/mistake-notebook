@@ -577,6 +577,11 @@ export class MistakeNotebookStore {
     return planDeletedPaperRestore(this.state, record, source, match);
   }
 
+  /** 尚未恢复的删除登记，导入预览用它提示先恢复。登记损坏时为空，不影响导入。 */
+  async pendingDeletions(): Promise<DeletedPaperRecord[]> {
+    return (await this.readDeletionRegistry()).records.filter(record => !record.restored_at);
+  }
+
   async listDeletedPapers(): Promise<Array<DeletedPaperRecord & { plan: DeletedPaperRestorePlan }>> {
     return this.serialize(async () => {
       const registry = await this.readDeletionRegistry();

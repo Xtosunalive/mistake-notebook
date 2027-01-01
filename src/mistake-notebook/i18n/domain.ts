@@ -694,4 +694,5 @@ export const DOMAIN_MESSAGES = {
   "无法自动确认原卷，请核对后恢复": { en: "Could not confirm the original paper automatically. Review it before restoring", ko: "원본 시험지를 자동으로 확인할 수 없습니다. 확인한 후 복원하세요" },
   "恢复内容已变化，请关闭弹窗后重新查看差异": { en: "The data changed since the preview. Close this dialog and review the differences again", ko: "미리보기 이후 데이터가 변경되었습니다. 창을 닫고 차이를 다시 확인하세요" },
   "当前卷子「{title}」与删除前不同且缺少部分原题，清理当前卷子后才能恢复": { en: "The current paper \"{title}\" differs from the deleted one and lacks some of its questions. Clean up the current paper before restoring", ko: "현재 시험지 「{title}」이(가) 삭제 전과 다르고 일부 문제가 없습니다. 현재 시험지를 정리한 후 복원하세요" },
+  "第 {orders} 题在已删除的卷子「{title}」里。先到数据文件页的删除恢复找回这份卷子，可沿用原题号、知识点和复习进度": { en: "Question(s) {orders} belong to the deleted paper \"{title}\". Recover that paper under Data files > Deleted recovery first to keep the original numbers, topics and review progress", ko: "{orders}번 문제는 삭제한 시험지 「{title}」에 있습니다. 데이터 파일의 삭제 복원에서 먼저 복원하면 기존 번호, 주제, 복습 진도를 이어갈 수 있습니다" },
 } as const satisfies Record<string, { en: string; ko: string }>;
