@@ -369,16 +369,6 @@
   cursor: progress;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .mn-question-card.mn-pulse {
-    animation: mn-pulse 1.2s ease-out;
-  }
-
-  @keyframes mn-pulse {
-    0% { background: var(--mn-accent-soft); }
-    100% { background: var(--mn-surface); }
-  }
-}
 .mn-app-modal-foot .mn-detail-hint {
   margin-right: auto;
   color: var(--mn-muted);

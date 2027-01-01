@@ -137,7 +137,6 @@ export class MistakeNotebookView extends ItemView {
   private importStep: 1 | 2 | 3 = 1;
   private reviewActionRevision = 0;
   private scanError = "";
-  private pulseQid = "";
   private bankStatus: QueueFilter = "review";
   private bankTag = "all";
   private bankQuery = "";
@@ -893,6 +892,7 @@ export class MistakeNotebookView extends ItemView {
   }
 
   private beginReviewSession(items: ReviewSessionItem[]): void {
+    this.practice?.cancelSwitch();
     this.reviewSession = createReviewSession(items);
     this.pausedSession = null;
     this.reviewSummary = null;
@@ -903,6 +903,7 @@ export class MistakeNotebookView extends ItemView {
   }
 
   private confirmReplacePaused(items: ReviewSessionItem[]): void {
+    this.practice?.cancelSwitch();
     new ConfirmActionModal(
       this.app,
       "放弃上次复习并开始？",
@@ -931,6 +932,7 @@ export class MistakeNotebookView extends ItemView {
       this.render();
       return;
     }
+    this.practice?.cancelSwitch();
     this.reviewSession = restored;
     this.pausedSession = null;
     this.reviewSummary = null;
@@ -1662,9 +1664,29 @@ export class MistakeNotebookView extends ItemView {
     this.renderScanError();
   }
 
+  private jumpFromCard(paperId: string, questionId: string, closeLearning?: () => void): void {
+    const session = this.reviewSession;
+    const proceed = () => {
+      if (session !== this.reviewSession) return;
+      if (this.reviewSession) {
+        this.pauseReviewSession("notebook", true);
+        if (this.reviewSession) return;
+        new Notice("复习已暂停，进度已保留。可到「今日复习」继续。", 5000);
+      }
+      closeLearning?.();
+      this.jumpToNotebook(paperId, questionId);
+    };
+    if (this.extraPracticeReturn && session && !session.submitted && Object.values(session.drafts).some(value => value.trim())) {
+      new ConfirmActionModal(this.app, "放弃临时加练草稿？",
+        "离开会清除本题未提交的作答，原复习进度会保留。", "放弃草稿并离开", proceed, true).open();
+      return;
+    }
+    proceed();
+  }
+
   private openHistory(qid: string): void {
     new QuestionHistoryModal(this.app, this.state, qid,
-      (paperId, questionId) => this.jumpToNotebook(paperId, questionId),
+      (paperId, questionId) => this.jumpFromCard(paperId, questionId),
       attemptId => this.editTopics(qid, attemptId)).open();
   }
 
@@ -1731,15 +1753,7 @@ export class MistakeNotebookView extends ItemView {
         const attempt = attempts[attempts.length - 1] ?? null;
         if (question) this.openLearning({ source: "detail", tag, question, attempt });
       },
-      onOpenPaper: (paperId, questionId) => {
-        if (this.reviewSession) {
-          this.pauseReviewSession("notebook", true);
-          if (this.reviewSession) return;
-          new Notice("复习已暂停，进度已保留。可到「今日复习」继续。", 5000);
-        }
-        closeLearning?.();
-        this.jumpToNotebook(paperId, questionId);
-      },
+      onOpenPaper: (paperId, questionId) => this.jumpFromCard(paperId, questionId, closeLearning),
       onStartPractice: (questionId) => {
         const item = reviewItemForQuestion(this.state, questionId, paperId);
         if (item) {
@@ -1922,27 +1936,23 @@ export class MistakeNotebookView extends ItemView {
   }
 
   private showPaper(paperId: string, qid: string): void {
+    if (paperId && !this.state.papers.some(item => item.id === paperId)) {
+      new Notice("原卷登记已失效，请核对来源");
+      return;
+    }
+    if (qid && (!this.question(qid) || !this.state.paper_links.some(link => link.paper_id === paperId && link.qid === qid))) {
+      new Notice("原题关联已失效，请重新核对");
+      return;
+    }
     this.selectedPaperId = paperId;
-    this.practice?.reset();
+    this.practice?.visitPaper();
+    this.collapsedCards.delete("lib-list");
     this.library.scopeId = paperId;
     this.library.view = "list";
     this.vaultPaperId = paperId || this.vaultPaperId;
     this.library.open(qid, this.state, paperId);
-    this.pulseQid = qid;
     this.activeTab = "notebook";
     this.render();
-    if (qid) {
-      window.setTimeout(() => {
-        const target = Array.from(this.bodyEl?.querySelectorAll<HTMLElement>("[data-notebook-qid]") || [])
-          .find((element) => element.dataset.notebookQid === qid);
-        target?.classList.add("mn-pulse");
-        target?.scrollIntoView({ behavior: "smooth", block: "center" });
-        window.setTimeout(() => {
-          this.pulseQid = "";
-          target?.classList.remove("mn-pulse");
-        }, 1500);
-      }, 50);
-    }
   }
 
   private importPreviewHtml(rows: ReturnType<typeof planImport>["rows"]): string {
@@ -2204,6 +2214,7 @@ export class MistakeNotebookView extends ItemView {
       practice: items => this.startReviewSubset(items),
       createPracticePack: (scope, items) => this.store.createPracticePackage(scope, items, folder),
       session: this.practice,
+      viewPaper: (id, qid) => this.jumpToNotebook(id, qid),
       inspectPacks: () => this.store.inspectPracticePackages(),
       reconcile: () => {
         this.vaultMode = "reconcile";

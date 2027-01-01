@@ -6,6 +6,13 @@ import { answerGroup, answerText, bindAnswerCard, renderAnswerCard } from "./ans
 import { practiceTitle, scopeButton } from "./library-scope";
 import { practiceFilters as filters, type PracticeFilter as Filter, type PracticeSession } from "./practice-session";
 import type { AnswerActions } from "./library-answers";
+import { sourceSummary } from "./practice-sources";
+
+export interface SourceActions {
+  viewPaper: (paperId: string, qid?: string) => void;
+  reconcile: () => void;
+}
+
 function answerRows(state: NotebookState, session: PracticeSession) {
   const { draft, pack } = session;
   return practiceRows(state, pack).map(row => {
@@ -21,12 +28,42 @@ function answerRows(state: NotebookState, session: PracticeSession) {
   });
 }
 
+function focusAnswer(host: HTMLElement) {
+  const target = host.querySelector<HTMLElement>("[data-lib-answer]:checked:enabled, .mn-text-answer:enabled")
+    ?? host.querySelector<HTMLElement>("[data-lib-answer]:enabled")
+    ?? host.querySelector<HTMLElement>("[data-locate-source]")
+    ?? host.querySelector<HTMLElement>("[data-number][aria-pressed=true]");
+  target?.focus({ preventScroll: true });
+  target?.scrollIntoView({ block: "nearest" });
+}
+
+export function renderPracticeReturn(root: HTMLElement, top: HTMLElement, session: PracticeSession,
+  beforeLeave: (next: () => void) => void) {
+  const back = session.returnTo;
+  if (!back) return;
+  const status = top.createDiv({ cls: "mn-notebook-head" });
+  status.innerHTML = `<span class="mn-page-meta">${escapeHtml(practiceTitle(back.pack))}</span>
+    ${actionButton({ label: "返回作答 " + back.heading, size: "sm", attrs: "data-return-practice" })}`;
+  const resume = status.querySelector("button");
+  resume.onclick = () => beforeLeave(async () => {
+    if (session.returnTo !== back) return;
+    resume.disabled = true;
+    try {
+      await session.activate(back.pack, true);
+      if (session.answering && session.pack?.id === back.pack.id) focusAnswer(root);
+    } finally {
+      resume.disabled = false;
+    }
+  });
+}
+
 export function renderPractice(root: HTMLElement, state: NotebookState, session: PracticeSession,
-  actions: Pick<AnswerActions, "history" | "render" | "collapsed"> & { hydrate: (root: HTMLElement) => void; reconcile: () => void },
+  actions: SourceActions & Pick<AnswerActions, "history" | "render" | "collapsed"> & { hydrate: (root: HTMLElement) => void },
   chooseScope: () => void) {
   const { draft, pack } = session;
   const groupName = answerGroup();
   const host = root.createDiv({ cls: "mn-library-panel" });
+  const sources = sourceSummary(state, pack);
   let rows = answerRows(state, session);
   let visible = rows;
   if (!rows.some(row => row.qid === draft?.current && row.status === session.filter)) session.filter = "all";
@@ -94,10 +131,11 @@ export function renderPractice(root: HTMLElement, state: NotebookState, session:
     return renderAnswerCard({
       question: entry.question, groupName, value: display, locked: session.busy || conflict !== undefined,
       header: { kind: "library", id, collapsed: actions.collapsed.has(id), number: heading,
+        sourceAction: linkButton({ label: "定位原题", attrs: 'data-locate-source title="在题库中定位原卷题目"' }),
         context: `${entry.paper.title} Q${row.item.order}　${filters[row.status]}` },
       result: attempt ? { answer: recorded, correct: attempt.is_correct, manual,
         verdict: manual ? `手动标记答${attempt.is_correct ? "对" : "错"}` : undefined } : undefined,
-      actionsHtml: note + tools,
+      actionsHtml: note + sources(row.item.paperId) + tools,
     });
   }
 
@@ -105,6 +143,7 @@ export function renderPractice(root: HTMLElement, state: NotebookState, session:
     rows = answerRows(state, session);
     visible = rows.filter(row => session.filter === "all" || session.filter === row.status);
     if (draft && visible.length && !visible.includes(current())) draft.current = visible[0].qid;
+    const expanded = host.querySelector<HTMLDetailsElement>("[data-sources]")?.open;
     host.innerHTML = `<div class="mn-notebook-head"><div class="mn-notebook-title-group">
       ${button("返回题库", "data-exit")}${scopeButton(practiceTitle(pack), pack.items.length)}</div>
       <div class="mn-button-row">${button("打开重练卷", "data-student")}${button("重新读取", "data-read")}</div></div>
@@ -112,6 +151,8 @@ export function renderPractice(root: HTMLElement, state: NotebookState, session:
         ${linkButton({ label: "查看对账", attrs: "data-reconcile-packs" })}</div>` : ""}
       ${session.receipt ? `<div class="mn-page-meta" role="status" data-receipt>${escapeHtml(session.receipt)}</div>` : ""}
       <div class="mn-stack" data-navigation></div>${draft ? card() : ""}`;
+    const details = host.querySelector<HTMLDetailsElement>("[data-sources]");
+    if (expanded && details) details.open = true;
     navigation();
     actions.hydrate(host);
     bindAnswerCard(host, (qid, value, input) => {
@@ -130,12 +171,7 @@ export function renderPractice(root: HTMLElement, state: NotebookState, session:
       });
       if (input.type === "radio") host.querySelector("[data-lib-answer-row] [role=alert]")?.remove();
     }, () => move(1));
-    if (focus) {
-      const target = host.querySelector<HTMLElement>("[data-lib-answer]:checked:enabled, .mn-text-answer:enabled")
-        ?? host.querySelector<HTMLElement>("[data-lib-answer]:enabled, [data-number][aria-pressed=true]");
-      target?.focus({ preventScroll: true });
-      target?.scrollIntoView({ block: "nearest" });
-    }
+    if (focus) focusAnswer(host);
   }
 
   function move(step: number) {
@@ -157,17 +193,23 @@ export function renderPractice(root: HTMLElement, state: NotebookState, session:
       host.querySelectorAll<HTMLInputElement>("input[type=radio]:enabled")[Number(key) - 1]?.click();
     }
   };
+  let openRequest = 0;
   host.onclick = event => {
     const el = (event.target as HTMLElement).closest("button");
     if (!el || session.busy) return;
     session.cancelSwitch();
+    const request = ++openRequest;
     const data = el.dataset;
     if ("reconcilePacks" in data) return actions.reconcile();
     if ("scope" in data) return chooseScope();
     if ("exit" in data) return session.leave(actions.render);
     if ("read" in data) return void session.refresh();
     if ("student" in data || "answers" in data) return void session.openFile(pack, "answers" in data);
+    if (data.sourcePaper) return actions.viewPaper(data.sourcePaper);
+    if (data.sourceFile) return void session.openOriginal(data.sourceFile,
+      () => request === openRequest && el.isConnected);
     if (!draft) return;
+    if ("locateSource" in data) return actions.viewPaper(current().item.paperId, current().qid);
     if ("history" in data) return actions.history(current().qid);
     if ("move" in data) return move(Number(data.move));
     if ("submit" in data) {

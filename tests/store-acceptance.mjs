@@ -60,6 +60,7 @@ const question = {
 async function memoryVault() {
   const files = new Map();
   const notices = [];
+  const markdown = new Map();
   const adapter = {
     exists: async path => files.has(path),
     list: async folder => {
@@ -76,12 +77,22 @@ async function memoryVault() {
       assert.ok(files.has(path), path);
       return files.get(path);
     },
-    remove: async path => files.delete(path),
+    remove: async path => {
+      markdown.delete(path);
+      return files.delete(path);
+    },
     append: async (path, text) => files.set(path, (files.get(path) ?? "") + text),
     rename: async (from, to) => {
       files.set(to, await adapter.read(from));
+      markdown.delete(from);
+      markdown.delete(to);
       files.delete(from);
     },
+  };
+  // 同一份文件在索引和按路径查询时共享宿主对象。
+  const fileAt = path => {
+    if (!markdown.has(path)) markdown.set(path, new TFile(path));
+    return markdown.get(path);
   };
   const events = new Set();
   const vault = {
@@ -92,9 +103,9 @@ async function memoryVault() {
     },
     offref: ref => events.delete(ref),
     adapter,
-    getMarkdownFiles: () => [...files.keys()].filter(path => path.endsWith(".md")).map(path => new TFile(path)),
+    getMarkdownFiles: () => [...files.keys()].filter(path => path.endsWith(".md")).map(fileAt),
     getAbstractFileByPath: path => {
-      if (typeof files.get(path) === "string") return new TFile(path);
+      if (typeof files.get(path) === "string") return fileAt(path);
       const roots = new Map();
       const node = (name, isFile) => {
         if (isFile) return new TFile(name);
@@ -646,7 +657,7 @@ test("解析卷不能按相同标题跳到占用手写原卷旧地址的普通�
   await adapter.write(paper.path, text);
   await assert.rejects(resolveOriginal(app, original), /身份/);
   await adapter.write(paper.path, '---\nsource_hash: "' + paper.import_key + '"\n---\n' + text);
-  assert.equal((await resolveOriginal(app, original)).path, paper.path);
+  assert.equal((await resolveOriginal(app, original)).file.path, paper.path);
 });
 
 test("原卷离线移动到新目录后重连，副本重复时 resolveOriginal 拒绝", async () => {
@@ -656,9 +667,55 @@ test("原卷离线移动到新目录后重连，副本重复时 resolveOriginal 
   const reopened = await open();
   assert.equal(reopened.snapshot.papers[0].path, "新目录/原卷.md");
   assert.equal(reopened.snapshot.papers[0].id, paper.id);
-  assert.equal((await resolveOriginal(app, paper)).path, "新目录/原卷.md");
+  assert.equal((await resolveOriginal(app, paper)).file.path, "新目录/原卷.md");
   await adapter.write("备份目录/原卷.md", await adapter.read("新目录/原卷.md"));
   await assert.rejects(resolveOriginal(app, paper), /多个/);
+});
+
+test("自定义模板共用卷号与指纹时，按原题结构区分缺失来源字段的随卷笔记", async () => {
+  const { adapter, app, store, settings } = await memoryVault();
+  settings.templateFolder = "templates";
+  const identity = '---\npaper_id: "{{paper_id}}"\nsource_hash: "{{source_hash}}"\nmistake_notebook_source: true\n---\n';
+  await adapter.write("templates/原卷模板.md", identity + "# 自定义原卷\n{{questions}}");
+  await adapter.write("templates/随卷错题本模板.md", "# 我的笔记\n{{active_entries}}");
+  const { paper } = await store.importPaper("卷一", [question]);
+  assert.equal((await resolveOriginal(app, paper)).file.path, paper.path);
+  await adapter.rename(paper.path, "归档/自定义原卷.md");
+  assert.equal((await resolveOriginal(app, paper)).file.path, "归档/自定义原卷.md");
+  await adapter.remove("归档/自定义原卷.md");
+  const note = await adapter.read(paper.nb_path);
+  await adapter.write(paper.path, note.replace(/^source_paper:.*$/m, ""));
+  await assert.rejects(resolveOriginal(app, paper), /身份/);
+});
+
+test("随卷错题本缺少来源字段时，原位、移走或占用原卷路径均不可打开为原卷", async () => {
+  const { adapter, app, paper } = await withOneMistake();
+  await adapter.remove(paper.path);
+  const note = await adapter.read(paper.nb_path);
+  await adapter.write(paper.nb_path, note.replace(/^source_paper:.*$/m, ""));
+  await assert.rejects(resolveOriginal(app, paper), /身份/);
+  await adapter.rename(paper.nb_path, "归档/错题本.md");
+  await assert.rejects(resolveOriginal(app, paper), /身份/);
+  await adapter.rename("归档/错题本.md", paper.path);
+  await assert.rejects(resolveOriginal(app, paper), /身份/);
+});
+
+test("打开原卷时拒绝核验途中被原地修改或同路径替换的文件", async () => {
+  for (const replace of [false, true]) {
+    const { adapter, paper, app } = await withOneMistake();
+    const read = app.vault.read;
+    let changed = false;
+    app.vault.read = async file => {
+      const content = await read(file);
+      if (!changed && file.path === paper.path) {
+        changed = true;
+        if (replace) await adapter.remove(file.path);
+        await adapter.write(file.path, replace ? content : "普通笔记");
+      }
+      return content;
+    };
+    await assert.rejects(resolveOriginal(app, paper), /原卷已变化/);
+  }
 });
 
 test("原卷移走后同身份多副本且其中一份索引未就绪时重载保留原登记", async () => {

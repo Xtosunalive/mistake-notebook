@@ -1032,6 +1032,23 @@ test("会话控制与完成闭环：跳过、暂停续播、完成汇总与手�
   assert.doesNotMatch(uiTextSource, /[·↔✓✗→]/, "新增文案不得使用禁用字符");
 });
 
+test("重练卷来源复用题库跳转、选卷器和作答会话", () => {
+  const sources = readFileSync(join(sourceRoot, "ui/practice-sources.ts"), "utf8");
+  assert.match(sources, /practiceSources\(state, pack\)/);
+  assert.match(library, /actions\.viewPaper\(current\(\)\.item\.paperId, current\(\)\.qid\)/);
+  assert.match(view, /viewPaper: \(id, qid\) => this\.jumpToNotebook\(id, qid\)/);
+  assert.match(library, /session\.activate\(back\.pack, true\)/);
+  assert.match(library, /new ScopePicker\(app,[\s\S]*?inspect: actions\.inspectPacks/);
+  assert.match(library, /pack\.items\.some\(item => item\.paperId === paperId\)/);
+  const questionLibrary = readFileSync(join(sourceRoot, "ui/question-library.ts"), "utf8");
+  const answer = readFileSync(join(sourceRoot, "ui/practice-answer.ts"), "utf8");
+  assert.match(questionLibrary, /scopeButton\(/, "题库应使用共用 scopeButton");
+  assert.match(answer, /scopeButton\(/, "作答会话应使用共用 scopeButton");
+  assert.equal((questionLibrary.match(/new ScopePicker\(/g) || []).length, 1, "题库内 ScopePicker 只能构造一次");
+  assert.doesNotMatch(sources, /sources\.map/, "来源组件不得平铺重练卷来源");
+  assert.match(sources, /sources\.find\(item => item\.paperId === paperId\)/, "来源只取当前题原卷");
+});
+
 test("UI/UX 第二步：题库一列、筛选与入口收口", () => {
   assert.match(library, /mn-library-view-seg[\s\S]*?data-library-view/, "题库看法应为文字分段控件");
   assert.doesNotMatch(library, /data-library-mode/, "四种看法页签不得回潮");

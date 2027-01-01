@@ -1,8 +1,9 @@
 import { App, Notice } from "obsidian";
 import type { MistakeNotebookStore } from "../adapters/store";
 import { readVerifiedFile, watchPracticeFiles } from "../adapters/practice-source";
+import { resolveOriginal } from "../adapters/paper-source";
 import { readPracticeAnswers } from "../adapters/markdown";
-import { practiceRevision, practiceRows, type PracticeInspection, type PracticeAnswer } from "../domain/practice-package";
+import { practiceHeading, practiceRevision, practiceRows, type PracticeInspection, type PracticeAnswer } from "../domain/practice-package";
 import { PracticeDraft } from "../domain/practice-draft";
 import type { PracticePackage } from "../types";
 import { ConfirmActionModal } from "./modals";
@@ -35,6 +36,7 @@ export type PracticeFilter = keyof typeof practiceFilters;
 
 export class PracticeSession {
   filter: PracticeFilter = "all";
+  returnTo?: { pack: PracticePackage; heading: string; filter: PracticeFilter };
   pack?: PracticePackage;
   answering = false;
   busy = false;
@@ -83,8 +85,18 @@ export class PracticeSession {
     if (!this.busy) this.generation++;
   }
 
+  visitPaper() {
+    const { pack, draft, filter, answering, returnTo } = this;
+    this.reset();
+    if (!pack) this.returnTo = returnTo;
+    if (!pack || !answering || !draft) return;
+    const index = pack.items.findIndex(item => item.qid === draft.current);
+    if (index >= 0) this.returnTo = { pack, heading: practiceHeading(index), filter };
+  }
+
   reset() {
     this.cancelSwitch();
+    this.returnTo = undefined;
     this.filter = "all";
     this.generation++;
     this.stop?.();
@@ -116,6 +128,30 @@ export class PracticeSession {
     new ConfirmActionModal(this.app, "离开作答？",
       `「${practiceTitle(this.pack)}」有 ${this.draft.dirty} 题已修改。草稿暂存在本次会话，重开同一份卷子可以继续。`,
       "保留草稿并离开", leave).open();
+  }
+
+  async openOriginal(paperId: string, requested: () => boolean) {
+    const { generation, pack } = this;
+    const qid = this.draft?.current;
+    const current = () => requested() && this.current(generation) && this.answering && this.draft?.current === qid;
+    if (!pack || !current() || this.busy) return;
+    try {
+      const source = () => {
+        const row = practiceRows(this.store.snapshot, pack).find(row => row.item.qid === qid);
+        return row && !row.problem ? row.entry.paper : undefined;
+      };
+      const paper = source();
+      if (!paper || paper.id !== paperId) throw new Error("原题关联已失效，请核对来源");
+      const { file } = await resolveOriginal(this.app, paper);
+      if (!current()) return;
+      const latest = source();
+      if (latest?.id !== paperId || latest.path !== paper.path || latest.import_key !== paper.import_key) {
+        throw new Error("原卷登记已变化，请重新打开");
+      }
+      await this.app.workspace.getLeaf("tab").openFile(file);
+    } catch (error) {
+      if (current()) new Notice(error.message);
+    }
   }
 
   async openFile(pack: PracticePackage, key = false) {
@@ -158,6 +194,7 @@ export class PracticeSession {
     const request = this.switching = Symbol();
     const current = () => this.switching === request && this.isActive;
     const key = draftKey(pack);
+    const resume = answering && this.returnTo && draftKey(this.returnTo.pack) === key ? this.returnTo : undefined;
     let source: PracticeInspection | undefined;
     let problem = "";
     try {
@@ -174,6 +211,7 @@ export class PracticeSession {
       if (current()) this.cancelSwitch();
     }
     this.reset();
+    if (resume) this.filter = resume.filter;
     this.pack = source?.pack ?? pack;
     this.activeKey = key;
     this.problem = problem;

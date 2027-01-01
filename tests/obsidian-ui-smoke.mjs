@@ -1033,6 +1033,8 @@ try {
     } finally {
       controls.style.width = originalWidth;
     }
+    if (root.querySelectorAll('[data-source-paper]').length !== 1
+      || root.querySelector('[data-source-paper]').dataset.sourcePaper !== pack.items[0].paperId) throw new Error('本题原卷来源错误');
     if (root.querySelectorAll('[data-scope]').length !== 1) throw new Error('选卷器入口不唯一');
     root.querySelector('[data-scope]').click();
     (await wait('.suggestion-item [data-practice-scope]')).closest('.suggestion-item').click();
@@ -1052,6 +1054,22 @@ try {
     lateDiscard.click();
     if (lateDiscard.isConnected) throw new Error('重读后旧确认按钮未关闭');
     if (root.querySelector('[data-lib-answer]:checked, input.mn-text-answer')?.value !== draftValue) throw new Error('重读后草稿丢失');
+    root.querySelector('[data-locate-source]').click();
+    (await wait('.mn-confirm-modal [data-cancel]')).click();
+    if (!root.querySelector('[data-navigation]')) throw new Error('取消离开后丢失作答视图');
+    root.querySelector('[data-filter=ready]').click();
+    root.querySelector('[data-locate-source]').click();
+    (await wait('.mn-confirm-modal [data-confirm]')).click();
+    const source = await wait('[data-notebook-qid] [data-detail]:focus');
+    if (source.closest('[data-notebook-qid]').dataset.notebookQid !== pack.items[0].qid
+      || view.selectedPaperId !== pack.items[0].paperId) throw new Error('定位原题跳到其他卷或其他题');
+    root.querySelector('[data-return-practice]').click();
+    await wait('[data-navigation]');
+    if (!root.querySelector('[data-filter=ready][aria-pressed=true]')) throw new Error('返回作答未恢复筛选');
+    const resumed = root.querySelector('[data-lib-answer]:checked, input.mn-text-answer');
+    if (resumed?.value !== draftValue || root.querySelector('[data-number][aria-pressed=true]')?.dataset.number !== 'P01') {
+      throw new Error('从原卷返回后题号或草稿丢失');
+    }
     root.querySelector('[data-filter=pending]').click();
     root.querySelector('[data-submit]').click();
     const cancelSubmit = await wait('.mn-confirm-modal [data-cancel]');
@@ -1101,6 +1119,13 @@ try {
     view.startReviewSubset(ids.slice(0, 2).map(qid => ({ qid, paperId: view.state.paper_links.find(link => link.qid === qid).paper_id })));
     root.querySelector('[data-session-judge="false"]').click();
     await waitFor(() => root.querySelector('[data-session-next]'), '原题未提交');
+    root.querySelector('[data-session-history]').click();
+    document.querySelector('.mn-question-history [data-modal-jump]').click();
+    await waitFor(() => root.querySelector('[data-notebook-qid] [data-detail]:focus'), '作答记录未暂停并定位原题');
+    if (view.reviewSession || !view.pausedSession) throw new Error('原练习仍在前台或暂停进度丢失');
+    root.querySelector('[data-tab=home]').click();
+    root.querySelector('[data-home-resume]').click();
+    await waitFor(() => root.querySelector('[data-session-next]'), '记录回原卷后无法恢复练习');
     const original = JSON.stringify(view.reviewSession);
     const saved = JSON.stringify(app.loadLocalStorage('${sessionKey}'));
     const attempts = view.state.attempts.length;
@@ -1112,6 +1137,17 @@ try {
     await waitFor(() => !document.querySelector('.mn-learn') && root.querySelector('[data-session-submit]'), '加练未进入统一作答');
     const candidate = root.querySelector('[data-session-answer]').dataset.sessionAnswer;
     if (!ids.slice(2).includes(candidate) || view.reviewSession.items.length !== 1) throw new Error('加练占用了原轮次的题');
+    const extraInput = root.querySelector('[data-session-answer]');
+    if (extraInput.type === 'radio') extraInput.click();
+    else {
+      extraInput.value = 'draft';
+      extraInput.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    root.querySelector('[data-session-history]').click();
+    document.querySelector('.mn-question-history [data-modal-jump]').click();
+    await waitFor(() => document.querySelector('.mn-confirm-modal [data-cancel]'), '加练草稿离开缺少确认');
+    document.querySelector('.mn-confirm-modal [data-cancel]').click();
+    if (!extraInput.isConnected || view.reviewSession.drafts[candidate] !== extraInput.value) throw new Error('取消跳转丢失加练草稿');
     root.querySelector('[data-session-judge="false"]').click();
     await waitFor(() => root.querySelector('.mn-session-feedback') && root.querySelector('[data-session-return]'), '加练未显示返回动作');
     if (JSON.stringify(app.loadLocalStorage('${sessionKey}')) !== saved) throw new Error('加练覆盖了原进度');

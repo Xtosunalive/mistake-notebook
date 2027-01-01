@@ -91,6 +91,23 @@ export function paperQuestionIds(state: NotebookState): Map<string, Set<string>>
   return result;
 }
 
+export function practiceSources(state: NotebookState, pack: PracticePackage, counts = paperQuestionIds(state)) {
+  const papers = new Map(state.papers.map(paper => [paper.id, paper]));
+  const selected = new Map<string, Set<string>>();
+  for (const item of pack.items) {
+    const ids = selected.get(item.paperId) ?? new Set<string>();
+    ids.add(item.qid);
+    selected.set(item.paperId, ids);
+  }
+  return [...selected].map(([paperId, ids]) => ({
+    paperId,
+    paper: papers.get(paperId),
+    selected: ids.size,
+    missing: [...ids].filter(qid => !counts.get(paperId)?.has(qid)).length,
+    total: counts.get(paperId)?.size ?? 0,
+  }));
+}
+
 export function practiceChoice(question: Question, value: string): string {
   return question.type === "single_choice" ? choiceKey(question.options, value, "exact") : "";
 }
