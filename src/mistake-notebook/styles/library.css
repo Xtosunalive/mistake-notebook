@@ -300,7 +300,7 @@
     font-size: var(--mn-font-xs);
   }
 
-  .mn-root button.mn-scope-button {
+  .mn-root .mn-library-bar button.mn-scope-button {
     min-width: 56px;
     max-width: 106px;
   }
@@ -540,4 +540,26 @@
 .mn-modal.mn-topic-suggestions .mn-app-modal-head {
   padding-top: 6px;
   padding-bottom: 6px;
+}
+
+.mn-modal.mn-scope-tools {
+  flex-wrap: wrap;
+  padding: 8px 16px;
+  overflow-wrap: anywhere;
+}
+
+.mn-modal.mn-scope-tools[hidden] {
+  display: none;
+}
+
+.mn-library-panel [data-navigation] .mn-button-row,
+.mn-root [data-generated] .mn-button-row {
+  flex-wrap: wrap;
+}
+
+.mn-practice-numbers {
+  position: relative;
+  max-height: 9.5rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }

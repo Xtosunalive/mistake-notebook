@@ -11,10 +11,12 @@ import { rollbackCreatedFiles, writePracticeFiles, type CreatedMarkdown } from "
 import { inspectPracticeFiles, watchPracticeFiles } from "./practice-source";
 import { alignPracticeBackup, checkPracticeBackup } from "./practice-backup";
 import {
-  checkedMarks,
+  checkedAnswers,
+  practiceRows,
+  practiceRevision,
   checkPracticePackages,
   practiceEntries,
-  type PaperMark,
+  type PracticeAnswer,
   type PracticeInspection,
 } from "../domain/practice-package";
 import {
@@ -129,6 +131,7 @@ import {
   fillTemplate,
   generateNotebookMarkdown,
   generatePaperMarkdown,
+  readPracticeAnswers,
   questionHeading,
   usesStructuredTemplate,
 } from "./markdown";
@@ -290,7 +293,7 @@ export class MistakeNotebookStore {
     }
   }
 
-  async submitPracticeMarks(pack: PracticePackage, marks: PaperMark[], folder: string): Promise<void> {
+  async submitPracticeAnswers(pack: PracticePackage, answers: PracticeAnswer[], folder: string, sourceRevision: string): Promise<void> {
     return this.serialize(async () => {
       if (folder !== this.dataFolder) throw new Error("题库已切换，请重新打开重练卷");
       await this.readState();
@@ -299,11 +302,13 @@ export class MistakeNotebookStore {
       if (!inspection || JSON.stringify(inspection.pack) !== JSON.stringify(pack)) throw new Error("重练卷清单已变化，请重新打开");
       if (inspection.status !== "available") throw new Error(`重练卷文件不可用：${inspection.reason}`);
       const current = inspection.pack;
-      const rows = checkedMarks(this.state, current, marks);
+      if (practiceRevision(inspection) !== sourceRevision) throw new Error("重练卷文件已变化，请重新读取并确认");
+      const rows = checkedAnswers(this.state, current, answers);
+      readPracticeAnswers(inspection.student, practiceRows(this.state, current));
       const next = this.practiceDraft();
       const timestamp = nowIso();
-      for (const { question, paper, link, correct } of rows) {
-        this.recordPractice(next, { question, paper, link }, correct, correct ? "[独立勾对]" : "[独立勾错]", "manual_mark", timestamp, current.id);
+      for (const { question, paper, link, correct, answer } of rows) {
+        this.recordPractice(next, { question, paper, link }, correct, answer, "auto", timestamp, current.id);
       }
       let changed = false;
       const stopWatching = watchPracticeFiles(this.app, this.paperFolder,

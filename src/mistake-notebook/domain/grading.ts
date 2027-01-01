@@ -11,10 +11,15 @@ export function choiceOptions(options: string[]): Array<{ key: string; text: str
   return parsed.map(({ text }, index) => ({ key: String.fromCharCode(65 + index), text }));
 }
 
-export function choiceKey(options: string[], answer: string): string {
+export function choiceKey(options: string[], answer: string, mode: "normal" | "exact" = "normal"): string {
   const value = normalizeText(answer);
-  const option = choiceOptions(options).find(entry => normalizeText(entry.text) === value);
-  if (option && !/^[a-z]$/.test(value)) return option.key;
+  const choices = choiceOptions(options);
+  const key = choices.find(option => option.key === value.toUpperCase());
+  if (key) return key.key;
+  const matches = choices.filter(option => normalizeText(option.text) === value);
+  if (value && matches.length === 1) return matches[0].key;
+  if (mode === "exact") return "";
+  if (matches.length && !/^[a-z]$/.test(value)) return matches[0].key;
   return normalizeChoice(answer);
 }
 

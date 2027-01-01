@@ -958,11 +958,44 @@ try {
       }
       return document.querySelector(selector);
     };
-    view.library.scopeId = '';
-    view.library.open();
-    view.render();
+    root.querySelector('[data-tab=notebook]').click();
+    (await wait('[data-library-view=list]')).click();
+    (await wait('[data-scope]')).click();
+    (await wait('.suggestion-item [data-all-scope]')).closest('.suggestion-item').click();
     const initial = view.state.attempts.length;
-    root.querySelector('[data-all]').click();
+    if (root.querySelector('[data-practice]')) throw new Error('未选题已出现练习按钮');
+    const rows = () => Array.from(root.querySelectorAll('.mn-library-row'));
+    const body = root.querySelector('.mn-body');
+    const inner = root.querySelector('.mn-body-inner');
+    const savedPadding = inner.style.paddingTop;
+    const savedScroll = body.scrollTop;
+    try {
+      // 让短夹具在大窗口也能滚动和翻页。
+      inner.style.paddingTop = window.innerHeight + 'px';
+      view.library.relayout();
+      rows()[0].querySelector('input[type=checkbox]').click();
+      body.scrollTop = body.scrollHeight;
+      await new Promise(resolve => setTimeout(resolve, 200));
+      if (body.scrollTop <= savedScroll) throw new Error('未能向下滚动');
+      if (!root.querySelector('[data-lib-page=next]:enabled')) throw new Error('无法翻到下一页');
+      const lastRow = Number(rows().at(-1).dataset.row);
+      root.querySelector('[data-lib-page=next]').click();
+      await new Promise(resolve => setTimeout(resolve, 200));
+      if (Number(rows()[0].dataset.row) !== lastRow + 1) throw new Error('分页序号不连续');
+      rows()[0].querySelector('input[type=checkbox]').click();
+      root.querySelector('[data-lib-page=prev]').click();
+      await new Promise(resolve => setTimeout(resolve, 200));
+      if (!rows()[0].querySelector('input[type=checkbox]').checked) throw new Error('翻回后首行勾选丢失');
+      const practiceText = root.querySelector('[data-practice]').textContent;
+      if (!practiceText.includes('2 题')) throw new Error('练习按钮未显示 2 题');
+    } finally {
+      root.querySelector('[data-batch-cancel]')?.click();
+      inner.style.paddingTop = savedPadding;
+      body.scrollTop = savedScroll;
+      view.library.relayout();
+      await new Promise(resolve => setTimeout(resolve, 200));
+    }
+    (await wait('[data-all]')).click();
     root.querySelector('[data-practice-pack]').click();
     const create = await wait('.mn-confirm-modal [data-confirm]');
     create.click();
@@ -977,30 +1010,79 @@ try {
       const numbers = text.match(/^### P[0-9]+/gm);
       if (numbers.length !== pack.items.length || numbers.some((number, index) => number !== '### P' + String(index + 1).padStart(2, '0'))) throw new Error('重练题号不连续');
     }
-    const openPack = async () => {
-      root.querySelector('[data-paper-marks]').click();
-      (await wait('.mn-practice-marks [data-pack]')).click();
-      return wait('.mn-practice-marks [data-save-marks]');
-    };
-    const save = await openPack();
-    if (!save.disabled) throw new Error('不能提交全部未做');
-    (await wait('.mn-practice-marks [name=mark-0][value=wrong]')).click();
-    save.click();
-    (await wait('.mn-confirm-modal [data-cancel]')).click();
-    if (view.state.attempts.length !== initial || save.disabled) throw new Error('取消后入账或丢失输入');
-    save.click();
+    if (root.querySelector('[data-paper-marks]')) throw new Error('旧回填入口仍可见');
+    (await wait('[data-generated] [data-start]')).click();
+    const save = await wait('[data-navigation] [data-submit]');
+    if (!save.disabled || root.querySelector('.mn-session-feedback, [data-session-judge]')) throw new Error('未答状态错误');
+    const input = root.querySelector('[data-lib-answer]');
+    if (input.type === 'radio') input.click();
+    else {
+      input.value = 'practice-input';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    const draftValue = input.value;
+    const controls = root.querySelector('[data-navigation]');
+    const originalWidth = controls.style.width;
+    try {
+      controls.style.width = '298px';
+      const numbers = controls.querySelectorAll('[data-number]');
+      if (numbers.length !== pack.items.length) throw new Error('题号导航缺少选题');
+      for (const group of controls.querySelectorAll('.mn-button-row')) {
+        if (group.scrollWidth > group.clientWidth + 1) throw new Error('窄屏按钮或题号被截断');
+      }
+    } finally {
+      controls.style.width = originalWidth;
+    }
+    if (root.querySelectorAll('[data-scope]').length !== 1) throw new Error('选卷器入口不唯一');
+    root.querySelector('[data-scope]').click();
+    (await wait('.suggestion-item [data-practice-scope]')).closest('.suggestion-item').click();
+    await wait('[data-navigation]');
+    if (root.querySelector('[data-lib-answer]:checked, input.mn-text-answer')?.value !== draftValue) throw new Error('重选当前卷丢失作答');
+    root.querySelector('[data-discard]').click();
+    const discardSave = await wait('.mn-confirm-modal [data-confirm]');
+    await view.practice.refresh();
+    discardSave.click();
+    if (discardSave.isConnected) throw new Error('重读后旧确认按钮未关闭');
+    if (root.querySelector('[data-lib-answer]:checked, input.mn-text-answer')?.value !== draftValue) throw new Error('重读后草稿丢失');
+    const pendingRefresh = view.practice.refresh();
+    root.querySelector('[data-discard]').click();
+    const lateDiscard = document.querySelector('.mn-confirm-modal [data-confirm]');
+    if (!lateDiscard) throw new Error('未打开放弃确认');
+    await pendingRefresh;
+    lateDiscard.click();
+    if (lateDiscard.isConnected) throw new Error('重读后旧确认按钮未关闭');
+    if (root.querySelector('[data-lib-answer]:checked, input.mn-text-answer')?.value !== draftValue) throw new Error('重读后草稿丢失');
+    root.querySelector('[data-filter=pending]').click();
+    root.querySelector('[data-submit]').click();
+    const cancelSubmit = await wait('.mn-confirm-modal [data-cancel]');
+    const summary = cancelSubmit.closest('.mn-confirm-modal').textContent;
+    if (!summary.includes('P01') || !summary.includes('1 题在当前筛选之外')) throw new Error('缺少跨筛选提交提示');
+    cancelSubmit.click();
+    if (view.state.attempts.length !== initial || root.querySelector('[data-submit]').disabled) throw new Error('取消后入账或丢失输入');
+    root.querySelector('[data-submit]').click();
     const confirm = await wait('.mn-confirm-modal [data-confirm]');
     confirm.click();
     confirm.click();
-    await view.store.load();
-    if (view.state.attempts.length !== initial + 1 || view.state.attempts.at(-1).practice_id !== pack.id) throw new Error('纸面成绩未准确记账');
-    await openPack();
-    const modal = document.querySelector('.mn-practice-marks');
-    if (!modal.textContent.includes('已回填：错') || modal.querySelector('[name=mark-0]') || !modal.querySelector('[name=mark-1]:checked')) throw new Error('已回填未锁定或未做状态丢失');
-    modal.mnModal.close();
+    await wait('[data-receipt]');
+    if (view.state.attempts.length !== initial + 1 || view.state.attempts.at(-1).practice_id !== pack.id
+      || view.state.attempts.at(-1).judge_mode !== 'auto') throw new Error('重练成绩未准确记账');
+    root.querySelector('[data-exit]').click();
+    root.querySelector('[data-scope]').click();
+    (await wait('.suggestion-item [data-practice-scope]')).closest('.suggestion-item').click();
+    await wait('[data-scope][title="' + pack.studentPath.split('/').pop().slice(0, -3) + '"]');
+    root.querySelector('[data-all]').click();
+    root.querySelector('[data-practice]').click();
+    await wait('.mn-library-answer-card .mn-session-feedback');
+    if (!root.querySelector('[data-lib-answer]').disabled) throw new Error('已交题未锁定');
+    root.querySelector('[data-exit]').click();
+    (await wait('[data-library-view=notebook]')).click();
+    (await wait('[data-scope]')).click();
+    (await wait('.suggestion-item [data-all-scope]')).closest('.suggestion-item').click();
+    if (!root.querySelector('[data-library-view=list].is-active')) throw new Error('返回笔记本未回到列表视图');
+    if (!root.querySelector('[data-row]') || root.querySelector('[data-practice]')) throw new Error('交卷后列表行状态错误');
     return 'PASS';
   })()`);
-  console.log('PASS 题库生成双卷、连续编号、回填取消与连点、重读锁定');
+  console.log('PASS 题库生成双卷、连续编号、重选当前卷并保护草稿、提交取消与连点、重读锁定');
 
   evaluate(`(async () => {
     const root = ${ACTIVE_ROOT};

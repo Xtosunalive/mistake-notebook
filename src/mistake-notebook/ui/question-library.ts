@@ -1,4 +1,8 @@
-import { App, FuzzySuggestModal, Notice } from "obsidian";
+import { App, Notice } from "obsidian";
+import { paperQuestionIds, practiceRows, type PracticeInspection } from "../domain/practice-package";
+import { practiceTitle, scopeButton, ScopePicker } from "./library-scope";
+import type { PracticeSession } from "./practice-session";
+import { renderPractice } from "./practice-answer";
 import type { TopicAnalysis } from "../adapters/topic-analysis";
 import { belongsTo, catalog, topicBranches, topics, UNCLASSIFIED } from "../domain/knowledge";
 import { tagQueueItems, type ReviewSessionItem } from "../domain/review-queue";
@@ -19,6 +23,7 @@ type Filter = keyof typeof filters;
 const ROW_METRICS: PageMetrics = { row: 73, rowNarrow: 112, reserve: 56 };
 
 interface LibraryActions extends AnswerActions {
+  reconcile: () => void;
   analysis: TopicAnalysis;
   hydrate: (root: HTMLElement) => void;
   manage: () => void;
@@ -27,20 +32,10 @@ interface LibraryActions extends AnswerActions {
   detail: (qid: string, paperId?: string) => void;
   toggleArchive: (qid: string, archived: boolean) => void;
   practice: (items: ReviewSessionItem[]) => void;
-  choosePaper: (id: string) => void;
+  choosePaper: (id: string) => boolean;
   createPracticePack: (scope: string, items: ReviewSessionItem[]) => Promise<PracticePackage>;
-  openPracticePacks: () => void;
-}
-
-class ScopePicker extends FuzzySuggestModal<string> {
-  constructor(app: App, private choices: Map<string, string>, private choose: (value: string) => void) {
-    super(app);
-    this.setPlaceholder("搜索卷子");
-  }
-
-  getItems() { return [...this.choices.keys()]; }
-  getItemText(key: string) { return this.choices.get(key) || key; }
-  onChooseItem(key: string) { this.choose(key); }
+  session: PracticeSession;
+  inspectPacks: () => Promise<PracticeInspection[]>;
 }
 
 export class QuestionLibrary {
@@ -73,10 +68,54 @@ export class QuestionLibrary {
     this.redraw?.();
   }
 
+  beforeLeave(app: App, proceed: () => void): void {
+    this.answers.beforeLeave(app, proceed);
+  }
+
   render(app: App, root: HTMLElement, state: NotebookState, paper: Paper | undefined, actions: LibraryActions): void {
     root.empty();
+    const { session } = actions;
+    const { pack, answering } = session;
     const notebookView = this.view === "notebook";
     const byPaper = Boolean(this.scopeId && paper?.id === this.scopeId);
+    const paperQuestions = paperQuestionIds(state);
+    const chooseScope = () => {
+      if (session.busy) return;
+      session.cancelSwitch();
+      const scope = this.scopeId;
+      const current = () => session.isActive && !session.busy && session.answering === answering
+        && this.scopeId === scope && session.pack?.id === pack?.id && root.isConnected && root.querySelector("[data-scope]");
+      new ScopePicker(app, {
+        state, counts: paperQuestions,
+        inspect: actions.inspectPacks, dirty: choice => session.hasDraft(choice),
+        reconcile: () => { if (current()) actions.reconcile(); },
+      }, choice => {
+        if (!current()) return;
+        if (choice.pack ? answering && choice.pack.id === pack?.id : !pack && choice.paperId === scope) return;
+        const select = () => {
+          if (!current()) return;
+          if (choice.pack) return void session.activate(choice.pack, Boolean(choice.draftOnly));
+          if (!actions.choosePaper(choice.paperId)) return;
+          session.reset();
+          this.scopeId = choice.paperId;
+          if (pack) {
+            this.view = "list";
+            this.open();
+          } else {
+            this.answers.reset();
+            this.pageState.page = 0;
+          }
+          actions.render();
+        };
+        if (answering) session.confirmLeave(select);
+        else this.beforeLeave(app, select);
+      }).open();
+    };
+    if (answering) {
+      this.redraw = null;
+      renderPractice(root, state, session, actions, chooseScope);
+      return;
+    }
     const tagList = [...new Set(catalog(state).flatMap(topicBranches))]
       .sort((left, right) => left.localeCompare(right, "zh-CN"));
     const hasUncat = state.questions.some(question => !topics(question.tags).length);
@@ -84,21 +123,24 @@ export class QuestionLibrary {
     if (this.path === UNCLASSIFIED && !hasUncat) this.path = "";
 
     const papers = new Map(state.papers.map(item => [item.id, item] as const));
-    const paperQuestions = new Map<string, Set<string>>();
     const questionPapers = new Map<string, string[]>();
-    const known = new Set(state.questions.map(question => question.qid));
     const links = new Map<string, { paperId: string; order: number }>();
     for (const link of state.paper_links) {
       const linkedPaper = papers.get(link.paper_id);
-      if (!linkedPaper || !known.has(link.qid)) continue;
-      if (!paperQuestions.has(link.paper_id)) paperQuestions.set(link.paper_id, new Set());
-      paperQuestions.get(link.paper_id).add(link.qid);
+      if (!linkedPaper || !paperQuestions.get(link.paper_id)?.has(link.qid)) continue;
       if (byPaper && link.paper_id !== paper?.id) continue;
       if (!questionPapers.has(link.qid)) questionPapers.set(link.qid, []);
       questionPapers.get(link.qid).push(linkedPaper.title);
       if (!links.has(link.qid)) links.set(link.qid, { paperId: link.paper_id, order: link.order });
     }
-    const scopeQuestions = state.questions
+    const ordered = pack ? practiceRows(state, pack) : [];
+    const selectable = ordered.filter(row => row.entry);
+    const numbers = new Map(ordered.map(row => [row.item.qid, row.heading]));
+    const scopeQuestions = pack ? selectable.map(({ item, entry, problem }) => {
+      links.set(item.qid, item);
+      questionPapers.set(item.qid, [`${entry.paper.title} Q${item.order}${problem ? "（已失效）" : ""}`]);
+      return entry.question;
+    }) : state.questions
       .filter(question => links.has(question.qid))
       .sort((left, right) => byPaper
         ? (links.get(left.qid)?.order || 0) - (links.get(right.qid)?.order || 0)
@@ -108,7 +150,7 @@ export class QuestionLibrary {
     const notebookQids = new Set(state.cards.filter(card => card.in_notebook).map(card => card.qid));
     const pending = scopeQuestions.filter(question => !topics(question.tags).length);
     const job = byPaper && paper ? actions.analysis.status(paper.id, pending) : null;
-    const numberFor = (question: Question) => byPaper
+    const numberFor = (question: Question) => pack ? numbers.get(question.qid) : byPaper
       ? `第 ${links.get(question.qid)?.order ?? 0} 题`
       : `#${question.question_no}`;
     const pointMatched = (question: Question) => !this.path
@@ -135,11 +177,11 @@ export class QuestionLibrary {
     };
 
     const top = root.createDiv({ cls: "mn-library-top" });
-    const scopeLabel = byPaper ? paper?.title || "全部卷子" : "全部卷子";
-    const scopeCount = scopeQuestions.length;
-    top.innerHTML = `<div class="mn-page-head mn-library-page-head"><h1>题库</h1><div class="mn-library-coverage">${actionButton({ label: "纸面回填", size: "sm", attrs: "data-paper-marks" })}${iconButton({ label: "新增题目", icon: "plus", attrs: "data-new-question" })}</div></div>
+    const scopeLabel = pack ? practiceTitle(pack) : byPaper ? paper?.title || "全部卷子" : "全部卷子";
+    const scopeCount = pack?.items.length ?? scopeQuestions.length;
+    top.innerHTML = `<div class="mn-page-head mn-library-page-head"><h1>题库</h1><div class="mn-library-coverage">${iconButton({ label: "新增题目", icon: "plus", attrs: "data-new-question" })}</div></div>
       <div class="mn-library-bar">
-        <button class="mn-scope-button" type="button" data-scope aria-label="选择卷子范围：${escapeHtml(scopeLabel)}" title="${escapeHtml(scopeLabel)}"><span class="mn-scope-name">${escapeHtml(scopeLabel)}</span><span class="mn-scope-count">${scopeCount} 题</span></button>
+        ${scopeButton(scopeLabel, scopeCount)}
         ${filterPopover({
           id: "mn-lib-filter",
           placeholder: "输入搜条件或知识点…",
@@ -165,11 +207,16 @@ export class QuestionLibrary {
           <button class="mn-text-seg-btn${notebookView ? " is-active" : ""}" type="button" aria-pressed="${notebookView}" data-library-view="notebook">错题作答<span class="mn-text-seg-count"></span></button>
         </div>
       </div>`;
-    top.querySelector<HTMLButtonElement>("[data-new-question]").onclick = () => actions.edit();
-    top.querySelector<HTMLButtonElement>("[data-paper-marks]").onclick = actions.openPracticePacks;
+    top.querySelector<HTMLButtonElement>("[data-new-question]").onclick = () => this.beforeLeave(app, () => actions.edit());
+    const missing = ordered.filter(row => !row.entry);
+    if (session.problem || missing.length) {
+      const notice = top.createDiv({ cls: "mn-operation-notice" });
+      notice.textContent = session.problem || missing.map(row => row.heading + " " + row.problem).join("、");
+      notice.insertAdjacentHTML("beforeend", actionButton({ label: "重新读取", attrs: "data-read" }));
+      notice.querySelector("button").onclick = () => void session.refresh();
+    }
     const bar = top.querySelector<HTMLElement>(".mn-library-bar");
     const appliedEl = top.querySelector<HTMLElement>("[data-applied]")!;
-    const scopeButton = top.querySelector<HTMLButtonElement>("[data-scope]")!;
     actions.hydrate(top);
 
     const panel = root.createDiv({ cls: "mn-library-panel" });
@@ -182,6 +229,7 @@ export class QuestionLibrary {
     const results = panel.querySelector<HTMLElement>("[data-results]");
     if (!anchor || !pop || !toggle || !popSearch || !popList || !results) return;
     const selected = new Set<string>();
+    if (notebookView) results.oninput = () => session.cancelPending();
     const syncSearch = bindLibrarySearch(bar, value => {
       this.query = value;
       this.pageState.page = 0;
@@ -237,7 +285,7 @@ export class QuestionLibrary {
       const hasFilter = appliedTags().length > 0 || Boolean(this.query.trim());
       const head = notebookView ? `<div class="mn-notebook-head mn-library-notebook-head"><span class="mn-page-meta">${escapeHtml(scopeLabel)} ${mistakes.length} 题</span>
         ${mistakes.length ? actionButton({ label: `练这些错题（${mistakes.length} 题）`, variant: "primary", attrs: "data-notebook-practice" }) : ""}</div>` : "";
-      if (!rows.length) {
+      if (!rows.length && (notebookView || hasFilter || !missing.length)) {
         const message = notebookView ? hasFilter ? "没找到符合的错题" : "这里没有错题了" : hasFilter ? "没有匹配的题目" : "暂无题目";
         results.innerHTML = head + emptyState(message, "", hasFilter ? actionButton({ label: "清除筛选", attrs: "data-lib-reset" }) : "");
         return;
@@ -253,13 +301,17 @@ export class QuestionLibrary {
         actions.hydrate(results);
         return;
       }
-      let slice = paginate(rows, this.pageState, results, ROW_METRICS);
+      const listed = missing.length && !hasFilter ? ordered.map(row => row.entry?.question ?? row) : rows;
+      // 按列表未滚动时的位置计算容量，避免翻页时因可用高度增加而退回上一页。
+      const scrollTop = results.closest<HTMLElement>(".mn-body")?.scrollTop ?? 0;
+      const rowMetrics = { ...ROW_METRICS, reserve: ROW_METRICS.reserve + scrollTop };
+      let slice = paginate(listed, this.pageState, results, rowMetrics);
       if (this.focusQid) {
         const index = rows.findIndex(question => question.qid === this.focusQid);
         this.focusQid = "";
         if (index >= 0) {
           this.pageState.page = Math.floor(index / this.pageState.size);
-          slice = paginate(rows, this.pageState, results, ROW_METRICS);
+          slice = paginate(listed, this.pageState, results, rowMetrics);
         }
       }
       const start = slice.page * slice.size;
@@ -283,6 +335,10 @@ export class QuestionLibrary {
         `,
         body: slice.items.map((question, offset) => {
           const index = start + offset;
+          if ("problem" in question) {
+            return `<div class="mn-library-row"><input type="checkbox" disabled aria-label="${question.heading} 已失效">
+              <span>${question.heading}　${escapeHtml(question.problem)}</span></div>`;
+          }
           const number = numberFor(question);
           const context = contextFor(question);
           const card = state.cards.find(entry => entry.qid === question.qid);
@@ -302,7 +358,8 @@ export class QuestionLibrary {
       results.innerHTML = practicePoint + table + batch;
       const all = results.querySelector<HTMLInputElement>("[data-all]");
       if (all) {
-        all.checked = selected.size === rows.length;
+        all.disabled = !rows.length;
+        all.checked = selected.size > 0 && selected.size === rows.length;
         all.indeterminate = selected.size > 0 && !all.checked;
         all.onchange = () => {
           selected.clear();
@@ -317,7 +374,14 @@ export class QuestionLibrary {
           draw();
           return;
         }
-        if (target.closest("[data-practice]")) actions.practice(practiceItems(picked));
+        if (target.closest("[data-practice]")) {
+          const items = practiceItems(picked);
+          const whole = pack && items.length === pack.items.length && items.every(({ qid, paperId }, index) =>
+            qid === pack.items[index].qid && paperId === pack.items[index].paperId);
+          if (whole) void session.activate(pack, true);
+          else actions.practice(items);
+          return;
+        }
         if (target.closest("[data-practice-pack]")) {
           const items = practiceItems(picked);
           new ConfirmActionModal(app, "生成重练卷？",
@@ -326,7 +390,17 @@ export class QuestionLibrary {
             const result = await actions.createPracticePack(scopeLabel, items);
             selected.clear();
             draw();
-            new Notice(`已生成 ${items.length} 题，可在题库「纸面回填」登记成绩。\n重练卷：${result.studentPath}\n重练解析卷：${result.answerPath}`, 10000);
+            if (!top.isConnected) return;
+            top.querySelector("[data-generated]")?.remove();
+            const receipt = top.createDiv({ cls: "mn-notebook-head" });
+            receipt.dataset.generated = "";
+            receipt.setAttribute("role", "status");
+            receipt.innerHTML = `<strong>已生成「${escapeHtml(practiceTitle(result))}」，选取 ${items.length} / ${scopeCount} 题</strong>
+              <div class="mn-button-row">${actionButton({ label: "打开重练卷", size: "sm", attrs: "data-student" })}
+              ${actionButton({ label: "开始作答", size: "sm", variant: "primary", attrs: "data-start" })}</div>`;
+            receipt.querySelector<HTMLButtonElement>("[data-student]").onclick = () => void session.openFile(result);
+            receipt.querySelector<HTMLButtonElement>("[data-start]").onclick = () => void session.activate(result, true);
+            top.scrollIntoView({ block: "nearest" });
           }).open();
           return;
         }
@@ -360,12 +434,12 @@ export class QuestionLibrary {
         }
         const row = target.closest<HTMLElement>("[data-row]");
         if (!row) return;
-        const question = rows[Number(row.dataset.row)];
-        if (!question) return;
+        const question = listed[Number(row.dataset.row)];
+        if (!question || "problem" in question) return;
         if (target.closest("[data-edit]")) actions.edit(question);
         if (target.closest("[data-card-archive]")) actions.toggleArchive(question.qid, true);
         if (target.closest("[data-card-restore]")) actions.toggleArchive(question.qid, false);
-        if (target.closest("[data-detail]")) actions.detail(question.qid, byPaper ? paper?.id : undefined);
+        if (target.closest("[data-detail]")) actions.detail(question.qid, pack || byPaper ? links.get(question.qid).paperId : undefined);
         if (target.matches('input[type="checkbox"]')) {
           if (selected.has(question.qid)) selected.delete(question.qid);
           else selected.add(question.qid);
@@ -475,25 +549,18 @@ export class QuestionLibrary {
     top.querySelectorAll<HTMLElement>("[data-library-view]").forEach(button => button.onclick = () => {
       const next = button.dataset.libraryView as QuestionLibrary["view"];
       if (this.view === next) return;
-      this.view = next;
-      this.pageState.page = 0;
-      this.focusQid = "";
-      this.answers.reset();
-      actions.render();
-      root.querySelector<HTMLElement>(`[data-library-view="${next}"]`)?.focus({ preventScroll: true });
+      this.beforeLeave(app, () => {
+        session.cancelPending();
+        this.view = next;
+        this.pageState.page = 0;
+        this.focusQid = "";
+        this.answers.reset();
+        actions.render();
+        root.querySelector<HTMLElement>(`[data-library-view="${next}"]`)?.focus({ preventScroll: true });
+      });
     });
 
-    const scopes = new Map<string, string>([["all", "全部卷子"]]);
-    state.papers.forEach(item => scopes.set(item.id, `${item.title}　${paperQuestions.get(item.id)?.size ?? 0} 题`));
-    scopeButton.onclick = () => new ScopePicker(app, scopes, key => {
-      const next = key === "all" ? "" : key;
-      if (this.scopeId === next) return;
-      this.scopeId = next;
-      this.answers.reset();
-      this.pageState.page = 0;
-      actions.choosePaper(next);
-      actions.render();
-    }).open();
+    top.querySelector<HTMLButtonElement>("[data-scope]").onclick = chooseScope;
 
     this.redraw = draw;
     draw();

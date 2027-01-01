@@ -27,7 +27,7 @@ const smokeScript = readFileSync(join(root, "tests/obsidian-ui-smoke.mjs"), "utf
 // 界面文案来源包含设置页与示例正文：示例会被原样贴进导入框并出现在预览表格里。
 const topicManager = ["topic-manager", "topic-questions"].map(name => readFileSync(join(sourceRoot, "ui", name + ".ts"), "utf8")).join("\n");
 const topicEditor = readFileSync(join(sourceRoot, "ui/topic-editor.ts"), "utf8");
-const library = ["question-library", "practice-marks", "library-answers", "library-search", "library-topics", "topic-suggestions", "question-editor", "topic-connection"].map(name => readFileSync(join(sourceRoot, "ui", name + ".ts"), "utf8")).join("\n");
+const library = ["question-library", "library-scope", "practice-session", "practice-answer", "library-answers", "library-search", "library-topics", "topic-suggestions", "question-editor", "topic-connection"].map(name => readFileSync(join(sourceRoot, "ui", name + ".ts"), "utf8")).join("\n");
 const backupPanel = readFileSync(join(sourceRoot, "ui/backup-panel.ts"), "utf8");
 const uiSource = [view, components, answerCard, modals, analysisCards, topicManager, topicEditor, library].join("\n");
 const uiTextSource = [uiSource, settings, settingsTab].join("\n");
@@ -1039,6 +1039,16 @@ test("UI/UX 第二步：题库一列、筛选与入口收口", () => {
   assert.match(library, /data-filter-clear/);
   assert.match(library, /data-filter-done/);
   assert.match(library, /data-scope/);
+  const store = readFileSync(join(sourceRoot, "adapters/store.ts"), "utf8");
+  assert.doesNotMatch(library + view + store, /data-paper-marks|PracticePicker|openPracticePacks|submitPracticeMarks/);
+  const practice = readFileSync(join(sourceRoot, "ui", "practice-answer.ts"), "utf8");
+  assert.match(practice, /return renderAnswerCard\(\{/);
+  assert.equal((library.match(/new ScopePicker\(/g) || []).length, 1);
+  assert.match(practice, /scopeButton\(/);
+  assert.match(practice, /bindAnswerCard\(host,/);
+  assert.doesNotMatch(practice, /data-lib-submit|data-lib-reveal|\.judge\(/);
+  assert.match(library, /session\.activate\(result, true\)/);
+  assert.match(library, /if \(whole\) void session\.activate\(pack, true\)/);
   assert.match(library, /data-search-toggle/);
   assert.match(library, /data-applied/);
   assert.match(library, /data-batch-manual/, "勾选题目后批量条应提供手动标注知识点");
@@ -1119,7 +1129,7 @@ test("UI/UX 第三步：分析页口径联动与全列表自适应分页", () =>
   assert.match(view, /bindCollapsibleCards\(this\.bodyEl, this\.collapsedCards, \(\) => \{[\s\S]*?this\.scheduleRelayout\(460\)/, "卡片折叠后重算当前页条数");
   assert.match(view, /const slice = paginate\(rows, this\.homePager, list, \{ row: 75, rowNarrow: 98, reserve: 56 \}\)/, "今日复习列表自适应分页");
   assert.match(view, /pagerHtml\("data-home-page", slice\)/, "今日复习列表显示分页条");
-  assert.match(chip, /paginate\(rows, this\.pageState, results, ROW_METRICS\)/, "题库列表自适应分页");
+  assert.match(chip, /paginate\(listed, this\.pageState, results, rowMetrics\)/, "题库列表自适应分页");
   assert.match(chip, /this\.answers\.metrics[\s\S]*?paginate\(rows, this\.pageState, results, metrics\)/, "错题作答独立计算折叠后的分页");
   assert.match(chip, /pagerHtml\("data-lib-page", slice\)/, "题库列表显示分页条");
   assert.doesNotMatch(chip, /显示更多|data-more|private limit/, "题库不再用固定 50 条显示更多");

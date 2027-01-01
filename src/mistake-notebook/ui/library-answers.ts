@@ -1,4 +1,5 @@
-import { Notice } from "obsidian";
+import { type App, Notice } from "obsidian";
+import { ConfirmActionModal } from "./modals";
 import { answerGroup, bindAnswerCard, renderAnswerCard } from "./answer-card";
 import { topics } from "../domain/knowledge";
 import type { Attempt, Question } from "../types";
@@ -33,6 +34,17 @@ export class LibraryAnswers {
 
   submitted(qid: string): boolean {
     return Boolean(this.drafts.get(qid)?.attempt);
+  }
+
+  beforeLeave(app: App, proceed: () => void): void {
+    const pending = [...this.drafts.values()].filter(draft => !draft.attempt && draft.value.trim());
+    if (pending.some(draft => draft.saving)) {
+      new Notice("正在提交答案，请稍后再试。");
+      return;
+    }
+    if (!pending.length) return proceed();
+    new ConfirmActionModal(app, "离开错题作答？",
+      `有 ${pending.length} 题尚未提交。离开会清除这些输入。`, "放弃输入并离开", proceed, true).open();
   }
 
   reset(): void {
