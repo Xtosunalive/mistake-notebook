@@ -4,7 +4,7 @@ import { UNCLASSIFIED } from "../domain/knowledge";
 import { t } from "../i18n";
 import { escapeHtml, questionDisplayTitle } from "../utils";
 import { actionButton } from "./components";
-import { pagerHtml, paginate, pagerStep } from "./paging";
+import { applyPagerClick, pagerHtml, paginate } from "./paging";
 import { topicPaperRows } from "./topic-papers";
 
 interface TopicActions {
@@ -32,9 +32,7 @@ export class TopicQuestions {
     this.list = pane.createDiv({ cls: "mn-topic-list" });
     this.pager = pane.createDiv({ cls: "mn-topic-pager" });
     this.pager.onclick = event => {
-      const step = pagerStep(event, "data-topic-page");
-      if (!step) return;
-      this.pageState.page += step;
+      if (!applyPagerClick(event, "data-topic-page", this.pageState)) return;
       this.renderPage();
       this.list.scrollTop = 0;
     };

@@ -9,7 +9,7 @@ import type { NotebookState } from "../types";
 import { getLocale, t } from "../i18n";
 import { addDays, escapeHtml, questionDisplayTitle } from "../utils";
 import { collapsibleCard, iconButton, searchBox, taskRow } from "./components";
-import { pagerHtml, paginate, pagerStep, type PageMetrics, type PageState } from "./paging";
+import { applyPagerClick, pagerHtml, paginate, type PageMetrics, type PageState } from "./paging";
 
 interface CardContext {
   state: NotebookState;
@@ -243,11 +243,7 @@ export class AnalysisCards {
         return;
       }
       if (analysisTagPractice) actions.practice(tagQueueItems(state, analysisTagPractice));
-      const step = pagerStep(event, "data-analysis-tag-page");
-      if (step) {
-        this.tagState.page += step;
-        render();
-      }
+      if (applyPagerClick(event, "data-analysis-tag-page", this.tagState)) render();
     });
     render();
   }
@@ -332,11 +328,7 @@ export class AnalysisCards {
         actions.practice(priorityQueueItems(state, this.bucket, today));
         return;
       }
-      const step = pagerStep(event, "data-priority-page");
-      if (step) {
-        this.priorityState.page += step;
-        render();
-      }
+      if (applyPagerClick(event, "data-priority-page", this.priorityState)) render();
     });
     updateBucket();
   }
