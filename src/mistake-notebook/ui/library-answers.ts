@@ -11,6 +11,7 @@ import type { PageMetrics, PageState } from "./paging";
 export interface AnswerActions {
   collapsed: Set<string>;
   answer: (question: Question, paperId: string, answer: string) => Promise<Attempt>;
+  judge?: (question: Question, paperId: string, correct: boolean, answer: string) => Promise<Attempt>;
   history: (qid: string) => void;
   learn: (question: Question, attempt: Attempt, tag: string) => void;
   render: () => void;
@@ -66,10 +67,19 @@ export class LibraryAnswers {
     const qid = escapeHtml(question.qid);
     const draft: Draft = this.drafts.get(question.qid) ?? { value: "" };
     const attempt = draft.attempt;
-    const submit = actionButton({ label: draft.saving ? "提交中…" : "提交答案", variant: "primary",
-      attrs: `data-lib-submit="${qid}"${draft.value.trim() && !draft.saving && !attempt ? "" : " disabled"}` });
-    const reveal = !draft.attempt && question.explain
-      ? actionButton({ label: "解析", variant: "subtle", attrs: `data-lib-reveal="${qid}"` })
+    const subjective = question.type === "subjective";
+    const submit = subjective
+      ? (!attempt
+          ? `${actionButton({ label: "答对了", variant: "subtle", className: "mn-correct-button", attrs: `data-lib-judge="true" data-lib-qid="${qid}"${draft.saving ? " disabled" : ""}` })}${actionButton({ label: "答错了", variant: "subtle", className: "mn-wrong-button", attrs: `data-lib-judge="false" data-lib-qid="${qid}"${draft.saving ? " disabled" : ""}` })}`
+          : "")
+      : actionButton({ label: draft.saving ? "提交中…" : "提交答案", variant: "primary",
+          attrs: `data-lib-submit="${qid}"${draft.value.trim() && !draft.saving && !attempt ? "" : " disabled"}` });
+    const reveal = !draft.attempt
+      ? subjective
+        ? actionButton({ label: "查看参考答案", variant: "subtle", attrs: `data-lib-reveal="${qid}"` })
+        : question.explain
+          ? actionButton({ label: "解析", variant: "subtle", attrs: `data-lib-reveal="${qid}"` })
+          : ""
       : "";
     const result = attempt ? {
       answer: attempt.student_answer,
@@ -108,8 +118,25 @@ export class LibraryAnswers {
       const draft = this.drafts.get(question.qid);
       if (button.dataset.libLearn && draft?.attempt) return actions.learn(question, draft.attempt, button.dataset.libLearn);
       if (button.dataset.libReveal && !draft?.attempt) {
-        this.revealed.add(question.qid);
+        if (this.revealed.has(question.qid)) this.revealed.delete(question.qid);
+        else this.revealed.add(question.qid);
         return actions.render();
+      }
+      if (button.dataset.libJudge && actions.judge && !draft?.saving && !draft?.attempt) {
+        const current = draft ?? { value: "" };
+        this.drafts.set(question.qid, current);
+        current.saving = true;
+        button.disabled = true;
+        card.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea").forEach(input => input.disabled = true);
+        try {
+          current.attempt = await actions.judge(question, paperFor(question.qid), button.dataset.libJudge === "true", current.value.trim());
+        } catch (error) {
+          new Notice(error instanceof Error ? error.message : String(error));
+        } finally {
+          current.saving = false;
+          actions.render();
+        }
+        return;
       }
       if (!button.dataset.libSubmit || !draft?.value.trim() || draft.saving || draft.attempt) return;
       draft.saving = true;

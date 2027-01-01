@@ -25,6 +25,7 @@ import { PracticeSession } from "./ui/practice-session";
 import { QuestionEditor } from "./ui/question-editor";
 import { AnalysisCards } from "./ui/analysis-cards";
 import { applyPagerClick, pagerHtml, paginate, type PageState } from "./ui/paging";
+import { hydrateRichImages } from "./ui/rich-text";
 import { mountAnswerTrendChart, trendDescription, type TrendMetric } from "./ui/analysis-chart";
 import type { AnswerTrendChart } from "./ui/analysis-chart";
 import { MistakeNotebookStore } from "./adapters/store";
@@ -149,6 +150,7 @@ export class MistakeNotebookView extends ItemView {
   private importFormat: "text" | "json" = "text";
   private importStep: 1 | 2 | 3 = 1;
   private reviewActionRevision = 0;
+  private reviewRevealedQid = "";
   private scanError = "";
   private bankStatus: QueueFilter = "review";
   private bankTag = "all";
@@ -838,13 +840,14 @@ export class MistakeNotebookView extends ItemView {
     this.hydrateIcons();
   }
 
-  /** 渲染后统一把 data-icon 交给 Obsidian setIcon（lucide 图标集）。 */
+  /** 渲染后统一把 data-icon 交给 Obsidian setIcon（lucide 图标集），并解析内联图片。 */
   private hydrateIcons(root = this.rootEl): void {
     if (!root) return;
     root.querySelectorAll<HTMLElement>("[data-icon]").forEach((element) => {
       const icon = element.dataset.icon;
       if (icon) setIcon(element, icon);
     });
+    hydrateRichImages(root, this.app);
   }
 
   /** 开始今日复习；不传 items 时优先续播已暂停会话，否则启动全量待复习队列。 */
@@ -1188,12 +1191,17 @@ export class MistakeNotebookView extends ItemView {
       : "";
     const enterHint = `<span class="mn-session-hint-group"><kbd class="mn-kbd">⏎</kbd><span>${submitted ? (extra ? t("返回") : isLast ? t("完成") : t("下一题")) : t("提交")}</span></span>`;
     const escHint = `<span class="mn-session-hint-group"><kbd class="mn-kbd">Esc</kbd><span>${extra ? t("返回") : t("结束")}</span></span>`;
+    const subjective = question.type === "subjective";
+    const revealed = subjective && this.reviewRevealedQid === question.qid;
+    const revealControl = subjective
+      ? actionButton({ label: revealed ? t("隐藏参考答案") : t("查看参考答案"), variant: "subtle", attrs: "data-session-reveal" })
+      : "";
     const masteredControl = extra || !card || card.status === "mastered"
       ? ""
       : actionButton({ label: t("已掌握"), variant: "subtle", attrs: "data-session-master" });
     const actionButtons = submitted
       ? actionButton({ label: nextLabel, variant: "primary", attrs: extra ? "data-session-return" : "data-session-next" })
-      : `${actionButton({ label: t("标记答对"), variant: "subtle", className: "mn-correct-button", attrs: 'data-session-judge="true"' })}${actionButton({ label: t("标记答错"), variant: "subtle", className: "mn-wrong-button", attrs: 'data-session-judge="false"' })}${actionButton({ label: t("跳过本题"), variant: "subtle", attrs: "data-session-skip" })}${masteredControl}${actionButton({ label: t("提交答案"), variant: "primary", attrs: "data-session-submit" })}`;
+      : `${revealControl}${actionButton({ label: t("标记答对"), variant: "subtle", className: "mn-correct-button", attrs: 'data-session-judge="true"' })}${actionButton({ label: t("标记答错"), variant: "subtle", className: "mn-wrong-button", attrs: 'data-session-judge="false"' })}${actionButton({ label: t("跳过本题"), variant: "subtle", attrs: "data-session-skip" })}${masteredControl}${subjective ? "" : actionButton({ label: t("提交答案"), variant: "primary", attrs: "data-session-submit" })}`;
     const sessionActions = `<div class="mn-session-actions has-hint"><div class="mn-session-hint">${submitted ? "" : choiceHint}${enterHint}${escHint}</div><div class="mn-session-action-group">${actionButtons}</div></div>`;
 
     const attemptId = submitted && !result ? this.reviewSession.attemptId : undefined;
@@ -1214,6 +1222,7 @@ export class MistakeNotebookView extends ItemView {
       question,
       groupName: this.reviewGroup,
       value: answer,
+      reveal: revealed,
       header: {
         kind: "review",
         source: paper ? t("{title}　卷内第 {order} 题", { title: paper.title, order: source.order }) : "",
@@ -1254,6 +1263,11 @@ export class MistakeNotebookView extends ItemView {
       this.draftTimer = window.setTimeout(() => this.persistActiveSession(), 180);
     }, () => this.submitDraftReviewAnswer(question));
     this.bindOne("[data-session-submit]", "click", () => this.submitDraftReviewAnswer(question));
+    this.bindOne("[data-session-reveal]", "click", () => {
+      this.reviewRevealedQid = this.reviewRevealedQid === question.qid ? "" : question.qid;
+      this.renderReviewSession();
+      this.hydrateIcons();
+    });
     this.bind("[data-session-judge]", "click", (element) => {
       const isCorrect = element.dataset.sessionJudge === "true";
       const submittedAnswer = this.reviewSession?.drafts[question.qid] || (isCorrect ? "[独立勾对]" : "[独立勾错]");
@@ -2274,6 +2288,13 @@ export class MistakeNotebookView extends ItemView {
         const result = gradeAnswer(question, answer);
         if (result.skipped) throw new Error(t("先填写答案再提交"));
         const attempt = await this.store.judge(question.qid, paperId, result.ok, answer, "auto");
+        void this.refreshDataFingerprint();
+        return attempt;
+      },
+      judge: async (question, paperId, correct, answer) => {
+        if (folder !== this.store.dataFolder || !this.rootEl || this.question(question.qid) !== question) throw new Error(t("题库已更新，请重新打开"));
+        const recorded = answer || (correct ? "[独立勾对]" : "[独立勾错]");
+        const attempt = await this.store.judge(question.qid, paperId, correct, recorded, "manual_mark");
         void this.refreshDataFingerprint();
         return attempt;
       },

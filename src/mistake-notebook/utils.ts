@@ -237,7 +237,7 @@ export function formatTime(timestamp: string): string {
 }
 
 export function typeLabel(type: string): string {
-  return { single_choice: t("单选"), fill_blank: t("填空"), spelling: t("拼写") }[type] || type;
+  return { single_choice: t("单选"), fill_blank: t("填空"), spelling: t("拼写"), subjective: t("主观题") }[type] || type;
 }
 
 export function statusLabel(status: string): string {

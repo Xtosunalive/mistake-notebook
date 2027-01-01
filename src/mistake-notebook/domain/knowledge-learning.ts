@@ -524,3 +524,61 @@ export function planKnowledgeChangeNotes(
   }
   return conflicts;
 }
+
+/** 基于当前知识点下的错题与作答记录构造 AI 讲解与避坑总结 Prompt。 */
+export function buildTopicGuidePrompt(
+  state: NotebookState,
+  tag: string,
+  locale: "zh" | "en" | "ko" = "zh",
+): { prompt: string; questionCount: number } {
+  const matched = state.questions.filter((question) => questionInTopic(question, tag));
+  if (!matched.length) return { prompt: "", questionCount: 0 };
+  const wrongByQid = new Map<string, Attempt>();
+  for (const attempt of state.attempts) {
+    if (attempt.is_correct) continue;
+    const prev = wrongByQid.get(attempt.qid);
+    if (!prev || attempt.timestamp > prev.timestamp) wrongByQid.set(attempt.qid, attempt);
+  }
+  const ordered = [...matched].sort((left, right) =>
+    Number(wrongByQid.has(right.qid)) - Number(wrongByQid.has(left.qid))
+    || left.question_no - right.question_no,
+  ).slice(0, 12);
+  const samples = ordered.map((question, index) => {
+    const wrong = wrongByQid.get(question.qid);
+    const causes = wrong ? (state.knowledge.causes[wrong.attempt_id] ?? []) : [];
+    const lines = [
+      `${index + 1}. Stem: ${question.stem}`,
+      question.options.length ? `   Options: ${question.options.join(" | ")}` : "",
+      `   Answer: ${question.answer}`,
+      question.explain ? `   Explanation: ${question.explain}` : "",
+      wrong ? `   My wrong answer: ${wrong.student_answer}` : "",
+      causes.length ? `   Recorded causes: ${causes.join(", ")}` : "",
+    ].filter(Boolean);
+    return lines.join("\n");
+  }).join("\n\n");
+  const langInstruction = locale === "en"
+    ? "Write in concise, clear English Markdown."
+    : locale === "ko"
+      ? "간결하고 명확한 한국어 Markdown으로 작성하세요."
+      : "请用简洁清晰的中文 Markdown 输出。";
+  const prompt = [
+    `Topic: ${tag}`,
+    langInstruction,
+    "Based on the learner's questions and mistakes below, produce a study guide with 3 sections:",
+    "1. Core Concept (key rule / mental model)",
+    "2. Common Pitfalls (why these mistakes happen and how to avoid them)",
+    "3. Step-by-Step Checklist (short repeatable steps when solving similar problems)",
+    "Do not invent unrelated topics. Keep it practical and concise.",
+    "",
+    samples,
+  ].join("\n");
+  return { prompt, questionCount: ordered.length };
+}
+
+/** 将 AI 生成的讲解与避坑总结安全追加到知识点笔记末尾，绝不覆盖用户原有正文。 */
+export function appendGuideToNote(existing: string, guide: string, date: string, heading = "AI 错题讲解与避坑总结"): string {
+  const base = existing.trimEnd();
+  const body = guide.trim();
+  if (!body) return existing;
+  return `${base}\n\n## ${heading}（${date}）\n\n${body}\n`;
+}

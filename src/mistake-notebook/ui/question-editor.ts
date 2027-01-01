@@ -21,7 +21,8 @@ export class QuestionEditor extends AppModal {
       body: `<p class="mn-topic-hint">${escapeHtml(q ? t("修改会同步到所有关联卷子的错题本。原卷和历史成绩保留。") : t("保存时会创建一份单题卷。"))}</p>
         ${field("stem", t("题干"), q?.stem, 2)}
         ${field("options", t("选项（每行一个，非选择题留空）"), q?.options.join("\n"), 3)}
-        ${field("answer", t("标准答案"), q?.answer)}
+        <label class="mn-confirm-option"><input type="checkbox" name="subjective"${q?.type === "subjective" ? " checked" : ""}><span>${escapeHtml(t("作为主观自评题（查看参考答案后自判对错）"))}</span></label>
+        ${field("answer", t("标准答案"), q?.answer, q?.type === "subjective" ? 2 : 1)}
         ${field("explain", t("解析"), q?.explain, 2)}
         ${field("tags", t("知识点，用 / 分层，多个用逗号分隔"), topics(q?.tags ?? []).join("，"))}`,
       footer: actionButton({ label: "取消", attrs: "data-cancel" }) + actionButton({ label: "保存", variant: "primary", attrs: "data-save" }),
@@ -32,8 +33,15 @@ export class QuestionEditor extends AppModal {
     submit.onclick = async () => {
       submit.disabled = true;
       try {
-        await this.save({ stem: value("stem"), answer: value("answer"), explain: value("explain"),
-          options: value("options").split("\n"), tags: value("tags").split(/[,，]/).map(tag => tag.trim()).filter(Boolean) });
+        const subjective = Boolean(this.contentEl.querySelector<HTMLInputElement>('[name="subjective"]')?.checked);
+        await this.save({
+          stem: value("stem"),
+          answer: value("answer"),
+          explain: value("explain"),
+          options: value("options").split("\n"),
+          tags: value("tags").split(/[,，]/).map(tag => tag.trim()).filter(Boolean),
+          type: subjective ? "subjective" : undefined,
+        });
         this.close();
       } catch (error) {
         new Notice(error.message);
