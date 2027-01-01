@@ -462,7 +462,7 @@ test("学习分析只保留成效、诊断与行动，复盘错题库只放错�
   assert.doesNotMatch(allCss, /\.mn-analysis-tag-bar/, "知识点条形图相关样式应清理干净");
 
   // 第二步：开始复习移标题行右上角，筛选收进筛选弹层（知识点树 + 搜索 + 已选标签 + 计数）。
-  assert.match(home, /mn-home-head[\s\S]*?data-home-primary/, "开始复习应位于今日复习标题行右上角");
+  assert.match(view, /mn-nav-import[\s\S]*?mn-nav-review[\s\S]*?data-home-primary/, "开始复习应位于顶栏导入卷子按钮右侧");
   assert.match(home, /filterPopover\(\{[\s\S]*?id: "mn-home-filter"/, "今日复习缺少筛选弹层入口");
   assert.match(home, /data-home-applied/, "筛选弹层缺少已选小标签容器");
   assert.match(home, /data-home-point/, "筛选弹层缺少知识点树选项");
@@ -608,7 +608,7 @@ test("今日复习合并错题队列，只保留主入口和文件契约", () =>
   assert.doesNotMatch(home, /mn-home-hero|mn-home-kicker|今天先完成待复习题/, "首页大卡片应删除，只保留开始复习按钮");
   assert.match(home, /mn-text-seg/, "首页缺少下划线状态页签");
   assert.match(home, /filterPopover\(\{[\s\S]*?id: "mn-home-filter"/, "首页缺少筛选弹层");
-  assert.match(home, /class="mn-home-head"[\s\S]*?data-home-primary/, "开始复习按钮应位于今日复习操作行右上角");
+  assert.match(view, /class="mn-header-actions"[\s\S]*?mn-nav-import[\s\S]*?data-home-primary/, "开始复习按钮应位于顶栏导入卷子右侧");
   assert.doesNotMatch(home, /mn-home-title|今日复习<\/h2>/, "今日复习页不再重复渲染页名标题，页名由主导航承担");
   assert.doesNotMatch(css.get("components.css"), /\.mn-home-title\b/, "重复页名标题的样式应整链清理");
   const bankCard = home.slice(home.indexOf('id: "home-bank"'), home.indexOf('id: "home-bank"') + 320);
@@ -794,7 +794,7 @@ test("首页入口一致与直达练习：默认待复习、搜索、设置收�
   assert.match(home, /filterQueueRows\(this\.state, this\.bankStatus, "all", this\.bankQuery, index\)/, "首页列表必须走统一队列筛选");
   assert.match(home, /belongsTo\(tag, this\.bankTag\)/, "首页知识点筛选需按层级匹配");
   assert.match(home, /itemsForRows\(this\.state, rows, index\)/, "首页开始复习必须使用当前可见列表");
-  assert.match(home, /开始复习（(?:\$\{startCount\}|\{count\}) 题）/, "首页主按钮必须标明当前题数");
+  assert.match(view, /开始复习（(?:\$\{startCount\}|\{count\}) 题）/, "开始复习主按钮必须标明当前题数");
   assert.match(home, /filterPopover\(\{/, "首页题干搜索应收在筛选弹层里");
   assert.match(home, /data-home-search-clear/, "筛选无结果缺少清空入口");
   assert.match(home, /待复习[\s\S]*巩固中[\s\S]*多次答错[\s\S]*已掌握[\s\S]*已归档/, "首页状态页签文案未统一为短名词");
@@ -840,7 +840,7 @@ test("删除恢复登记有显式入口、危险确认和只按条合并契约",
   assert.match(domainDeletion, /不能覆盖|不覆盖|占用/, "冲突必须明示");
   assert.match(transaction, /"deletion_registry"/, "删除登记必须纳入事务恢复");
   assert.match(transaction, /删除恢复登记/, "保存回执必须写明删除登记范围");
-  assert.match(store, /async removeDeletedPaper\(path: string, paperId: string, sourceVersion = ""\)/, "删除登记缺少来源版本");
+  assert.match(store, /async removeDeletedPaper\(path: string, paperId: string, sourceVersion = ""(?:, pruneOrphans = false)?\)/, "删除登记缺少来源版本");
   assert.match(store, /async restoreDeletedPaper\(record: DeletedPaperRecord\)/, "缺少显式恢复入口");
   assert.match(store, /plan\.valid[\s\S]*throw new Error\(plan\.error\)/, "恢复前必须阻断无效预检");
   assert.match(store, /records\.filter\(item => item\.paper\.id !== record\.paper\.id\)/, "恢复后应按条移除登记");
@@ -850,7 +850,7 @@ test("删除恢复登记有显式入口、危险确认和只按条合并契约",
   assert.match(view, /恢复「(?:\$\{record\.paper\.title\}|\{title\})」？/, "恢复必须危险确认");
   assert.match(view, /不覆盖任何冲突内容/, "确认文案必须写明冲突保护");
   assert.match(view, /deletion_registry\.json/, "数据指纹应跟踪恢复登记");
-  assert.match(main, /removeDeletedPaper\(path, paper\.id, this\.manifest\.version\)/, "删除登记必须记录插件版本");
+  assert.match(main, /removeDeletedPaper\(path, paper\.id, this\.manifest\.version(?:, Boolean\(pruneOrphans\))?\)/, "删除登记必须记录插件版本");
   assert.match(css.get("review.css"), /\.mn-deletion-item \{/, "恢复列表缺少样式");
 });
 
@@ -992,7 +992,7 @@ test("会话控制与完成闭环：跳过、暂停续播、完成汇总与手�
   assert.match(home, /data-home-resume/, "首页缺少继续复习主按钮");
   assert.match(home, /继续复习（第 (?:\$\{paused\.index \+ 1\} \/ \$\{paused\.items\.length\}|\{current\} \/ \{total\}) 题）/, "续播按钮需要标明进度");
   assert.match(home, /data-home-discard/, "首页缺少放弃本轮入口");
-  assert.match(home, /variant: this\.pausedSession \? "subtle" : "primary"/, "存在暂停快照时列表标头开始复习需降级为次级按钮");
+  assert.match(view, /const subtle = Boolean\(this\.pausedSession\);[\s\S]*?classList\.toggle\("mn-subtle", subtle\)/, "存在暂停快照时顶栏开始复习需降级为次级按钮");
   assert.match(view, /放弃上次复习并开始？/, "有暂停快照时直接开始新复习需要先确认");
   assert.match(view, /private confirmDiscardPausedSession\(\): void/, "放弃本轮需要确认流程");
   assert.match(view, /if \(tab === "import"\) this\.importStep = 1;[\s\S]*?this\.render\(\);\s*\}\s*\n\s*private confirmDiscardPausedSession/, "暂停后切到导入页应回到导入首页");

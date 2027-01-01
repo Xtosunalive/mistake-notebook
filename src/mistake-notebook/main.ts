@@ -41,10 +41,13 @@ export default class MistakeNotebookPlugin extends Plugin {
       const folder = this.store.dataFolder;
       new ConfirmActionModal(this.app, t("清理已删除的原卷？"),
         t("找不到「{title}」。可先在数据文件页复制备份。清理将移除卷子和仅属于这份卷子的题目；作答历史会保留，可在数据文件页清理。若正在同步或移动，请取消。", { title: paper.title }),
-        t("清理卷子"), () => {
+        t("清理卷子"), (pruneOrphans) => {
           if (this.store.dataFolder !== folder) return;
-          return this.store.removeDeletedPaper(path, paper.id, this.manifest.version);
-        }, true).open();
+          return this.store.removeDeletedPaper(path, paper.id, this.manifest.version, Boolean(pruneOrphans));
+        }, true, {
+          label: t("同时清理仅属于这份卷子的历史作答（清空学习分析中的残留记录）"),
+          checked: true,
+        }).open();
     }));
     this.registerView(VIEW_TYPE_MISTAKE_NOTEBOOK, (leaf) => new MistakeNotebookView(leaf, this.store, this.manifest.version));
 

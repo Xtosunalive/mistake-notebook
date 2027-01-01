@@ -304,17 +304,21 @@ export class ConfirmActionModal extends AppModal {
     private title: string,
     private detail: string,
     private confirmLabel: string,
-    private onConfirm: () => void | Promise<void>,
+    private onConfirm: (checked?: boolean) => void | Promise<void>,
     private destructive = false,
+    private option?: { label: string; checked?: boolean },
   ) {
     super(app, { size: "sm", className: "mn-confirm-modal" });
   }
 
   onOpen(): void {
     const confirmText = escapeHtml(tx(this.confirmLabel));
+    const optionHtml = this.option
+      ? `<label class="mn-confirm-option"><input type="checkbox" data-confirm-option${this.option.checked ? " checked" : ""}><span>${escapeHtml(tx(this.option.label))}</span></label>`
+      : "";
     this.setFrame({
       header: `<h2 class="mn-app-modal-title">${escapeHtml(tx(this.title))}</h2>`,
-      body: `<p class="mn-confirm-detail">${escapeHtml(tx(this.detail))}</p><p class="mn-confirm-status" data-confirm-status role="status" aria-live="polite" hidden></p>`,
+      body: `<p class="mn-confirm-detail">${escapeHtml(tx(this.detail))}</p>${optionHtml}<p class="mn-confirm-status" data-confirm-status role="status" aria-live="polite" hidden></p>`,
       footer: `<div class="mn-modal-actions">${actionButton({ label: "取消", variant: "subtle", attrs: "data-cancel" })}${actionButton({ label: confirmText, variant: this.destructive ? "danger" : "primary", attrs: "data-confirm" })}</div>`,
     });
     this.contentEl.querySelector("[data-cancel]")?.addEventListener("click", () => this.close());
@@ -334,12 +338,14 @@ export class ConfirmActionModal extends AppModal {
     const status = this.contentEl.querySelector<HTMLElement>("[data-confirm-status]");
     const cancelButton = this.contentEl.querySelector<HTMLButtonElement>("[data-cancel]");
     const confirmButton = this.contentEl.querySelector<HTMLButtonElement>("[data-confirm]");
+    const optionInput = this.contentEl.querySelector<HTMLInputElement>("[data-confirm-option]");
     const confirmText = confirmButton?.querySelector<HTMLElement>("span:last-child");
     const failed = (error: unknown) => {
       this.busy = false;
       this.contentEl.setAttribute("aria-busy", "false");
       cancelButton?.removeAttribute("disabled");
       confirmButton?.removeAttribute("disabled");
+      optionInput?.removeAttribute("disabled");
       if (confirmText) confirmText.textContent = tx(this.confirmLabel);
       if (status) {
         status.classList.add("is-error");
@@ -350,6 +356,7 @@ export class ConfirmActionModal extends AppModal {
     this.contentEl.setAttribute("aria-busy", "true");
     cancelButton?.setAttribute("disabled", "");
     confirmButton?.setAttribute("disabled", "");
+    optionInput?.setAttribute("disabled", "");
     if (confirmText) confirmText.textContent = t("正在执行…");
     if (status) {
       status.classList.remove("is-error");
@@ -357,7 +364,8 @@ export class ConfirmActionModal extends AppModal {
       status.hidden = false;
     }
     try {
-      await this.onConfirm();
+      if (optionInput) await this.onConfirm(optionInput.checked);
+      else await this.onConfirm();
       this.busy = false;
       super.close();
     } catch (error) {
