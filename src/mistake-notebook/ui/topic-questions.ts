@@ -1,7 +1,8 @@
 import { setIcon } from "obsidian";
 import type { NotebookState, Question } from "../types";
 import { UNCLASSIFIED } from "../domain/knowledge";
-import { questionDisplayTitle } from "../utils";
+import { t } from "../i18n";
+import { escapeHtml, questionDisplayTitle } from "../utils";
 import { actionButton } from "./components";
 import { pagerHtml, paginate, pagerStep } from "./paging";
 import { topicPaperRows } from "./topic-papers";
@@ -41,7 +42,7 @@ export class TopicQuestions {
     this.toggle.disabled = !this.rows.length;
     this.toggle.onclick = () => this.setMulti(!this.multi);
     this.batch = pane.createDiv({ cls: "mn-topic-batch" });
-    this.batch.innerHTML = `<label class="mn-topic-all"><input type="checkbox" data-select-all>全选</label>
+    this.batch.innerHTML = `<label class="mn-topic-all"><input type="checkbox" data-select-all>${escapeHtml(t("全选"))}</label>
       <span class="mn-topic-selected" role="status"></span>
       ${this.path && this.path !== UNCLASSIFIED ? actionButton({ label: "移出分类", attrs: "data-unlink" }) : ""}
       ${actionButton({ label: "关联知识点", variant: "primary", attrs: "data-link" })}`;
@@ -70,7 +71,7 @@ export class TopicQuestions {
     if (!multi) this.selected.clear();
     this.batch.hidden = !multi;
     this.toggle.setAttribute("aria-pressed", String(multi));
-    this.toggle.lastElementChild.textContent = multi ? "取消" : "多选";
+    this.toggle.lastElementChild.textContent = multi ? t("取消") : t("多选");
     this.renderPage();
     this.updateSelection();
   }
@@ -80,7 +81,7 @@ export class TopicQuestions {
     const all = this.batch.querySelector<HTMLInputElement>("[data-select-all]");
     all.checked = count > 0 && count === this.rows.length;
     all.indeterminate = count > 0 && !all.checked;
-    this.batch.querySelector(".mn-topic-selected").textContent = count ? `已选 ${count} 题` : "";
+    this.batch.querySelector(".mn-topic-selected").textContent = count ? t("已选 {count} 题", { count }) : "";
     this.batch.querySelectorAll("button").forEach(button => button.disabled = !count);
   }
 
@@ -89,7 +90,7 @@ export class TopicQuestions {
     this.list.empty();
     this.pager.innerHTML = slice.pages > 1 ? pagerHtml("data-topic-page", slice) : "";
     if (!slice.total) {
-      const text = this.path === UNCLASSIFIED ? "所有题目都已分类" : this.path ? "暂无关联题目" : "请先导入卷子或新增题目";
+      const text = this.path === UNCLASSIFIED ? t("所有题目都已分类") : this.path ? t("暂无关联题目") : t("请先导入卷子或新增题目");
       this.list.createDiv({ cls: "mn-topic-hint", text });
       return;
     }
@@ -108,7 +109,7 @@ export class TopicQuestions {
         };
         const summary = details.createEl("summary");
         setIcon(summary.createSpan(), "file-text");
-        summary.createSpan({ text: paper?.title || "未关联试卷" });
+        summary.createSpan({ text: paper?.title || t("未关联试卷") });
         setIcon(summary.createSpan(), "chevron-down");
         section = details;
       }
@@ -125,7 +126,7 @@ export class TopicQuestions {
         };
       } else {
         content.onclick = () => this.actions.edit(question);
-        content.title = "编辑知识点";
+        content.title = t("编辑知识点");
       }
       content.createEl("small", { text: String(order).padStart(2, "0") });
       content.createSpan({ cls: "mn-topic-question-text", text: label });

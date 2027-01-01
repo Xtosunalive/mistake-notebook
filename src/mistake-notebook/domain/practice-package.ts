@@ -1,4 +1,5 @@
 import type { NotebookState, PracticePackage, Question } from "../types";
+import { t } from "../i18n";
 import { choiceKey, gradeAnswer } from "./grading";
 import { hash16 } from "../utils";
 import type { ReviewSessionItem } from "./review-queue";
@@ -39,18 +40,18 @@ function sourceLookup(state: NotebookState) {
 }
 
 export function practiceEntries(state: NotebookState, items: ReviewSessionItem[]) {
-  if (!items.length) throw new Error("请先选择要重练的题目");
-  if (new Set(items.map(item => item.qid)).size !== items.length) throw new Error("重练卷不能重复选题");
+  if (!items.length) throw new Error(t("请先选择要重练的题目"));
+  if (new Set(items.map(item => item.qid)).size !== items.length) throw new Error(t("重练卷不能重复选题"));
   const lookup = sourceLookup(state);
   return items.map((item, index) => {
     const entry = lookup(item);
-    if (!entry) throw new Error(`${practiceHeading(index)} 的题目或原卷关联已失效，请重新选题`);
+    if (!entry) throw new Error(t("{heading} 的题目或原卷关联已失效，请重新选题", { heading: practiceHeading(index) }));
     return entry;
   });
 }
 
 export function checkPracticePackages(value: PracticePackage[]): PracticePackage[] {
-  const invalid = () => { throw new Error("重练卷清单损坏，请检查 practice_packages.json"); };
+  const invalid = () => { throw new Error(t("重练卷清单损坏，请检查 practice_packages.json")); };
   if (!Array.isArray(value)) invalid();
   const ids = new Set<string>();
   for (const pack of value) {
@@ -70,10 +71,10 @@ export function practiceRows(state: NotebookState, pack: PracticePackage) {
   return pack.items.map((item, index) => {
     const entry = lookup(item);
     const attempt = recorded.get(item.qid);
-    const problem = !entry ? "题目或原卷关联已失效"
-      : entry.link.order !== item.order || questionFingerprint(entry.question) !== item.fingerprint ? "题目或答案已变更，请重新生成"
+    const problem = !entry ? t("题目或原卷关联已失效")
+      : entry.link.order !== item.order || questionFingerprint(entry.question) !== item.fingerprint ? t("题目或答案已变更，请重新生成")
       : entry.question.type === "single_choice" && !practiceChoice(entry.question, entry.question.answer)
-        ? "单选题标答无法唯一对应选项，请核对原题" : "";
+        ? t("单选题标答无法唯一对应选项，请核对原题") : "";
     return { item, heading: practiceHeading(index), entry, attempt, problem };
   });
 }
@@ -117,25 +118,25 @@ export function practiceRevision(inspection: PracticeInspection): string {
 }
 
 export function checkedAnswers(state: NotebookState, pack: PracticePackage, answers: PracticeAnswer[]) {
-  if (!Array.isArray(answers) || !answers.length) throw new Error("请至少提交一道已作答的题");
+  if (!Array.isArray(answers) || !answers.length) throw new Error(t("请至少提交一道已作答的题"));
   if (answers.some(answer => !answer || Object.keys(answer).some(key => key !== "qid" && key !== "answer") || typeof answer.qid !== "string" || !answer.qid
-    || typeof answer.answer !== "string" || !answer.answer.trim() || answer.answer.trim() === "______")) throw new Error("答案不能为空或格式无效");
+    || typeof answer.answer !== "string" || !answer.answer.trim() || answer.answer.trim() === "______")) throw new Error(t("答案不能为空或格式无效"));
   const selected = new Map(answers.map(answer => [answer.qid, answer.answer]));
-  if (selected.size !== answers.length) throw new Error("提交题目重复或无效");
+  if (selected.size !== answers.length) throw new Error(t("提交题目重复或无效"));
   const rows = practiceRows(state, pack).filter(row => selected.has(row.item.qid));
-  if (rows.length !== answers.length) throw new Error("存在不属于此重练卷的题目");
+  if (rows.length !== answers.length) throw new Error(t("存在不属于此重练卷的题目"));
   const validated = rows.map(({ item, heading, entry, attempt, problem }) => {
-    if (attempt) throw new Error(`${heading} 已提交，请重新打开重练卷`);
+    if (attempt) throw new Error(t("{heading} 已提交，请重新打开重练卷", { heading }));
     if (problem) throw new Error(`${heading} ${problem}`);
     const raw = selected.get(item.qid)!.trim();
     if (entry.question.type === "single_choice" && !practiceChoice(entry.question, raw)) {
-      throw new Error(`${heading} 单选答案必须是有效选项键或唯一匹配的选项全文`);
+      throw new Error(t("{heading} 单选答案必须是有效选项键或唯一匹配的选项全文", { heading }));
     }
     return { ...entry, answer: raw };
   });
   return validated.map(entry => {
     const grade = gradeAnswer(entry.question, entry.answer);
-    if (grade.skipped) throw new Error("答案不能为空");
+    if (grade.skipped) throw new Error(t("答案不能为空"));
     return { ...entry, correct: grade.ok };
   });
 }

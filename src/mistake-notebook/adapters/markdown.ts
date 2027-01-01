@@ -1,6 +1,7 @@
 import { choiceOptions } from "../domain/grading";
 import type { Card, NotebookState, Paper, PaperLink, Question } from "../types";
 import { liveStatus } from "../domain/scheduler";
+import { t, uncategorizedTag } from "../i18n";
 import { dayKey, nowIso, stripBom, todayString, withoutMd } from "../utils";
 import { practiceHeading, type practiceRows } from "../domain/practice-package";
 
@@ -12,7 +13,8 @@ export const NOTEBOOK_TEMPLATE_FILE = "随卷错题本模板.md";
  * 原卷默认模板。`{{...}}` 占位符由插件填充，`<% ... %>` 交给 Templater 解析。
  * 默认模板使用题目标题作为链接锚点，结构化模板会额外写入隐藏 Block ID。
  */
-export const DEFAULT_PAPER_TEMPLATE = `---
+export function defaultPaperTemplate(): string {
+  return `---
 schema: v1.3
 paper_id: "{{paper_id}}"
 title: "{{title}}"
@@ -28,9 +30,9 @@ source_hash: "{{source_hash}}"
 
 # {{title}}
 
-原卷 | 共 **{{total_count}}** 题 | 错 **{{wrong_count}}** 题 | 随卷错题本：{{notebook_link}}
+${t("原卷 | 共 **{{total_count}}** 题 | 错 **{{wrong_count}}** 题 | 随卷错题本：{{notebook_link}}")}
 
-## 题目
+## ${t("题目")}
 
 {{questions}}
 
@@ -39,24 +41,28 @@ source_hash: "{{source_hash}}"
 - qid:: {{qid}}
 - type:: {{q_type}}
 - tags:: {{q_tags}}
-- notebook:: [[{{notebook_title}}#^nb-{{qid}}|随卷错题本]]
+- notebook:: [[{{notebook_title}}#^nb-{{qid}}|${t("随卷错题本")}]]
 - stem:: {{stem}}
 - options::
   - A. ...
   - B. ...
   - C. ...
   - D. ...
-> [!answer]- 答案与解析
+> [!answer]- ${t("答案与解析")}
 > - answer:: {{answer}}
 > - explain:: {{explain}}
 -->
 `;
+}
+
+export const DEFAULT_PAPER_TEMPLATE = defaultPaperTemplate();
 
 /** 随卷错题本默认模板。同样支持 Templater 标签。 */
-export const DEFAULT_NOTEBOOK_TEMPLATE = `---
+export function defaultNotebookTemplate(): string {
+  return `---
 schema: v1.3
 paper_id: "{{paper_id}}"
-title: "{{title}}-错题本"
+title: "{{title}}-${t("错题本")}"
 date: "{{date}}"
 tags: []
 mistake_notebook_source: "{{mistake_notebook_source}}"
@@ -69,26 +75,26 @@ leech_count: "{{leech_count}}"
 source_hash: "{{source_hash}}"
 ---
 
-# {{title}} 错题本
+# {{title}} ${t("错题本")}
 
-原卷：{{paper_link}} | 待重做 **{{active_count}}** | 巩固 **{{cleared_count}}** | 已掌握 **{{mastered_count}}** | 多次答错 **{{leech_count}}**
+${t("原卷：{{paper_link}} | 待重做 **{{active_count}}** | 巩固 **{{cleared_count}}** | 已掌握 **{{mastered_count}}** | 多次答错 **{{leech_count}}**")}
 
-## 待重做（{{active_count}}）
+## ${t("待重做（{{active_count}}）")}
 
 {{active_entries}}
 
-## 巩固中（{{cleared_count}}）
+## ${t("巩固中（{{cleared_count}}）")}
 
 {{cleared_entries}}
 
-## 已掌握（{{mastered_count}}）
+## ${t("已掌握（{{mastered_count}}）")}
 
 {{mastered_entries}}
 
 <!-- 单条待重做契约
 - [ ] [[{{paper_title}}#^{{local_block_id}}|{{q_title}}]] [qid:: {{qid}}] [wrong:: {{wrong_count}}] [total:: {{total_attempts}}] [remain:: {{remaining_appearances}}] {{due_date}} ^nb-{{local_block_id}}
-  - 上次作答：{{last_student_answer}}
-  > [!answer]- 答案与解析
+  - ${t("上次作答：{answer}", { answer: "{{last_student_answer}}" })}
+  > [!answer]- ${t("答案与解析")}
   > - answer:: {{answer}}
   > - explain:: {{explain}}
 -->
@@ -97,6 +103,9 @@ source_hash: "{{source_hash}}"
 - [ ] [[{{paper_title}}#^{{local_block_id}}|{{q_title}}]] [qid:: {{qid}}] [remain:: {{remaining_appearances}}] {{due_date}} ^nb-{{local_block_id}}
 -->
 `;
+}
+
+export const DEFAULT_NOTEBOOK_TEMPLATE = defaultNotebookTemplate();
 
 function oneLine(value: unknown): string {
   return String(value ?? "").replace(/\r?\n/g, " ").trim();
@@ -127,7 +136,7 @@ export function usesStructuredTemplate(template: string): boolean {
 /** 模板中的契约示例只用于指导用户，不应进入生成后的 Markdown。 */
 function stripTemplateGuides(template: string): string {
   return template.replace(/(?:<!--|&lt;!--)[\s\S]*?(?:-->|--&gt;)/g, (block) =>
-    /契约|contract|单题|单条/.test(block) ? "" : block,
+    /契约|contract|单题|单条|계약/i.test(block) ? "" : block,
   );
 }
 
@@ -137,8 +146,8 @@ function paperTemplateVars(
   activeCount: number,
   updatedAt = nowIso(),
 ): Record<string, string> {
-  const paperLink = `[[${withoutMd(paper.path)}|原卷]]`;
-  const notebookLink = `[[${withoutMd(paper.nb_path)}|随卷错题本]]`;
+  const paperLink = `[[${withoutMd(paper.path)}|${t("原卷")}]]`;
+  const notebookLink = `[[${withoutMd(paper.nb_path)}|${t("随卷错题本")}]]`;
   return {
     paper_id: paper.id,
     title: oneLine(paper.title),
@@ -147,7 +156,7 @@ function paperTemplateVars(
     paper_link: paperLink,
     notebook: notebookLink,
     notebook_link: notebookLink,
-    notebook_title: `${oneLine(paper.title)}-错题本`,
+    notebook_title: `${oneLine(paper.title)}-${t("错题本")}`,
     total_count: String(links.length),
     question_count: String(links.length),
     wrong_count: String(activeCount),
@@ -170,7 +179,7 @@ function structuredPaperMetadata(
     `order: ${link.order}`,
     `q_title: ${oneLine(question.title)}`,
     `q_type: ${question.type}`,
-    `q_tags: ${question.tags.join(", ") || "未分类"}`,
+    `q_tags: ${question.tags.join(", ") || uncategorizedTag()}`,
     `stem: ${oneLine(question.stem) || "—"}`,
     `options: ${question.options.map(oneLine).join("；") || "—"}`,
     `answer: ${oneLine(question.answer) || "—"}`,
@@ -207,7 +216,7 @@ function structuredNotebookMetadata(
 
 /** 题目标题：同时用于页面小标题与兼容旧文件的标题链接锚点。 */
 export function questionHeading(order: number, question: Question): string {
-  const title = oneLine(question.title).replace(/[[\]#|^]/g, " ").replace(/\s+/g, " ").trim() || "未命名题目";
+  const title = oneLine(question.title).replace(/[[\]#|^]/g, " ").replace(/\s+/g, " ").trim() || t("未命名题目");
   return `Q${order} ${title}`;
 }
 
@@ -220,22 +229,22 @@ export function fillTemplate(template: string, vars: Record<string, string>): st
 export function displayAnswer(value: string): string {
   const text = oneLine(value);
   if (!text) return "—";
-  if (text === "[独立勾对]") return "手动标记答对";
-  if (text === "[独立勾错]") return "手动标记答错";
+  if (text === "[独立勾对]") return t("手动标记答对");
+  if (text === "[独立勾错]") return t("手动标记答错");
   return text.replace(/^\[([^\]]*)\]$/, "$1") || text;
 }
 
 function statusText(card: Card, today: string): string {
-  if (card.status === "mastered") return "已掌握";
-  if (card.status === "archived") return "已归档";
-  if (card.in_notebook) return "待重做";
-  return liveStatus(card, today) === "due" ? "待巩固" : "巩固中";
+  if (card.status === "mastered") return t("已掌握");
+  if (card.status === "archived") return t("已归档");
+  if (card.in_notebook) return t("待重做");
+  return liveStatus(card, today) === "due" ? t("待巩固") : t("巩固中");
 }
 
 function answerCallout(question: Question): string[] {
-  const lines = ["> [!answer]- 答案与解析", `> **答案：** ${oneLine(question.answer) || "—"}`];
+  const lines = [`> [!answer]- ${t("答案与解析")}`, `> **${t("答案：")}** ${oneLine(question.answer) || "—"}`];
   const explain = oneLine(question.explain);
-  if (explain) lines.push(`> **解析：** ${explain}`);
+  if (explain) lines.push(`> **${t("解析：")}** ${explain}`);
   return lines;
 }
 
@@ -260,7 +269,8 @@ function paperQuestionBlock(
   }
   if (card) {
     const target = sourceStructured ? `#^nb-${link.local_block_id}` : `#${heading}`;
-    lines.push(`随卷错题本：[[${withoutMd(paper.nb_path)}${target}|查看 Q${link.order}]]`, "");
+    const viewLabel = t("查看 Q{order}", { order: link.order });
+    lines.push(t("随卷错题本：{link}", { link: `[[${withoutMd(paper.nb_path)}${target}|${viewLabel}]]` }), "");
   }
   return lines.join("\n").trimEnd();
 }
@@ -281,25 +291,26 @@ function notebookActiveBlock(
     return [
       `- [ ] ${target}`,
       `  - status:: ${statusText(card, today)}`,
-      `  - 题干：${oneLine(question.stem) || "—"}`,
-      `  - 上次作答：${displayAnswer(card.last_student_answer)}`,
+      `  - ${t("题干：{stem}", { stem: oneLine(question.stem) || "—" })}`,
+      `  - ${t("上次作答：{answer}", { answer: displayAnswer(card.last_student_answer) })}`,
       "",
       ...answerCallout(question),
       "",
       structuredNotebookMetadata(paper, question, link, card, attemptCount),
     ].join("\n");
   }
+  const viewLabel = t("查看 Q{order}", { order: link.order });
   const lines: string[] = [
     `### ${heading}`,
     "",
-    `- 状态：${statusText(card, today)}，已错 ${card.schedule.lapses} 次`,
-    `- 下次重做：${card.schedule.due_date}`,
-    `- 题干：${oneLine(question.stem) || "—"}`,
-    `- 上次作答：${displayAnswer(card.last_student_answer)}`,
+    `- ${t("状态：{status}，已错 {lapses} 次", { status: statusText(card, today), lapses: card.schedule.lapses })}`,
+    `- ${t("下次重做：{date}", { date: card.schedule.due_date })}`,
+    `- ${t("题干：{stem}", { stem: oneLine(question.stem) || "—" })}`,
+    `- ${t("上次作答：{answer}", { answer: displayAnswer(card.last_student_answer) })}`,
     "",
     ...answerCallout(question),
     "",
-    `原卷：[[${withoutMd(paper.path)}#${heading}|查看 Q${link.order}]]`,
+    t("原卷：{link}", { link: `[[${withoutMd(paper.path)}#${heading}|${viewLabel}]]` }),
   ];
   return lines.join("\n").trimEnd();
 }
@@ -323,18 +334,19 @@ function notebookClearedBlock(
       structuredNotebookMetadata(paper, question, link, card, attemptCount),
     ].join("\n");
   }
-  const lines: string[] = [`### ${heading}`, "", `- 状态：${statusText(card, today)}`];
+  const viewLabel = t("查看 Q{order}", { order: link.order });
+  const lines: string[] = [`### ${heading}`, "", `- ${t("状态：{status}", { status: statusText(card, today) })}`];
   if (card.status !== "mastered" && card.status !== "archived") {
-    lines.push(`- 下次复习：${card.schedule.due_date}`);
+    lines.push(`- ${t("下次复习：{date}", { date: card.schedule.due_date })}`);
   }
-  lines.push("", `原卷：[[${withoutMd(paper.path)}#${heading}|查看 Q${link.order}]]`);
+  lines.push("", t("原卷：{link}", { link: `[[${withoutMd(paper.path)}#${heading}|${viewLabel}]]` }));
   return lines.join("\n").trimEnd();
 }
 
 export function generatePaperMarkdown(
   state: NotebookState,
   paper: Paper,
-  template: string = DEFAULT_PAPER_TEMPLATE,
+  template: string = defaultPaperTemplate(),
   updatedAt = nowIso(),
 ): string {
   const questions = questionMap(state);
@@ -351,7 +363,7 @@ export function generatePaperMarkdown(
   }
   const content = fillTemplate(stripTemplateGuides(template), {
     ...paperTemplateVars(paper, links, activeCount, updatedAt),
-    questions: blocks.length ? blocks.join("\n\n") : "本卷暂无题目。",
+    questions: blocks.length ? blocks.join("\n\n") : t("本卷暂无题目。"),
   });
   return `${content.trimEnd()}\n`;
 }
@@ -376,7 +388,7 @@ function notebookTemplateWithIdentity(template: string): string {
 export function generateNotebookMarkdown(
   state: NotebookState,
   paper: Paper,
-  template: string = DEFAULT_NOTEBOOK_TEMPLATE,
+  template: string = defaultNotebookTemplate(),
   updatedAt = nowIso(),
 ): string {
   const questions = questionMap(state);
@@ -439,9 +451,9 @@ export function generateNotebookMarkdown(
     cleared_count: String(structured ? scheduled.length : cleared.length),
     mastered_count: String(mastered.length),
     leech_count: String(active.filter(({ card }) => card?.is_leech).length),
-    active_entries: activeBlocks.length ? activeBlocks.join("\n\n") : "本卷当前没有待重做错题。",
-    cleared_entries: clearedBlocks.length ? clearedBlocks.join("\n\n") : "暂无巩固中的题目。",
-    mastered_entries: masteredBlocks.length ? masteredBlocks.join("\n\n") : "暂无已掌握题目。",
+    active_entries: activeBlocks.length ? activeBlocks.join("\n\n") : t("本卷当前没有待重做错题。"),
+    cleared_entries: clearedBlocks.length ? clearedBlocks.join("\n\n") : t("暂无巩固中的题目。"),
+    mastered_entries: masteredBlocks.length ? masteredBlocks.join("\n\n") : t("暂无已掌握题目。"),
   });
   return `${content.trimEnd()}\n`;
 }
@@ -469,25 +481,44 @@ function practiceSourceLink(entry: PracticePackageEntry, index: number, v2: bool
   return `[[${href}|${entry.paper.title} Q${entry.link.order}]]`;
 }
 
+const QUESTION_SECTION_HEADINGS = new Set(["## 题目", "## Questions", "## 문제"]);
+const PRE_SECTION_MARKER_RE = /^(\*\*(?:作答|我的作答|学生作答|Answer|My Answer|Student Answer|답안|내 답안|학생 답안)[：:]\*\*|- (?:题库ID：|Question ID: |문제 ID: )|#{2,6} P\d+)/;
+const SOURCE_PREFIX_RE = /^- (?:来源：|Source: |출처: )/;
+const TOPIC_PREFIX_RE = /^- (?:知识点：|Topics: |주제: )/;
+const ANSWER_LINE_RE = /^\*\*(?:作答|我的作答|学生作答|Answer|My Answer|Student Answer|답안|내 답안|학생 답안)[：:]\*\*(.*)$/;
+const ANSWER_MARKER_RE = /\*\*(?:作答|我的作答|学生作答|Answer|My Answer|Student Answer|답안|내 답안|학생 답안)[：:]\*\*/;
+
+function matchesQidLine(line: string | undefined, qid: string): boolean {
+  return line === `- 题库ID：\`${qid}\``
+    || line === `- Question ID: \`${qid}\``
+    || line === `- 문제 ID: \`${qid}\``;
+}
+
+function matchesSourceLine(line: string | undefined, source: string): boolean {
+  return line === `- 来源：${source}`
+    || line === `- Source: ${source}`
+    || line === `- 출처: ${source}`;
+}
+
 function practiceBody(entry: PracticePackageEntry, index: number, withAnswer: boolean, v2 = false): string {
   const lines = [
-    `### ${practiceHeading(index)} ${oneLine(entry.question.title) || "未命名题目"}`,
+    `### ${practiceHeading(index)} ${oneLine(entry.question.title) || t("未命名题目")}`,
     "",
-    `- 题库ID：\`${entry.question.qid}\``,
-    `- 来源：${withAnswer ? practiceSourceLink(entry, index, v2) : `${oneLine(entry.paper.title)} Q${entry.link.order}`}`,
+    `- ${t("题库ID：")}\`${entry.question.qid}\``,
+    `- ${t("来源：")}${withAnswer ? practiceSourceLink(entry, index, v2) : `${oneLine(entry.paper.title)} Q${entry.link.order}`}`,
   ];
   const tags = tagText(entry.question.tags);
-  if (tags) lines.push(`- 知识点：${tags}`);
+  if (tags) lines.push(`- ${t("知识点：")}${tags}`);
   lines.push("", oneLine(entry.question.stem) || "—", "");
   if (entry.question.options.length) {
     lines.push(...choiceOptions(entry.question.options).map(option => `- ${option.key}. ${oneLine(option.text)}`), "");
   }
   if (withAnswer) {
-    lines.push(`**答案：** ${oneLine(entry.question.answer) || "—"}`);
+    lines.push(`**${t("答案：")}** ${oneLine(entry.question.answer) || "—"}`);
     const explain = oneLine(entry.question.explain);
-    if (explain) lines.push("", `**解析：** ${explain}`);
+    if (explain) lines.push("", `**${t("解析：")}** ${explain}`);
   } else {
-    lines.push("**作答：** ______");
+    lines.push(`**${t("作答：")}** ______`);
   }
   return lines.join("\n").trimEnd();
 }
@@ -496,20 +527,20 @@ function practiceBody(entry: PracticePackageEntry, index: number, withAnswer: bo
 export function readPracticeAnswers(student: string, rows: ReturnType<typeof practiceRows>): Map<string, string> {
   const text = stripBom(student).replace(/\r\n?/g, "\n");
   const lines = text.trimEnd().split("\n");
-  let cursor = lines.indexOf("## 题目");
-  if (cursor < 0 || lines.slice(0, cursor).some(line => /^(\*\*作答：\*\*|- 题库ID：|#{2,6} P\d+)/.test(line))) {
-    throw new Error("请核对重练卷的题目起始位置");
+  let cursor = lines.findIndex(line => QUESTION_SECTION_HEADINGS.has(line));
+  if (cursor < 0 || lines.slice(0, cursor).some(line => PRE_SECTION_MARKER_RE.test(line))) {
+    throw new Error(t("请核对重练卷的题目起始位置"));
   }
   cursor++;
   const answers = new Map<string, string>();
   rows.forEach(({ heading, item, entry, problem }, index) => {
-    const invalid = () => new Error(heading + " 题号、题库 ID、来源、题目内容或作答行不匹配，请核对重练卷");
+    const invalid = () => new Error(t("{heading} 题号、题库 ID、来源、题目内容或作答行不匹配，请核对重练卷", { heading }));
     if (lines[cursor++] !== "" || !lines[cursor++]?.startsWith("### " + heading + " ")
-      || lines[cursor++] !== "" || lines[cursor++] !== "- 题库ID：`" + item.qid + "`") throw invalid();
+      || lines[cursor++] !== "" || !matchesQidLine(lines[cursor++], item.qid)) throw invalid();
     if (problem) {
       // 失效题只核对块结构。题干本身可能形似标题，不能按标题搜索下一题。
-      if (!lines[cursor++]?.startsWith("- 来源：")) throw invalid();
-      if (lines[cursor]?.startsWith("- 知识点：")) cursor++;
+      if (!SOURCE_PREFIX_RE.test(lines[cursor++] ?? "")) throw invalid();
+      if (TOPIC_PREFIX_RE.test(lines[cursor] ?? "")) cursor++;
       if (lines[cursor++] !== "" || !lines[cursor++] || lines[cursor++] !== "") throw invalid();
       if (lines[cursor]?.startsWith("- ")) {
         while (/^- [A-Z]\. /.test(lines[cursor])) cursor++;
@@ -517,19 +548,20 @@ export function readPracticeAnswers(student: string, rows: ReturnType<typeof pra
       }
     } else {
       const expected = practiceBody(entry, index, false).split("\n");
-      if (lines[cursor++] !== expected[3]) throw invalid();
-      if (lines[cursor]?.startsWith("- 知识点：")) cursor++;
-      const bodyStart = expected[4].startsWith("- 知识点：") ? 5 : 4;
+      const expectedSource = `${oneLine(entry.paper.title)} Q${entry.link.order}`;
+      if (!matchesSourceLine(lines[cursor++], expectedSource)) throw invalid();
+      if (TOPIC_PREFIX_RE.test(lines[cursor] ?? "")) cursor++;
+      const bodyStart = TOPIC_PREFIX_RE.test(expected[4] ?? "") ? 5 : 4;
       for (const line of expected.slice(bodyStart, -1)) {
         if (lines[cursor++] !== line) throw invalid();
       }
     }
-    const match = /^\*\*作答：\*\*(.*)$/.exec(lines[cursor++]);
-    if (!match || match[1].includes("**作答：**")) throw invalid();
+    const match = ANSWER_LINE_RE.exec(lines[cursor++] ?? "");
+    if (!match || ANSWER_MARKER_RE.test(match[1])) throw invalid();
     const value = match[1].trim();
     answers.set(item.qid, problem || value === "______" ? "" : value);
   });
-  if (cursor !== lines.length) throw new Error(practiceHeading(rows.length) + " 出现额外内容，请核对重练卷");
+  if (cursor !== lines.length) throw new Error(t("{heading} 出现额外内容，请核对重练卷", { heading: practiceHeading(rows.length) }));
   return answers;
 }
 
@@ -537,7 +569,7 @@ export function generatePracticePackageMarkdown(input: PracticePackageInput, leg
   student: string;
   answers: string;
 } {
-  if (!input.entries.length) throw new Error("没有可导出的题目");
+  if (!input.entries.length) throw new Error(t("没有可导出的题目"));
   const common = {
     schema: legacy ? "mistake-notebook-practice-v1" : "mistake-notebook-practice-v2",
     ...(legacy ? {} : { practice_id: input.practice_id }),
@@ -554,22 +586,22 @@ export function generatePracticePackageMarkdown(input: PracticePackageInput, leg
   const studentBlocks = input.entries.map((entry, index) => practiceBody(entry, index, false));
   const answerBlocks = input.entries.map((entry, index) => practiceBody(entry, index, true, !legacy));
   const sourceLink = legacy
-    ? `[[${withoutMd(input.student_path)}|学生卷]]`
-    : "[[#^mn-student|重练卷]]";
+    ? `[[${withoutMd(input.student_path)}|${t("学生卷")}]]`
+    : `[[#^mn-student|${t("重练卷")}]]`;
   return {
     student: [
       "---", frontmatter("student_paper"), "---", "",
       `# ${oneLine(input.title)}`, "",
-      `范围：${oneLine(input.scope_label)} | 共 **${input.entries.length}** 题`, "",
-      legacy ? "按顺序作答；答案和解析在答案解析卷中。" : "请按顺序作答，完成后用重练解析卷核对答案。", "",
-      "## 题目", "",
+      t("范围：{scope} | 共 **{count}** 题", { scope: oneLine(input.scope_label), count: input.entries.length }), "",
+      legacy ? t("按顺序作答；答案和解析在答案解析卷中。") : t("请按顺序作答，完成后用重练解析卷核对答案。"), "",
+      `## ${t("题目")}`, "",
       studentBlocks.join("\n\n"),
     ].join("\n").trimEnd() + "\n",
     answers: [
       "---", frontmatter("answer_key"), "---", "",
-      `# ${oneLine(input.title)} ${legacy ? "答案解析" : "重练解析卷"}`, "",
-      `范围：${oneLine(input.scope_label)} | 共 **${input.entries.length}** 题 | ${sourceLink}`, "",
-      "## 答案与解析", "",
+      `# ${oneLine(input.title)} ${legacy ? t("答案解析") : t("重练解析卷")}`, "",
+      t("范围：{scope} | 共 **{count}** 题 | {link}", { scope: oneLine(input.scope_label), count: input.entries.length, link: sourceLink }), "",
+      `## ${t("答案与解析")}`, "",
       answerBlocks.join("\n\n"),
     ].join("\n").trimEnd() + "\n",
   };

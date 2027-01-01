@@ -10,6 +10,7 @@ import {
 } from "chart.js";
 import type { ChartConfiguration, Plugin } from "chart.js";
 import type { DayPoint, RangeStats } from "../domain/analysis";
+import { t } from "../i18n";
 
 Chart.register(CategoryScale, LinearScale, LineController, LineElement, PointElement, Filler, Tooltip);
 
@@ -54,21 +55,32 @@ function readColors(root: HTMLElement) {
 }
 
 export function trendDescription(stats: RangeStats, metric: TrendMetric): string {
-  const label = metric === "accuracy" ? "正确率" : metric === "wrong" ? "答错次数" : "作答次数";
-  const value = metric === "accuracy" ? `${stats.accuracy}%` : `${metric === "wrong" ? stats.wrong : stats.total} 次`;
+  const label = metric === "accuracy" ? t("正确率") : metric === "wrong" ? t("答错次数") : t("作答次数");
+  const value = metric === "accuracy" ? `${stats.accuracy}%` : t("{count} 次", { count: metric === "wrong" ? stats.wrong : stats.total });
   const delta = metric === "accuracy" ? stats.accuracyDelta : metric === "wrong" ? stats.wrongDelta : stats.totalDelta;
   let comparison = "";
   if (stats.prevTotal && delta !== null) {
-    const unit = metric === "accuracy" ? " 个百分点" : " 次";
-    comparison = delta === 0 ? "，与上期持平" : `，较上期${delta > 0 ? "增加" : "减少"}${Math.abs(delta)}${unit}`;
+    const unit = metric === "accuracy" ? t(" 个百分点") : t(" 次");
+    comparison = delta === 0
+      ? t("，与上期持平")
+      : delta > 0
+        ? t("，较上期增加{delta}{unit}", { delta: Math.abs(delta), unit })
+        : t("，较上期减少{delta}{unit}", { delta: Math.abs(delta), unit });
   }
-  return `近 ${stats.days} 天${label}${value}${comparison}。其中 ${stats.activeDays} 天有作答，连续学习 ${stats.streak} 天。`;
+  return t("近 {days} 天{label}{value}{comparison}。其中 {activeDays} 天有作答，连续学习 {streak} 天。", {
+    days: stats.days,
+    label,
+    value,
+    comparison,
+    activeDays: stats.activeDays,
+    streak: stats.streak,
+  });
 }
 
 function pointDateLabel(date: string): string {
   const parts = date.split("-");
   if (parts.length !== 3) return date;
-  return `${Number(parts[1])}月${Number(parts[2])}日`;
+  return t("{month}月{day}日", { month: Number(parts[1]), day: Number(parts[2]) });
 }
 
 /**
@@ -110,7 +122,7 @@ export function mountAnswerTrendChart(
   const tickLabel = (index: number) => {
     const date = series[index]?.date;
     if (!date) return "";
-    return date === today ? "今天" : date.slice(5).replace("-", "/");
+    return date === today ? t("今天") : date.slice(5).replace("-", "/");
   };
   const maxTicks = series.length <= 7 ? 7 : series.length <= 30 ? 6 : 5;
   const paddingScale = chartWidth / 720;
@@ -142,32 +154,33 @@ export function mountAnswerTrendChart(
     },
   };
 
+  const dataset = {
+    label: rate ? "每日正确率" : wrong ? "每日答错" : "每日作答",
+    data: daily,
+    borderColor: colors.text,
+    backgroundColor: colors.area,
+    fill: true,
+    tension: 0,
+    borderWidth: 1.8,
+    pointRadius,
+    pointHoverRadius: pointRadius,
+    pointHitRadius: narrow ? 18 : 12,
+    pointBackgroundColor: pointFill,
+    pointHoverBackgroundColor: pointFill,
+    pointBorderColor: pointStroke,
+    pointHoverBorderColor: pointStroke,
+    pointBorderWidth: pointStrokeWidth,
+    pointHoverBorderWidth: pointStrokeWidth,
+    clip: 8,
+    order: 2,
+  };
+  dataset.label = t(dataset.label as "每日正确率" | "每日答错" | "每日作答");
+
   const config: ChartConfiguration<"line", (number | null)[], string> = {
     type: "line",
     data: {
       labels,
-      datasets: [
-        {
-          label: rate ? "每日正确率" : wrong ? "每日答错" : "每日作答",
-          data: daily,
-          borderColor: colors.text,
-          backgroundColor: colors.area,
-          fill: true,
-          tension: 0,
-          borderWidth: 1.8,
-          pointRadius,
-          pointHoverRadius: pointRadius,
-          pointHitRadius: narrow ? 18 : 12,
-          pointBackgroundColor: pointFill,
-          pointHoverBackgroundColor: pointFill,
-          pointBorderColor: pointStroke,
-          pointHoverBorderColor: pointStroke,
-          pointBorderWidth: pointStrokeWidth,
-          pointHoverBorderWidth: pointStrokeWidth,
-          clip: 8,
-          order: 2,
-        },
-      ],
+      datasets: [dataset],
     },
     options: {
       responsive: true,
@@ -207,8 +220,10 @@ export function mountAnswerTrendChart(
             label: (item) => {
               const point = series[item.dataIndex];
               if (!point) return "";
-              const name = point.date === today ? `今天（${pointDateLabel(point.date)}）` : pointDateLabel(point.date);
-              return `${name}，作答 ${point.attempts}，答错 ${point.wrong}`;
+              const name = point.date === today
+                ? t("今天（{date}）", { date: pointDateLabel(point.date) })
+                : pointDateLabel(point.date);
+              return t("{name}，作答 {attempts}，答错 {wrong}", { name, attempts: point.attempts, wrong: point.wrong });
             },
           },
         },

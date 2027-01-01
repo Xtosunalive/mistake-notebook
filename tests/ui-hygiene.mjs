@@ -422,7 +422,7 @@ test("学习分析只保留成效、诊断与行动，复盘错题库只放错�
   assert.doesNotMatch(tabsBlock, /id: "import"|id: "bank"/, "导入与旧队列不得占主导航页签");
   assert.match(tabsBlock, /id: "notebook", label: "题库"/, "题库应整合卷子与错题本");
   assert.match(tabsBlock, /id: "review", label: "学习分析"/, "主导航应包含「学习分析」名词页签");
-  assert.match(view, /actionButton\(\{ label: "导入卷子", variant: "primary", icon: "plus", className: "mn-nav-import", attrs: 'data-tab="import"' \}\)/, "导入卷子主按钮应放在主导航右侧");
+  assert.match(view, /actionButton\(\{ label: (?:t\()?"导入卷子"\)?, variant: "primary", icon: "plus", className: "mn-nav-import", attrs: 'data-tab="import"' \}\)/, "导入卷子主按钮应放在主导航右侧");
   assert.doesNotMatch(view, /iconButton\(\{ icon: "(chart-line|database)"/, "顶栏不再放学习分析与数据文件图标按钮");
   assert.doesNotMatch(view, /data-tab="vault"/, "数据文件不再占主导航");
   assert.doesNotMatch(view, /private renderBank\(/, "错题队列已合并进今日复习，不再保留独立页面");
@@ -589,7 +589,7 @@ test("数字与入口文案自解释：不许出现裸分数，同一动作只�
   assert.doesNotMatch(view, /累计答错 \$\{card\.schedule\.lapses\} 次/, "题目状态行又堆解释性次数");
 
   // 作答记录、查看原卷、原卷、错题本笔记统一为图标按钮，靠 aria-label/title 提供一致名称。
-  const historyButtons = (view + answerCard).match(/iconButton\(\{ icon: "history", label: "作答记录"/g) || [];
+  const historyButtons = (view + answerCard).match(/iconButton\(\{ icon: "history", label: (?:t\()?"作答记录"\)?/g) || [];
   assert.match(answerCard, /data-session-history[\s\S]*?data-history=/, "复习与题库都需要作答记录入口");
   assert.ok(historyButtons.length >= 2, "作答记录图标入口少于 2 处，模板可能被改坏");
   assert.doesNotMatch(view + answerCard, />作答记录<|>查看原卷<|>错题本笔记<|>原卷</, "文档与记录按钮仍残留文字，应只保留图标");
@@ -631,10 +631,10 @@ test("今日复习合并错题队列，只保留主入口和文件契约", () =>
   assert.match(importView, /mn-import-current/, "导入页缺少读取选中的文件入口");
   assert.match(importView, /mn-import-editor-bar/, "导入页缺少文本框头部工具栏");
   assert.match(importView, /data-import-format="text"[\s\S]*?data-import-format="json"/, "导入页缺少纯文本 / JSON 格式切换");
-  assert.match(importView, /actionButton\(\{ label: "填入示例"[^}]*id="mn-sample-fill"/, "导入页缺少按格式填入示例按钮");
-  assert.match(importView, /actionButton\(\{ label: "清空内容"[^}]*id="mn-import-clear"/, "导入页清空按钮需要带文字");
+  assert.match(importView, /actionButton\(\{ label: (?:t\()?"填入示例"\)?[^}]*id="mn-sample-fill"/, "导入页缺少按格式填入示例按钮");
+  assert.match(importView, /actionButton\(\{ label: (?:t\()?"清空内容"\)?[^}]*id="mn-import-clear"/, "导入页清空按钮需要带文字");
   assert.doesNotMatch(importView, /mn-sample-pipe|mn-sample-json|文本示例|JSON 示例/, "示例按钮应合并为按格式填入示例");
-  assert.match(importView, /collapsibleCard\(\{\s*id: "import-card",\s*title: "导入卷子",[\s\S]*?body: `<div class="mn-import-stepper"[\s\S]*?\$\{importControls\}[\s\S]*?mn-import-step-content/, "导入步骤条应位于统一卡片标头之下最顶部");
+  assert.match(importView, /collapsibleCard\(\{\s*id: "import-card",\s*title: (?:t\()?"导入卷子"\)?,[\s\S]*?body: `<div class="mn-import-stepper"[\s\S]*?\$\{importControls\}[\s\S]*?mn-import-step-content/, "导入步骤条应位于统一卡片标头之下最顶部");
   assert.match(importView, /const importControls = this\.importStep === 1 \? `[\s\S]*?mn-card-toolbar[\s\S]*?mn-import-markdown-source[\s\S]*?` : ""/, "第 2 步起需要隐藏导入控件");
   assert.doesNotMatch(importView, /mn-import-md-path|mn-import-path|读取路径|填写 Vault 内的 Markdown 路径/, "导入页不应再显示 Markdown 路径输入");
   assert.equal(existsSync(join(sourceRoot, "ui/cover.ts")), false, "复习封面模块应已删除");
@@ -794,7 +794,7 @@ test("首页入口一致与直达练习：默认待复习、搜索、设置收�
   assert.match(home, /filterQueueRows\(this\.state, this\.bankStatus, "all", this\.bankQuery, index\)/, "首页列表必须走统一队列筛选");
   assert.match(home, /belongsTo\(tag, this\.bankTag\)/, "首页知识点筛选需按层级匹配");
   assert.match(home, /itemsForRows\(this\.state, rows, index\)/, "首页开始复习必须使用当前可见列表");
-  assert.match(home, /开始复习（\$\{startCount\} 题）/, "首页主按钮必须标明当前题数");
+  assert.match(home, /开始复习（(?:\$\{startCount\}|\{count\}) 题）/, "首页主按钮必须标明当前题数");
   assert.match(home, /filterPopover\(\{/, "首页题干搜索应收在筛选弹层里");
   assert.match(home, /data-home-search-clear/, "筛选无结果缺少清空入口");
   assert.match(home, /待复习[\s\S]*巩固中[\s\S]*多次答错[\s\S]*已掌握[\s\S]*已归档/, "首页状态页签文案未统一为短名词");
@@ -847,7 +847,7 @@ test("删除恢复登记有显式入口、危险确认和只按条合并契约",
   assert.match(view, /\["deleted", "删除恢复"\]/, "数据文件页缺少恢复入口");
   assert.match(view, /this\.store\.listDeletedPapers\(\)/, "恢复列表必须读取登记真身");
   assert.match(view, /data-deleted-restore/, "缺少恢复按钮");
-  assert.match(view, /恢复「\$\{record\.paper\.title\}」？/, "恢复必须危险确认");
+  assert.match(view, /恢复「(?:\$\{record\.paper\.title\}|\{title\})」？/, "恢复必须危险确认");
   assert.match(view, /不覆盖任何冲突内容/, "确认文案必须写明冲突保护");
   assert.match(view, /deletion_registry\.json/, "数据指纹应跟踪恢复登记");
   assert.match(main, /removeDeletedPaper\(path, paper\.id, this\.manifest\.version\)/, "删除登记必须记录插件版本");
@@ -876,13 +876,13 @@ test("导入撤销有显式入口、危险确认和审计保护", () => {
   assert.match(main, /if \(this\.store\.isUndoingImportPath\(path\)\) return;/, "撤销删除不得误触发原卷清理确认");
   assert.match(importUndo, /原卷已被修改，已阻止撤销/, "原卷冲突必须给出完整文案");
   assert.match(importUndo, /随卷错题本已被修改，已阻止撤销/, "错题本冲突必须给出完整文案");
-  assert.match(importUndo, /messages\.filter\(Boolean\)\.join\("；"\)/, "冲突错误不能包含空段");
+  assert.match(importUndo, /messages\.filter\(Boolean\)\.join\((?:"；"|t\("；"\))\)/, "冲突错误不能包含空段");
   assert.match(view, /\["imported", "导入撤销"\]/, "数据文件页缺少导入撤销入口");
   assert.match(view, /最近导入撤销/, "导入页缺少最近撤销说明");
-  assert.match(view, /导入于 \$\{escapeHtml\(formatTime\(record\.created_at\)\)\}/, "导入页撤销卡必须显示导入时间");
+  assert.match(view, /导入于 (?:\$\{escapeHtml\(formatTime\(record\.created_at\)\)\}|\{time\})/, "导入页撤销卡必须显示导入时间");
   assert.match(view, /data-import-undo/, "缺少导入撤销按钮");
-  assert.match(view, /撤销「\$\{record\.paper\.title\}」导入？/, "撤销必须危险确认");
-  assert.match(view, /保留 \$\{plan\.attempts_kept\} 条作答/, "确认文案必须写明作答历史保留");
+  assert.match(view, /撤销「(?:\$\{record\.paper\.title\}|\{title\})」导入？/, "撤销必须危险确认");
+  assert.match(view, /保留 (?:\$\{plan\.attempts_kept\}|\{attempts\}) 条作答/, "确认文案必须写明作答历史保留");
   assert.match(view, /作答历史只增不覆写/, "撤销不得伪装成历史删除");
 });
 
@@ -963,7 +963,7 @@ test("会话控制与完成闭环：跳过、暂停续播、完成汇总与手�
   const home = view.slice(homeStart, view.indexOf("private setImportStep"));
 
   // S1 跳过本题与 S4 已掌握入口放在作答前操作区，按钮顺序保持主次。
-  assert.match(session, /label: "已掌握"/, "缺少手动已掌握按钮文案");
+  assert.match(session, /label: (?:t\()?"已掌握"\)?/, "缺少手动已掌握按钮文案");
   assert.match(session, /标记答对[\s\S]*标记答错[\s\S]*跳过本题[\s\S]*\$\{masteredControl\}[\s\S]*提交答案/, "作答前操作区按钮顺序不符合标记答对、标记答错、跳过本题、已掌握、提交答案");
   assert.match(session, /data-session-skip/, "缺少跳过本题按钮标记");
   assert.match(session, /data-session-master/, "缺少手动已掌握按钮标记");
@@ -988,9 +988,9 @@ test("会话控制与完成闭环：跳过、暂停续播、完成汇总与手�
   const requestTab = view.slice(requestTabStart, requestTabEnd);
   assert.match(requestTab, /if \(this\.reviewSession\) \{\s*this\.pauseReviewSession\(tab, false\);\s*return;\s*\}/, "切换页签需要自动暂停而不是结束会话");
   assert.doesNotMatch(requestTab, /结束当前复习？/, "切换页签不应再弹结束当前复习确认");
-  assert.match(home, /collapsibleCard\(\{\s*id: "home-resume",\s*title: "继续上次复习"/, "首页续播需要复用统一可折叠卡片");
+  assert.match(home, /collapsibleCard\(\{\s*id: "home-resume",\s*title: (?:t\()?"继续上次复习"\)?/, "首页续播需要复用统一可折叠卡片");
   assert.match(home, /data-home-resume/, "首页缺少继续复习主按钮");
-  assert.match(home, /继续复习（第 \$\{paused\.index \+ 1\} \/ \$\{paused\.items\.length\} 题）/, "续播按钮需要标明进度");
+  assert.match(home, /继续复习（第 (?:\$\{paused\.index \+ 1\} \/ \$\{paused\.items\.length\}|\{current\} \/ \{total\}) 题）/, "续播按钮需要标明进度");
   assert.match(home, /data-home-discard/, "首页缺少放弃本轮入口");
   assert.match(home, /variant: this\.pausedSession \? "subtle" : "primary"/, "存在暂停快照时列表标头开始复习需降级为次级按钮");
   assert.match(view, /放弃上次复习并开始？/, "有暂停快照时直接开始新复习需要先确认");
@@ -1004,16 +1004,16 @@ test("会话控制与完成闭环：跳过、暂停续播、完成汇总与手�
   assert.match(view, /if \(summary\.processed > 0\) \{\s*this\.reviewSummary = \{ summary, wrongItems, session \};/, "有处理结果才进入汇总，并保留本轮会话给 K04 / K05");
   assert.match(view, /await this\.store\.completeRound\(\);/, "有作答时沿用现有 completeRound 写轮次");
   assert.match(view, /private renderReviewSummary\(\): void/, "缺少完成汇总页面");
-  assert.match(view, /class="mn-receipt"[\s\S]*?mn-receipt-title">本轮复习[\s\S]*?mn-receipt-line[\s\S]*?本轮共练/, "完成汇总需要按原型实现本轮复习小票");
+  assert.match(view, /class="mn-receipt"[\s\S]*?mn-receipt-title">(?:\$\{t\("本轮复习"\)\}|本轮复习)[\s\S]*?mn-receipt-line[\s\S]*?本轮共练/, "完成汇总需要按原型实现本轮复习小票");
   assert.doesNotMatch(view, /mn-receipt-stamp|本轮复习小票/, "汇总不再保留日期、印章与旧标题");
   assert.match(view, /data-summary-retry/, "汇总缺少错题再练按钮");
-  assert.match(view, /错题再练一遍（\$\{wrongItems\.length\} 题）/, "错题再练按钮需要标明题数");
+  assert.match(view, /错题再练一遍（(?:\$\{wrongItems\.length\}|\{count\}) 题）/, "错题再练按钮需要标明题数");
   assert.match(view, /data-summary-home/, "汇总缺少返回今日复习按钮");
   assert.match(view, /this\.bindOne\("\[data-summary-retry\]", "click", \(\) => this\.startReviewSubset\(wrongItems\)\)/, "错题再练需要只启动答错子集");
   assert.doesNotMatch(view, /id: "review-summary"[\s\S]{0,200}?mn-summary-card/, "完成汇总不再使用旧本轮成绩卡片");
 
   // S4 手动已掌握走独立写盘，不伪造 Attempt / 判分流水。
-  assert.match(view, /new ConfirmActionModal\(\s*this\.app,\s*"标记为已掌握？"/, "手动已掌握需要确认弹窗");
+  assert.match(view, /new ConfirmActionModal\(\s*this\.app,\s*(?:t\()?"标记为已掌握？"\)?/, "手动已掌握需要确认弹窗");
   assert.match(view, /await this\.store\.markMastered\(currentItem\.qid, this\.reviewActionRevision\);/, "确认后需要携带页面版本调用 markMastered");
   assert.match(store, /async markMastered\(qid: string, expectedRevision\?: number\): Promise<void> \{[\s\S]*?expectedRevision !== this\.workflowRevision[\s\S]*?applyManualMastered\(card, nowIso\(\)\)[\s\S]*?await this\.persist\(\{ \.\.\.this\.state, cards \}, \[qid\]\)/, "markMastered 需要并发版本守卫并持久化同步随卷错题本");
   const masterStart = store.indexOf("async markMastered(qid: string, expectedRevision?: number): Promise<void> {");

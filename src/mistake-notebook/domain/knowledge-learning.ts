@@ -1,4 +1,5 @@
 import type { Attempt, Card, NotebookState, Question } from "../types";
+import { t } from "../i18n";
 import { belongsTo, topics } from "./knowledge";
 import { buildReviewQueue, type ReviewSessionItem } from "./review-queue";
 import type { SessionOutcome } from "./review-session";
@@ -167,7 +168,7 @@ function removedQuestion(attempt: Attempt): Question {
     question_no: 0,
     title: "",
     type: "fill_blank",
-    stem: "原题已移除，无法显示题干。",
+    stem: t("原题已移除，无法显示题干。"),
     stem_key: "",
     options: [],
     answer: "",
@@ -332,14 +333,18 @@ export function notePreview(markdown: string, limit = 120): string {
     if (!current) continue;
     sections.get(current)?.push(raw);
   }
-  const firstLine = (name: string) => {
-    for (const line of sections.get(name) ?? []) {
-      const text = plainText(line);
-      if (text) return text;
+  const firstLine = (names: string[]) => {
+    for (const name of names) {
+      for (const line of sections.get(name) ?? []) {
+        const text = plainText(line);
+        if (text) return text;
+      }
     }
     return "";
   };
-  const picked = firstLine(TOPIC_NOTE_SECTION_KEYS.要点) || firstLine(TOPIC_NOTE_SECTION_KEYS.简介) || firstLine(TOPIC_NOTE_SECTION_KEYS.说明与思考);
+  const picked = firstLine([TOPIC_NOTE_SECTION_KEYS.要点, "Key Points", "핵심 요점"])
+    || firstLine([TOPIC_NOTE_SECTION_KEYS.简介, "Overview", "개요"])
+    || firstLine([TOPIC_NOTE_SECTION_KEYS.说明与思考, "Notes & Reflections", "설명 및 생각"]);
   if (picked) return truncate(picked, limit);
   // 非模板笔记：跳过 frontmatter 与标题，取首段正文。
   const body = markdown.replace(/\r\n?/g, "\n").replace(/^---\n[\s\S]*?\n---\n?/, "");
@@ -427,7 +432,7 @@ export function verifyKnowledgeChangeNotes(
       conflicts.push({
         kind: "unregistered",
         path: file.file_path,
-        detail: "标准位置存在未认领笔记；请到题库 → 知识点管理 → 选中知识点 → 知识点笔记区认领，或先移走",
+        detail: t("标准位置存在未认领笔记；请到题库 → 知识点管理 → 选中知识点 → 知识点笔记区认领，或先移走"),
       });
     }
   }
@@ -436,25 +441,25 @@ export function verifyKnowledgeChangeNotes(
     const expected = topicNotePathOf(topic.path);
     const files = registeredByTopic.get(topic.id) ?? [];
     if (!note && files.length) {
-      for (const file of files) conflicts.push({ kind: "unregistered", path: file.file_path, detail: "文件未登记到知识点，请先处理笔记冲突" });
+      for (const file of files) conflicts.push({ kind: "unregistered", path: file.file_path, detail: t("文件未登记到知识点，请先处理笔记冲突") });
       continue;
     }
     if (!note) continue;
     const owner = files.find(file => file.note_id === note.id);
     if (!owner) {
-      conflicts.push({ kind: "missing", path: note.last_seen_path ?? note.preferred_path, detail: "登记的笔记文件已不在库中" });
+      conflicts.push({ kind: "missing", path: note.last_seen_path ?? note.preferred_path, detail: t("登记的笔记文件已不在库中") });
       continue;
     }
     if (owner.topic_id !== note.topic_id) {
-      conflicts.push({ kind: "ownership", path: owner.file_path, detail: "笔记归属与登记不一致" });
+      conflicts.push({ kind: "ownership", path: owner.file_path, detail: t("笔记归属与登记不一致") });
       continue;
     }
     if (isStandardNotePath(owner.file_path) === false) {
-      conflicts.push({ kind: "external", path: owner.file_path, detail: "笔记已移到知识点目录外，不会自动迁移" });
+      conflicts.push({ kind: "external", path: owner.file_path, detail: t("笔记已移到知识点目录外，不会自动迁移") });
       continue;
     }
     if (normalizeNotePath(owner.file_path) !== normalizeNotePath(expected)) {
-      conflicts.push({ kind: "ownership", path: owner.file_path, detail: "笔记不在标准位置，请先移回知识点目录" });
+      conflicts.push({ kind: "ownership", path: owner.file_path, detail: t("笔记不在标准位置，请先移回知识点目录") });
       continue;
     }
     if (kind === "move") continue;
@@ -465,14 +470,17 @@ export function verifyKnowledgeChangeNotes(
       conflicts.push({
         kind: "missing",
         path: note.last_seen_path ?? note.preferred_path,
-        detail: "目标知识点没有笔记；合并会让来源笔记不可达。请到题库 → 知识点管理 → 目标知识点 → 知识点笔记区认领或新建",
+        detail: t("目标知识点没有笔记；合并会让来源笔记不可达。请到题库 → 知识点管理 → 目标知识点 → 知识点笔记区认领或新建"),
       });
       continue;
     }
     conflicts.push({
       kind: "target_exists",
       path: survivorNote.last_seen_path ?? survivorNote.preferred_path,
-      detail: `目标知识点已有笔记：${note.last_seen_path ?? note.preferred_path}、${survivorNote.last_seen_path ?? survivorNote.preferred_path}`,
+      detail: t("目标知识点已有笔记：{sourcePath}、{targetPath}", {
+        sourcePath: note.last_seen_path ?? note.preferred_path,
+        targetPath: survivorNote.last_seen_path ?? survivorNote.preferred_path,
+      }),
     });
   }
   return conflicts;
@@ -496,23 +504,23 @@ export function planKnowledgeChangeNotes(
   const existingLower = new Set([...existingNotePaths].map(lower));
   const targetPath = topicNotePathOf(to);
   const targetLower = lower(targetPath);
-  if (existingNotePaths.has(targetPath)) conflicts.push({ kind: "target_exists", path: targetPath, detail: "目标位置已有笔记" });
-  else if (existingLower.has(targetLower)) conflicts.push({ kind: "case", path: targetPath, detail: "目标位置已有仅大小写不同的笔记" });
+  if (existingNotePaths.has(targetPath)) conflicts.push({ kind: "target_exists", path: targetPath, detail: t("目标位置已有笔记") });
+  else if (existingLower.has(targetLower)) conflicts.push({ kind: "case", path: targetPath, detail: t("目标位置已有仅大小写不同的笔记") });
   if (context) {
     conflicts = conflicts.concat(verifyKnowledgeChangeNotes(state, change, context));
   }
   const mapped = new Map<string, string[]>();
   for (const name of affected) {
     const next = topicNotePathOf(to + name.slice(from.length));
-    if (existingNotePaths.has(next)) conflicts.push({ kind: "target_exists", path: next, detail: "移动后的位置已有笔记" });
-    else if (existingLower.has(lower(next))) conflicts.push({ kind: "case", path: next, detail: "移动后的位置已有仅大小写不同的笔记" });
+    if (existingNotePaths.has(next)) conflicts.push({ kind: "target_exists", path: next, detail: t("移动后的位置已有笔记") });
+    else if (existingLower.has(lower(next))) conflicts.push({ kind: "case", path: next, detail: t("移动后的位置已有仅大小写不同的笔记") });
     mapped.set(next, [...(mapped.get(next) ?? []), name]);
   }
   for (const [path, sources] of mapped) {
-    if (sources.length > 1) conflicts.push({ kind: "sanitized", path, detail: `清洗后重名：${sources.join("、")}` });
+    if (sources.length > 1) conflicts.push({ kind: "sanitized", path, detail: t("清洗后重名：{names}", { names: sources.join(t("、")) }) });
   }
   if (kind === "merge" && belongsTo(to, from)) {
-    conflicts.push({ kind: "sanitized", path: targetPath, detail: "合并目标不能是原知识点或其下级" });
+    conflicts.push({ kind: "sanitized", path: targetPath, detail: t("合并目标不能是原知识点或其下级") });
   }
   return conflicts;
 }

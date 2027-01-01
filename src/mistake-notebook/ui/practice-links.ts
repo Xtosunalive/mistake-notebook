@@ -4,6 +4,7 @@ import type { MistakeNotebookStore } from "../adapters/store";
 import { practiceRows } from "../domain/practice-package";
 import { questionHeading } from "../adapters/markdown";
 import { frontmatter, resolveOriginal } from "../adapters/paper-source";
+import { t } from "../i18n";
 
 async function openPracticeLink(
   view: MarkdownView,
@@ -18,7 +19,7 @@ async function openPracticeLink(
   const state = await store.load();
   const source = (await store.inspectPracticePackages()).find(item => item.pack.id === practiceId);
   if (!source || source.status !== "available" || source.pack.answerPath !== entryPath) {
-    throw new Error(source?.reason || "重练解析卷身份不符，请核对文件");
+    throw new Error(source?.reason || t("重练解析卷身份不符，请核对文件"));
   }
 
   if (!target) {
@@ -32,13 +33,13 @@ async function openPracticeLink(
   const rows = practiceRows(state, source.pack);
   if (rows.length !== target.questions.length || rows.some(({ heading, item }, index) =>
     target.questions[index].heading !== heading || target.questions[index].qid !== item.qid)) {
-    throw new Error("重练解析卷的题号或题库 ID 与登记不符");
+    throw new Error(t("重练解析卷的题号或题库 ID 与登记不符"));
   }
   const row = rows.find(
     item => item.heading === target.heading && item.item.qid === target.qid,
   );
   if (!row || !row.entry || row.problem) {
-    throw new Error(`题目已失效或发生变更：${target.heading}`);
+    throw new Error(t("题目已失效或发生变更：{heading}", { heading: target.heading }));
   }
 
   const { file: original, content: paperText } = await resolveOriginal(view.app, row.entry.paper);
@@ -50,11 +51,11 @@ async function openPracticeLink(
   let anchor = headingAnchor;
   if (blockId && row.entry.paper.markdown_contract !== "heading") {
     const blocks = lines.filter(line => line.trim() === `^${blockId}`);
-    if (blocks.length !== 1) throw new Error("原题标识缺失或重复，请核对原卷");
+    if (blocks.length !== 1) throw new Error(t("原题标识缺失或重复，请核对原卷"));
     const end = lines.indexOf(blocks[0]);
     const open = lines.lastIndexOf("<!-- mistake-notebook-question", end);
     const close = open < 0 ? -1 : lines.indexOf("-->", open);
-    if (open < 0 || close < 0 || close !== end - 1) throw new Error("原题结构块残缺，请核对原卷");
+    if (open < 0 || close < 0 || close !== end - 1) throw new Error(t("原题结构块残缺，请核对原卷"));
     const meta = new Map(lines.slice(open + 1, close).map(entryLine => {
       const sep = entryLine.indexOf(": ");
       return [entryLine.slice(0, sep), entryLine.slice(sep + 2)] as const;
@@ -62,18 +63,18 @@ async function openPracticeLink(
     if (meta.get("local_block_id") !== blockId ||
         meta.get("paper_id") !== row.entry.paper.id ||
         meta.get("qid") !== row.item.qid) {
-      throw new Error("原题结构块与题号不符，请核对原卷");
+      throw new Error(t("原题结构块与题号不符，请核对原卷"));
     }
     if (headings.length === 0) {
       anchor = `#^${blockId}`;
     } else {
       const start = lines.indexOf(headings[0]);
       if (headings.length !== 1 || start >= open || lines.slice(start + 1, open).some(line => /^#{1,6}\s+Q\d/.test(line))) {
-        throw new Error("原题标识和题号不符，请核对原卷");
+        throw new Error(t("原题标识和题号不符，请核对原卷"));
       }
     }
   } else if (headings.length !== 1) {
-    throw new Error(`原卷锚点不唯一或不存在：${anchor}`);
+    throw new Error(t("原卷锚点不唯一或不存在：{anchor}", { anchor }));
   }
 
   assertUnchanged(original);
@@ -82,7 +83,7 @@ async function openPracticeLink(
   function assertUnchanged(file: TFile): void {
     if (view.file?.path !== entryPath || view.getViewData() !== entryContent ||
         store.dataFolder !== dataFolder || view.app.vault.getAbstractFileByPath(file.path) !== file) {
-      throw new Error("文件或题库已变化，请重新打开");
+      throw new Error(t("文件或题库已变化，请重新打开"));
     }
   }
 }
@@ -159,24 +160,24 @@ export function registerPracticeLinks(plugin: Plugin, store: MistakeNotebookStor
     // 实时预览会在中键按下时跟随原路径。只在随后一次 auxclick 打开。
     if (event.type === "mousedown") return;
     if (target && !target.qid) {
-      new Notice("重练解析卷的链接与题目不符，请核对题号和来源");
+      new Notice(t("重练解析卷的链接与题目不符，请核对题号和来源"));
       return;
     }
 
     const practiceId = String(meta.practice_id ?? "");
     const open = (pane: PaneType | boolean) => {
       if (view.getViewData() !== content) {
-        new Notice("重练解析卷已变化，请重新打开");
+        new Notice(t("重练解析卷已变化，请重新打开"));
         return;
       }
       openPracticeLink(view, store, target, practiceId, pane).catch(error => {
-        new Notice(`无法打开重练卷链接：${error instanceof Error ? error.message : String(error)}`);
+        new Notice(t("无法打开重练卷链接：{error}", { error: error instanceof Error ? error.message : String(error) }));
       });
     };
     if (!keyboard && event.type === "contextmenu") {
       const menu = new Menu().setUseNativeMenu(false);
-      menu.addItem(item => item.setTitle(target ? "定位原题" : "打开重练卷").setIcon("file-text").onClick(() => open(false)));
-      menu.addItem(item => item.setTitle("在新标签页打开").setIcon("file-plus").onClick(() => open("tab")));
+      menu.addItem(item => item.setTitle(target ? t("定位原题") : t("打开重练卷")).setIcon("file-text").onClick(() => open(false)));
+      menu.addItem(item => item.setTitle(t("在新标签页打开")).setIcon("file-plus").onClick(() => open("tab")));
       menu.showAtMouseEvent(event);
     } else {
       open(Keymap.isModEvent(event));

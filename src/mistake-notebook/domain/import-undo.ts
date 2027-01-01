@@ -1,4 +1,5 @@
 import type { Attempt, Card, NotebookState, Paper, PaperLink } from "../types";
+import { t } from "../i18n";
 import { stripBom } from "../utils";
 
 export const IMPORT_REGISTRY_FORMAT_VERSION = 1;
@@ -156,10 +157,10 @@ export function parseImportRegistry(raw: string): ImportRegistryParse {
   try {
     value = JSON.parse(text);
   } catch (error) {
-    return { records: [], errors: [`import_registry.json 解析失败：${error instanceof Error ? error.message : String(error)}`] };
+    return { records: [], errors: [t("import_registry.json 解析失败：{error}", { error: error instanceof Error ? error.message : String(error) })] };
   }
   if (!isRecord(value) || value.format_version !== IMPORT_REGISTRY_FORMAT_VERSION || !Array.isArray(value.records)) {
-    return { records: [], errors: ["import_registry.json 是较新或无效格式，插件不会覆盖它"] };
+    return { records: [], errors: [t("import_registry.json 是较新或无效格式，插件不会覆盖它")] };
   }
   const records: ImportUndoRecord[] = [];
   const errors: string[] = [];
@@ -178,7 +179,7 @@ export function parseImportRegistry(raw: string): ImportRegistryParse {
       || !nonEmptyString(entry.source_path) || (entry.source_before !== null && typeof entry.source_before !== "string")
       || typeof entry.source_after !== "string" || !nonEmptyString(entry.notebook_path)
       || typeof entry.notebook_after !== "string") {
-      errors.push(`import_registry.json 第 ${index + 1} 条记录无效，已跳过`);
+      errors.push(t("import_registry.json 第 {index} 条记录无效，已跳过", { index: index + 1 }));
       return;
     }
     records.push(entry as unknown as ImportUndoRecord);
@@ -206,11 +207,11 @@ export function planImportUndo(
 ): ImportUndoPlan {
   const messages: string[] = [];
   const paper = state.papers.find(item => item.id === record.paper.id);
-  if (!paper) messages.push("要撤销的卷子不在题库中");
-  else if (!sameJson(paper, record.paper)) messages.push("卷子登记已变化，不能按旧快照撤销");
+  if (!paper) messages.push(t("要撤销的卷子不在题库中"));
+  else if (!sameJson(paper, record.paper)) messages.push(t("卷子登记已变化，不能按旧快照撤销"));
 
   const currentLinks = state.paper_links.filter(link => link.paper_id === record.paper.id);
-  if (!sameJson(currentLinks, record.paper_links)) messages.push("卷题关联已变化，请刷新后重新操作");
+  if (!sameJson(currentLinks, record.paper_links)) messages.push(t("卷题关联已变化，请刷新后重新操作"));
 
   const cardConflicts: string[] = [];
   const causeConflicts: string[] = [];
@@ -228,7 +229,7 @@ export function planImportUndo(
   }
   if (state.cards.some(card => record.before_cards.some(item => item.qid === card.qid)
     && !record.after_cards.some(item => item.qid === card.qid))) {
-    cardConflicts.push("新增卡片");
+    cardConflicts.push(t("新增卡片"));
   }
 
   for (const [attemptId, afterCauses] of Object.entries(record.after_causes)) {
@@ -264,7 +265,7 @@ export function planImportUndo(
   const source = filePlan(
     sourceAction,
     sourceAction === "keep" || sourceMatchesAfter,
-    sourceAction === "keep" || sourceMatchesAfter ? "" : "原卷已被修改，已阻止撤销",
+    sourceAction === "keep" || sourceMatchesAfter ? "" : t("原卷已被修改，已阻止撤销"),
   );
   const notebookMatchesAfter = files.notebook === record.notebook_after;
   const notebookAction: ImportFileAction = files.notebook === null || !notebookMatchesAfter
@@ -273,19 +274,19 @@ export function planImportUndo(
   const notebook = filePlan(
     notebookAction,
     files.notebook === null || notebookMatchesAfter,
-    !files.notebook || notebookMatchesAfter ? "" : "随卷错题本已被修改，已阻止撤销",
+    !files.notebook || notebookMatchesAfter ? "" : t("随卷错题本已被修改，已阻止撤销"),
   );
   if (!source.valid) messages.push(source.message);
   if (!notebook.valid) messages.push(notebook.message);
-  if (cardConflicts.length) messages.push(`${cardConflicts.length} 条复习计划在导入后已变化`);
-  if (causeConflicts.length) messages.push(`${causeConflicts.length} 条错因在导入后已变化`);
-  if (attemptConflicts.length) messages.push(`${attemptConflicts.length} 条导入作答已变化`);
+  if (cardConflicts.length) messages.push(t("{count} 条复习计划在导入后已变化", { count: cardConflicts.length }));
+  if (causeConflicts.length) messages.push(t("{count} 条错因在导入后已变化", { count: causeConflicts.length }));
+  if (attemptConflicts.length) messages.push(t("{count} 条导入作答已变化", { count: attemptConflicts.length }));
 
   const valid = !messages.length;
   return {
     valid,
     ready: Boolean(paper),
-    error: valid ? "" : messages.filter(Boolean).join("；") || "撤销预检未通过",
+    error: valid ? "" : messages.filter(Boolean).join(t("；")) || t("撤销预检未通过"),
     messages,
     papers: paper ? 1 : 0,
     links: currentLinks.length,
@@ -303,7 +304,7 @@ export function applyImportUndo(
   record: ImportUndoRecord,
   plan = planImportUndo(state, record, { source: null, notebook: null }),
 ): NotebookState {
-  if (!plan.valid) throw new Error(plan.error || "撤销预检未通过");
+  if (!plan.valid) throw new Error(plan.error || t("撤销预检未通过"));
   const affected = new Set(record.affected_question_ids);
   const next: NotebookState = structuredClone(state);
   next.papers = next.papers.filter(item => item.id !== record.paper.id);

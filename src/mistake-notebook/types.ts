@@ -4,6 +4,8 @@ export type ReviewPhase = "wrong_review" | "right_consolidate";
 export type AttemptScene = "first_attempt" | "notebook_review";
 export type JudgeMode = "auto" | "manual_mark";
 export type MainTab = "home" | "import" | "notebook" | "review" | "vault";
+export type Locale = "zh" | "en" | "ko";
+export type LanguageSetting = "auto" | Locale;
 
 export interface MistakeNotebookSettings {
   dataFolder: string;
@@ -13,6 +15,8 @@ export interface MistakeNotebookSettings {
   openOnStartup: boolean;
   /** Mose-Isolate 外观主题预设编号 "00"–"09"，缺省或非法值按 "00" 处理 */
   themePreset: string;
+  /** 界面语言：auto 跟随 Obsidian，或手动指定 zh / en / ko */
+  language?: LanguageSetting;
 }
 
 export interface Question {

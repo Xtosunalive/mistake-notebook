@@ -1,5 +1,6 @@
 import { App, Notice, SuggestModal } from "obsidian";
-import { catalog, isCause, topicPath, topics, UNCLASSIFIED, type KnowledgeChange } from "../domain/knowledge";
+import { catalog, isCause, topicPath, topics, type KnowledgeChange } from "../domain/knowledge";
+import { t } from "../i18n";
 import type { Knowledge, NotebookState, Question } from "../types";
 import { batchResultMessage, runBatch } from "./batch";
 import { escapeHtml, questionDisplayTitle } from "../utils";
@@ -12,13 +13,14 @@ export function annotationRow(question: Question, knowledge: Knowledge, attemptI
   const causes = attemptId ? knowledge.causes[attemptId] : [];
   const names = topics(question.tags);
   const label = attemptId ? "编辑知识点与错因" : "编辑知识点";
+  const sep = t("、");
   // 答对也能查：提交后知识点名成为学习入口；未提交时的折叠区不加通向学习材料的入口。
   const nameHtml = learnable && names.length
-    ? names.map((name) => `<button type="button" class="mn-link-button mn-annotation-learn" data-learn-topic="${escapeHtml(name)}" aria-label="学习${escapeHtml(name)}">${escapeHtml(name)}</button>`).join('<span class="mn-annotation-sep">、</span>')
-    : escapeHtml(names.join("、") || UNCLASSIFIED);
+    ? names.map((name) => `<button type="button" class="mn-link-button mn-annotation-learn" data-learn-topic="${escapeHtml(name)}" aria-label="${escapeHtml(t("学习{name}", { name }))}">${escapeHtml(name)}</button>`).join(`<span class="mn-annotation-sep">${escapeHtml(sep)}</span>`)
+    : escapeHtml(names.join(sep) || t("未分类"));
   return `<div class="mn-annotation">
-    <div><span>知识点</span> ${nameHtml}</div>
-    ${attemptId ? `<div><span>本次错因</span> ${escapeHtml(causes?.join("、") || "待标注")}</div>` : ""}
+    <div><span>${escapeHtml(t("知识点"))}</span> ${nameHtml}</div>
+    ${attemptId ? `<div><span>${escapeHtml(t("本次错因"))}</span> ${escapeHtml(causes?.join(sep) || t("待标注"))}</div>` : ""}
     ${actionButton({ label, size: "sm", attrs: `data-edit-topic="${escapeHtml(question.qid)}" data-attempt="${escapeHtml(attemptId || "")}"` })}
   </div>`;
 }
@@ -26,8 +28,8 @@ export function annotationRow(question: Question, knowledge: Knowledge, attemptI
 export class TopicPicker extends SuggestModal<string> {
   constructor(app: App, private names: string[], private choose: (name: string) => void, private allowNew = true) {
     super(app);
-    this.setPlaceholder(allowNew ? "搜索或新建，用 / 分隔层级" : "搜索知识点");
-    this.emptyStateText = "没有匹配的知识点";
+    this.setPlaceholder(allowNew ? t("搜索或新建，用 / 分隔层级") : t("搜索知识点"));
+    this.emptyStateText = t("没有匹配的知识点");
   }
 
   getSuggestions(query: string): string[] {
@@ -38,7 +40,7 @@ export class TopicPicker extends SuggestModal<string> {
   }
 
   renderSuggestion(name: string, el: HTMLElement): void {
-    el.setText(this.names.includes(name) ? name : "新建　" + name);
+    el.setText(this.names.includes(name) ? name : t("新建　{name}", { name }));
   }
 
   onChooseSuggestion(name: string): void {
@@ -60,18 +62,18 @@ export class TopicEditor extends AppModal {
   onOpen(): void {
     const legacy = this.question.tags.filter(isCause).map(tag => tag.slice(3)).filter(Boolean);
     this.setFrame({
-      header: `<h2 class="mn-app-modal-title">${this.attemptId ? "编辑知识点与本次错因" : "编辑知识点"}</h2>`,
+      header: `<h2 class="mn-app-modal-title">${escapeHtml(this.attemptId ? t("编辑知识点与本次错因") : t("编辑知识点"))}</h2>`,
       body: `<p class="mn-topic-stem">${escapeHtml(questionDisplayTitle(this.question.stem))}</p>
-        ${this.attemptId ? "<h3>知识点</h3>" : ""}<div class="mn-topic-choices" data-topics></div>
-        <p class="mn-topic-hint">修改知识点会更新关联卷子和历史统计。</p>
-        ${this.attemptId ? `<h3>本次错因</h3><div class="mn-topic-choices" data-causes></div>
-          <input type="text" class="mn-topic-input" data-custom-cause placeholder="其他错因，按回车添加" aria-label="其他错因">` : ""}`,
+        ${this.attemptId ? `<h3>${escapeHtml(t("知识点"))}</h3>` : ""}<div class="mn-topic-choices" data-topics></div>
+        <p class="mn-topic-hint">${escapeHtml(t("修改知识点会更新关联卷子和历史统计。"))}</p>
+        ${this.attemptId ? `<h3>${escapeHtml(t("本次错因"))}</h3><div class="mn-topic-choices" data-causes></div>
+          <input type="text" class="mn-topic-input" data-custom-cause placeholder="${escapeHtml(t("其他错因，按回车添加"))}" aria-label="${escapeHtml(t("其他错因"))}">` : ""}`,
       footer: actionButton({ label: "取消", attrs: "data-cancel" }) + actionButton({ label: "保存", variant: "primary", attrs: "data-save" }),
     });
     const tags = this.contentEl.querySelector<HTMLElement>("[data-topics]");
     const renderTags = () => {
       tags.innerHTML = this.selected.map((name, i) => actionButton({
-        label: escapeHtml(name) + " ×", attrs: `data-remove="${i}" aria-label="移除 ${escapeHtml(name)}"`,
+        label: escapeHtml(name) + " ×", attrs: `data-remove="${i}" aria-label="${escapeHtml(t("移除 {name}", { name }))}"`,
       })).join("") + actionButton({ label: "＋ 添加知识点", attrs: "data-add-topic" });
     };
     renderTags();
@@ -91,7 +93,7 @@ export class TopicEditor extends AppModal {
     const custom = this.contentEl.querySelector<HTMLInputElement>("[data-custom-cause]");
     if (custom) {
       const choices = this.contentEl.querySelector<HTMLElement>("[data-causes]");
-      const names = new Set([...legacy, "概念不清", "审题疏忽", "时态混淆", "拼写错误", "不会", ...this.causes]);
+      const names = new Set([...legacy, t("概念不清"), t("审题疏忽"), t("时态混淆"), t("拼写错误"), t("不会"), ...this.causes]);
       const renderCauses = () => {
         choices.innerHTML = [...names].map(name => actionButton({ label: escapeHtml(name),
           attrs: `data-cause="${escapeHtml(name)}" aria-pressed="${this.causes.includes(name)}"`,
@@ -150,11 +152,11 @@ export class ManualTopicModal extends AppModal {
   onOpen(): void {
     const names = catalog(this.state);
     this.setFrame({
-      header: `<h2 class="mn-app-modal-title">手动标注知识点</h2>`,
-      body: `<p class="mn-topic-stem">已选 ${this.remaining.length} 题，保存后都标成下面选中的知识点。</p>
+      header: `<h2 class="mn-app-modal-title">${escapeHtml(t("手动标注知识点"))}</h2>`,
+      body: `<p class="mn-topic-stem">${escapeHtml(t("已选 {count} 题，保存后都标成下面选中的知识点。", { count: this.remaining.length }))}</p>
         <div class="mn-topic-choices" data-topics></div>
         <p class="mn-topic-hint" role="status" data-batch-status></p>
-        <p class="mn-topic-hint">只使用已有知识点；需要新分类请到「管理知识点」新增。</p>`,
+        <p class="mn-topic-hint">${escapeHtml(t("只使用已有知识点；需要新分类请到「管理知识点」新增。"))}</p>`,
       footer: actionButton({ label: "取消", attrs: "data-cancel" }) + actionButton({ label: "保存", variant: "primary", attrs: "data-save" }),
     });
     const box = this.contentEl.querySelector<HTMLElement>("[data-topics]");
@@ -164,7 +166,7 @@ export class ManualTopicModal extends AppModal {
             label: escapeHtml(name),
             attrs: `data-topic-choice="${escapeHtml(name)}" aria-pressed="${this.selected.includes(name)}"`,
           })).join("")
-        : '<span class="mn-topic-hint">还没有知识点，先到「管理知识点」新增。</span>';
+        : `<span class="mn-topic-hint">${escapeHtml(t("还没有知识点，先到「管理知识点」新增。"))}</span>`;
     };
     renderChoices();
     box.onclick = event => {
@@ -190,14 +192,14 @@ export class ManualTopicModal extends AppModal {
           this.save({ kind: "edit", qid: question.qid, tags: [...this.selected], previous: question.tags }));
         if (!result.failures.length) {
           this.close();
-          new Notice(`已为 ${result.succeeded.length} 题更新知识点`);
+          new Notice(t("已为 {count} 题更新知识点", { count: result.succeeded.length }));
           return;
         }
         this.remaining = result.failures.map(({ item }) => item);
         if (status) {
           status.setAttribute("role", "alert");
           const reason = result.failures[0].error;
-          status.textContent = batchResultMessage("标注知识点", result) + (reason ? ` 最近错误：${reason}` : "");
+          status.textContent = batchResultMessage(t("标注知识点"), result) + (reason ? t(" 最近错误：{reason}", { reason }) : "");
         }
       } catch (error) {
         if (status) {

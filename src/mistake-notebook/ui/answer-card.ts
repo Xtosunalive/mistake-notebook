@@ -1,4 +1,5 @@
 import { choiceKey, choiceOptions } from "../domain/grading";
+import { getLocale, t } from "../i18n";
 import type { Question } from "../types";
 import { displayAnswer } from "../adapters/markdown";
 import { escapeHtml, typeLabel } from "../utils";
@@ -58,7 +59,7 @@ function answerField({ question, groupName, header, result, value, locked }: Ans
   const disabled = locked || result ? " disabled" : "";
   const answer = result ? (isManualMarker(result.answer, result.manual) ? "" : result.answer) : value;
   if (question.type !== "single_choice") {
-    const placeholder = question.type === "spelling" ? "输入英文拼写" : "填入缺少的词";
+    const placeholder = escapeHtml(question.type === "spelling" ? t("输入英文拼写") : t("填入缺少的词"));
     return `<input class="mn-text-answer" ${attr}="${qid}" type="text" placeholder="${placeholder}" aria-label="${placeholder}" value="${escapeHtml(answer)}" autocomplete="off" autocapitalize="off"${disabled}>`;
   }
   const selected = answer.trim() ? choiceKey(question.options, answer) : "";
@@ -70,10 +71,10 @@ function answerField({ question, groupName, header, result, value, locked }: Ans
     let mark = "";
     if (result) {
       state = key === correct ? "is-correct" : checked ? "is-wrong" : "is-dimmed";
-      mark = key === correct ? "正确答案" : checked ? "你的作答" : "";
+      mark = key === correct ? t("正确答案") : checked ? t("你的作答") : "";
     }
     return `<label class="mn-option${state ? ` ${state}` : ""}"><input type="radio" name="${name}" ${attr}="${qid}" value="${escapeHtml(key)}"${checked ? " checked" : ""}${disabled}>
-      <span class="mn-option-letter">${escapeHtml(key)}</span><span class="mn-option-copy">${escapeHtml(text)}</span>${mark ? `<span class="mn-option-mark">${mark}</span>` : ""}</label>`;
+      <span class="mn-option-letter">${escapeHtml(key)}</span><span class="mn-option-copy">${escapeHtml(text)}</span>${mark ? `<span class="mn-option-mark">${escapeHtml(mark)}</span>` : ""}</label>`;
   }).join("")}</div>`;
 }
 
@@ -81,24 +82,24 @@ function feedback({ question, header, result, reveal }: AnswerCardOptions): stri
   if (!result && !reveal) return "";
   const correct = escapeHtml(answerText(question, question.answer));
   const explanation = question.explain
-    ? `<div class="mn-feedback-explanation"><span class="mn-feedback-label">解析</span><p>${escapeHtml(question.explain)}</p></div>`
+    ? `<div class="mn-feedback-explanation"><span class="mn-feedback-label">${escapeHtml(t("解析"))}</span><p>${escapeHtml(question.explain)}</p></div>`
     : "";
   if (!result) {
-    return `<div class="mn-session-feedback" role="status"><div>正确答案 <strong>${correct}</strong></div>${explanation}</div>`;
+    return `<div class="mn-session-feedback" role="status"><div>${escapeHtml(t("正确答案"))} <strong>${correct}</strong></div>${explanation}</div>`;
   }
   const scheduleIcon = result.calendar ? '<span data-icon="calendar" aria-hidden="true"></span>' : "";
   const schedule = result.schedule
     ? `<div class="mn-feedback-schedule">${scheduleIcon}<span>${escapeHtml(result.schedule)}</span></div>` : "";
-  const verdictText = result.verdict ?? (result.correct ? "答对了"
-    : header.kind === "review" ? "答错了，已加入错题本" : "答错了");
+  const verdictText = result.verdict ?? (result.correct ? t("答对了")
+    : header.kind === "review" ? t("答错了，已加入错题本") : t("答错了"));
   const previousNote = result.previous
-    ? `<span class="mn-feedback-prev">上次作答 ${escapeHtml(answerText(question, result.previous, result.previousManual))}</span>`
+    ? `<span class="mn-feedback-prev">${escapeHtml(t("上次作答 {answer}", { answer: answerText(question, result.previous, result.previousManual) }))}</span>`
     : "";
   return `<div class="mn-session-feedback ${result.correct ? "is-correct" : "is-wrong"}" role="status">
     <div class="mn-feedback-verdict"><strong>${escapeHtml(verdictText)}</strong>${result.tagsHtml ?? ""}</div>
     <div class="mn-feedback-compare">
-      <div class="mn-feedback-block"><span class="mn-feedback-label">你的作答</span><strong>${escapeHtml(answerText(question, result.answer, result.manual))}</strong>${previousNote}</div>
-      <div class="mn-feedback-block"><span class="mn-feedback-label">正确答案</span><strong>${correct}</strong></div>
+      <div class="mn-feedback-block"><span class="mn-feedback-label">${escapeHtml(t("你的作答"))}</span><strong>${escapeHtml(answerText(question, result.answer, result.manual))}</strong>${previousNote}</div>
+      <div class="mn-feedback-block"><span class="mn-feedback-label">${escapeHtml(t("正确答案"))}</span><strong>${correct}</strong></div>
     </div>
     ${explanation}${schedule}
   </div>`;
@@ -124,13 +125,16 @@ export function renderAnswerCard(options: AnswerCardOptions): string {
     });
   }
   const { source, annotationHtml } = header;
+  const qidLabel = getLocale() === "zh"
+    ? `题库第 ${question.question_no} 题`
+    : t("题库第 {no} 题", { no: question.question_no });
   return `<article class="mn-question-card mn-review-session-card${submitted ? " is-submitted" : ""}">
     <div class="mn-question-head"><div class="mn-question-heading">
-      <span class="mn-qid">题库第 ${question.question_no} 题</span><span class="mn-question-type">${typeLabel(question.type)}</span>
+      <span class="mn-qid">${escapeHtml(qidLabel)}</span><span class="mn-question-type">${typeLabel(question.type)}</span>
       ${source ? `<span class="mn-session-source">${escapeHtml(source)}</span>` : ""}
     </div>${history}</div>
     <div class="mn-question-body">${stem}
-      ${submitted ? "" : `<details class="mn-topic-reveal"><summary>查看知识点</summary>${annotationHtml}</details>`}
+      ${submitted ? "" : `<details class="mn-topic-reveal"><summary>${escapeHtml(t("查看知识点"))}</summary>${annotationHtml}</details>`}
     </div>
     ${content}
     ${submitted ? annotationHtml : ""}

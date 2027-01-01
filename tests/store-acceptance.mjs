@@ -7,6 +7,8 @@ const bundle = await build({
   stdin: {
     contents: `
       export { MistakeNotebookStore } from "./src/mistake-notebook/adapters/store";
+      export { MESSAGES, setLocaleForTest, t } from "./src/mistake-notebook/i18n";
+      export { parseBatchInput } from "./src/mistake-notebook/domain/parser";
       export { practiceRevision, practiceRows } from "./src/mistake-notebook/domain/practice-package";
       export { readPracticeAnswers, generatePracticePackageMarkdown } from "./src/mistake-notebook/adapters/markdown";
       export { matchesOriginal, resolveOriginal } from "./src/mistake-notebook/adapters/paper-source";
@@ -50,7 +52,7 @@ const bundle = await build({
 });
 
 const source = Buffer.from(bundle.outputFiles[0].contents).toString("base64");
-const { readPracticeAnswers, practiceRevision, generatePracticePackageMarkdown, practiceRows, matchesOriginal, resolveOriginal, MistakeNotebookStore, TFile, TopicAnalysis, completionUrl, saveConnection, setResponder, planKnowledgeChangeNotes, todayString } = await import("data:text/javascript;base64," + source);
+const { MESSAGES, setLocaleForTest, t, parseBatchInput, readPracticeAnswers, practiceRevision, generatePracticePackageMarkdown, practiceRows, matchesOriginal, resolveOriginal, MistakeNotebookStore, TFile, TopicAnalysis, completionUrl, saveConnection, setResponder, planKnowledgeChangeNotes, todayString } = await import("data:text/javascript;base64," + source);
 
 const question = {
   order: 1, type: "fill_blank", stem: "I ___ here.", answer: "am", student_answer: "is",
@@ -2280,4 +2282,89 @@ test("后台请求返回时数据目录切换，整批作废且不向新库写�
   assert.deepEqual(store.snapshot, before);
   assert.deepEqual(files, original);
   assert.deepEqual(notices, []);
+});
+
+test("i18n 三语字典完整、占位符一致且不含禁用装饰符号", () => {
+  const placeholders = (text) => [...new Set((text.match(/\{[a-zA-Z0-9_]+\}/g) || []))].sort();
+  const forbidden = /[·↔✓✗→]/;
+  const entries = Object.entries(MESSAGES);
+  assert.ok(entries.length >= 1000, `Expected full trilingual dictionary, got ${entries.length} keys`);
+  for (const [zh, value] of entries) {
+    assert.equal(typeof value.en, "string", `Missing en translation for: ${zh}`);
+    assert.equal(typeof value.ko, "string", `Missing ko translation for: ${zh}`);
+    if (zh.trim().length > 1) {
+      assert.ok(value.en.trim(), `Empty en translation for: ${zh}`);
+      assert.ok(value.ko.trim(), `Empty ko translation for: ${zh}`);
+    }
+    assert.deepEqual(placeholders(value.en), placeholders(zh), `en placeholder mismatch for: ${zh}`);
+    assert.deepEqual(placeholders(value.ko), placeholders(zh), `ko placeholder mismatch for: ${zh}`);
+    assert.equal(forbidden.test(value.en), false, `Forbidden symbol in en for: ${zh}`);
+    assert.equal(forbidden.test(value.ko), false, `Forbidden symbol in ko for: ${zh}`);
+  }
+  try {
+    setLocaleForTest("en");
+    assert.equal(t("保存目录"), "Save folders");
+    setLocaleForTest("ko");
+    assert.equal(t("保存目录"), "폴더 저장");
+    setLocaleForTest("zh");
+    assert.equal(t("保存目录"), "保存目录");
+  } finally {
+    setLocaleForTest(null);
+  }
+});
+
+test("三语 Markdown 原卷解析与重练卷生成回读往返一致", async () => {
+  const enMd = [
+    "# Sample Paper",
+    "## Q1 Verb",
+    "She ___ to school.",
+    "- A. go",
+    "- B. goes",
+    "> **Answer:** B",
+    "> **Explanation:** Third person singular.",
+    "#English/Grammar",
+  ].join("\n");
+  const koMd = [
+    "# 샘플 시험지",
+    "## Q1 동사",
+    "He ___ home.",
+    "- A. walk",
+    "- B. walks",
+    "> **정답:** B",
+    "> **해설:** 3인칭 단수입니다.",
+    "#영어/문법",
+  ].join("\n");
+  const parsedEn = parseBatchInput(enMd);
+  assert.equal(parsedEn.format, "MARKDOWN");
+  assert.equal(parsedEn.error, null);
+  assert.equal(parsedEn.items.length, 1);
+  assert.equal(parsedEn.items[0].answer, "B");
+  assert.equal(parsedEn.items[0].explain, "Third person singular.");
+  const parsedKo = parseBatchInput(koMd);
+  assert.equal(parsedKo.format, "MARKDOWN");
+  assert.equal(parsedKo.error, null);
+  assert.equal(parsedKo.items.length, 1);
+  assert.equal(parsedKo.items[0].answer, "B");
+  assert.equal(parsedKo.items[0].explain, "3인칭 단수입니다.");
+
+  try {
+    for (const locale of ["zh", "en", "ko"]) {
+      setLocaleForTest(locale);
+      const { store, files } = await memoryVault();
+      const { paper } = await store.importPaper("Unit 1", parsedEn.items);
+      const created = await store.createPracticePackage(
+        paper.title,
+        store.snapshot.questions.map(q => ({ qid: q.qid, paperId: paper.id })),
+        store.dataFolder,
+      );
+      const studentText = files.get(created.studentPath);
+      assert.ok(studentText, `Missing generated student paper for ${locale}`);
+      const filled = studentText.replace(/______/g, "B");
+      const rows = practiceRows(store.snapshot, created);
+      const readBack = readPracticeAnswers(filled, rows);
+      assert.equal(readBack.get(created.items[0].qid), "B");
+    }
+  } finally {
+    setLocaleForTest(null);
+  }
 });

@@ -1,12 +1,17 @@
+import { MESSAGES, t, type MessageKey } from "../i18n";
 import type { Paper } from "../types";
 import { escapeHtml } from "../utils";
 
+function tx(text: string): string {
+  return Object.prototype.hasOwnProperty.call(MESSAGES, text) ? t(text as MessageKey) : text;
+}
+
 export function statusLabel(status: string): string {
   const labels: Record<string, string> = {
-    due: "待重做",
-    scheduled: "巩固中",
-    mastered: "已掌握",
-    archived: "已归档",
+    due: t("待重做"),
+    scheduled: t("巩固中"),
+    mastered: t("已掌握"),
+    archived: t("已归档"),
   };
   return labels[status] || status;
 }
@@ -16,7 +21,7 @@ export function statusPill(status: string): string {
 }
 
 export function resultStatus(correct: boolean, label = ""): string {
-  return `<span class="mn-plain-status">${escapeHtml(label || (correct ? "答对" : "答错"))}</span>`;
+  return `<span class="mn-plain-status">${escapeHtml(label ? tx(label) : (correct ? t("答对") : t("答错")))}</span>`;
 }
 
 export function emptyState(title: string, detail: string, action = ""): string {
@@ -84,7 +89,7 @@ export interface DataTableOptions {
 export function dataTable({ columns, rows, empty }: DataTableOptions): string {
   const cellClasses = (column: DataTableColumn): string =>
     [column.mono ? "mn-mono" : "", column.align === "right" ? "mn-num" : "", column.nowrap ? "mn-nowrap" : "", column.cellClass || ""].filter(Boolean).join(" ");
-  const head = columns.map((column) => `<th scope="col"${column.align === "right" ? ' class="mn-num"' : ""}>${escapeHtml(column.label)}</th>`).join("");
+  const head = columns.map((column) => `<th scope="col"${column.align === "right" ? ' class="mn-num"' : ""}>${escapeHtml(tx(column.label))}</th>`).join("");
   const cols = columns.some((column) => column.width)
     ? `<colgroup>${columns.map((column) => `<col${column.width ? ` style="width:${escapeHtml(column.width)}"` : ""}>`).join("")}</colgroup>`
     : "";
@@ -99,12 +104,12 @@ export function dataTable({ columns, rows, empty }: DataTableOptions): string {
           return `<tr>${cells.join("")}</tr>`;
         })
         .join("")
-    : `<tr><td colspan="${columns.length}" class="mn-table-empty">${escapeHtml(empty)}</td></tr>`;
+    : `<tr><td colspan="${columns.length}" class="mn-table-empty">${escapeHtml(tx(empty))}</td></tr>`;
   return `<div class="mn-table-wrap"><table>${cols}<thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
 }
 
 export function paperListItem(paper: Paper, questionCount: number, wrongCount: number): string {
-  return `<button type="button" class="mn-paper-item" data-open-paper="${escapeHtml(paper.id)}"><span><strong>${escapeHtml(paper.title)}</strong><small>${escapeHtml(paper.created_at)}，共 ${questionCount} 题</small></span><span class="mn-paper-due">待复习 ${wrongCount} 题</span></button>`;
+  return `<button type="button" class="mn-paper-item" data-open-paper="${escapeHtml(paper.id)}"><span><strong>${escapeHtml(paper.title)}</strong><small>${escapeHtml(t("{date}，共 {count} 题", { date: paper.created_at, count: questionCount }))}</small></span><span class="mn-paper-due">${escapeHtml(t("待复习 {count} 题", { count: wrongCount }))}</span></button>`;
 }
 
 
@@ -136,9 +141,9 @@ export function collapsibleCard(options: CollapsibleCardOptions): string {
   const titleAttr = options.titleAttr ? ` title="${escapeHtml(options.titleAttr)}"` : "";
   return `<section class="${classes}" data-collapse-card="${escapeHtml(options.id)}">
     <div class="mn-card-head" data-card-head="${escapeHtml(options.id)}" role="heading" aria-level="2" tabindex="0" aria-expanded="${!collapsed}">
-      ${options.title ? `<span class="mn-card-head-title"${titleAttr}>${options.title}</span>` : ""}
+      ${options.title ? `<span class="mn-card-head-title"${titleAttr}>${tx(options.title)}</span>` : ""}
       ${options.headLead ? `<div class="mn-card-head-lead">${options.headLead}</div>` : ""}
-      ${options.subtitle ? `<span class="mn-card-head-sub">${escapeHtml(options.subtitle)}</span>` : ""}
+      ${options.subtitle ? `<span class="mn-card-head-sub">${escapeHtml(tx(options.subtitle))}</span>` : ""}
       ${options.actions ? `<div class="mn-card-head-actions" data-card-actions>${options.actions}</div>` : ""}
     </div>
     <div class="mn-card-body"${collapsed ? " hidden" : ""}>${options.body}</div>
@@ -161,7 +166,7 @@ export function actionButton(options: ActionButtonOptions): string {
   const size = options.size === "sm" ? "mn-button-sm" : "mn-button-md";
   const className = options.className ? ` ${options.className}` : "";
   const attrs = options.attrs ? ` ${options.attrs}` : "";
-  return `<button class="mn-button ${variant} ${size}${className}" type="button"${attrs}>${options.icon ? `<span data-icon="${escapeHtml(options.icon)}" aria-hidden="true"></span>` : ""}<span>${options.label}</span></button>`;
+  return `<button class="mn-button ${variant} ${size}${className}" type="button"${attrs}>${options.icon ? `<span data-icon="${escapeHtml(options.icon)}" aria-hidden="true"></span>` : ""}<span>${tx(options.label)}</span></button>`;
 }
 
 export interface IconButtonOptions {
@@ -178,8 +183,9 @@ export function iconButton(options: IconButtonOptions): string {
   const size = options.size === "sm" ? "mn-icon-button-sm" : "mn-icon-button-md";
   const className = options.className ? ` ${options.className}` : "";
   const attrs = options.attrs ? ` ${options.attrs}` : "";
-  const title = escapeHtml(options.title || options.label);
-  return `<button class="mn-link-button mn-icon-link ${size}${className}" type="button"${attrs} title="${title}" aria-label="${escapeHtml(options.label)}" data-icon="${escapeHtml(options.icon)}"></button>`;
+  const label = tx(options.label);
+  const title = escapeHtml(options.title ? tx(options.title) : label);
+  return `<button class="mn-link-button mn-icon-link ${size}${className}" type="button"${attrs} title="${title}" aria-label="${escapeHtml(label)}" data-icon="${escapeHtml(options.icon)}"></button>`;
 }
 
 export interface FilterPopoverOptions {
@@ -205,19 +211,19 @@ export function filterPopover(options: FilterPopoverOptions): string {
   const value = options.queryValue ? ` value="${escapeHtml(options.queryValue)}"` : "";
   const queryField = options.showQuery === false ? "" : `
         <div class="mn-pop-foot">
-          <label class="mn-pop-label" for="${id}-query">${escapeHtml(options.queryLabel)}</label>
-          <input id="${id}-query" type="search" data-query placeholder="${escapeHtml(options.queryPlaceholder)}" aria-label="${escapeHtml(options.queryAriaLabel)}" autocomplete="off"${value}>
+          <label class="mn-pop-label" for="${id}-query">${escapeHtml(tx(options.queryLabel))}</label>
+          <input id="${id}-query" type="search" data-query placeholder="${escapeHtml(tx(options.queryPlaceholder))}" aria-label="${escapeHtml(tx(options.queryAriaLabel))}" autocomplete="off"${value}>
         </div>`;
   const actions = options.showClear || options.doneLabel || options.manageLabel ? `
         <div class="mn-pop-actions">
-          ${options.showClear ? `<button class="mn-link-button" type="button" data-filter-clear>清除筛选</button>` : ""}
-          ${options.doneLabel ? `<button class="mn-button mn-subtle mn-button-sm" type="button" data-filter-done>${escapeHtml(options.doneLabel)}</button>` : ""}
+          ${options.showClear ? `<button class="mn-link-button" type="button" data-filter-clear>${escapeHtml(t("清除筛选"))}</button>` : ""}
+          ${options.doneLabel ? `<button class="mn-button mn-subtle mn-button-sm" type="button" data-filter-done>${escapeHtml(tx(options.doneLabel))}</button>` : ""}
         </div>
-        ${options.manageLabel ? `<button class="mn-pop-manage" type="button" data-manage-topics>${escapeHtml(options.manageLabel)}</button>` : ""}` : "";
+        ${options.manageLabel ? `<button class="mn-pop-manage" type="button" data-manage-topics>${escapeHtml(tx(options.manageLabel))}</button>` : ""}` : "";
   return `<div class="mn-pop-anchor" data-filter-anchor="${id}">
-    <button class="mn-filter-btn${options.count ? " has-count" : ""}" type="button" id="${id}-btn" data-filter-toggle aria-haspopup="true" aria-expanded="false">${escapeHtml(options.label || "筛选")}<span data-filter-count>${count}</span></button>
+    <button class="mn-filter-btn${options.count ? " has-count" : ""}" type="button" id="${id}-btn" data-filter-toggle aria-haspopup="true" aria-expanded="false">${escapeHtml(tx(options.label || "筛选"))}<span data-filter-count>${count}</span></button>
     <div class="mn-filter-pop" id="${id}-pop" data-filter-pop hidden>
-      <label class="mn-pop-search"><span class="mn-search-box-icon" data-icon="search" aria-hidden="true"></span><input type="search" data-filter-search placeholder="${escapeHtml(options.placeholder)}" aria-label="${escapeHtml(options.searchLabel)}" autocomplete="off"></label>
+      <label class="mn-pop-search"><span class="mn-search-box-icon" data-icon="search" aria-hidden="true"></span><input type="search" data-filter-search placeholder="${escapeHtml(tx(options.placeholder))}" aria-label="${escapeHtml(tx(options.searchLabel))}" autocomplete="off"></label>
       <div class="mn-pop-list" data-filter-list></div>
       ${queryField}${actions}
     </div>
@@ -230,7 +236,7 @@ export interface AppliedFilterTag {
 }
 
 export function appliedFilterTags(tags: AppliedFilterTag[], clearAttr: string): string {
-  return tags.map(tag => `<button class="mn-applied-tag" type="button" ${clearAttr}="${escapeHtml(tag.kind)}" aria-label="清除筛选：${escapeHtml(tag.label)}"><span class="mn-applied-tag-label">${escapeHtml(tag.label)}</span><span class="mn-applied-tag-x" data-icon="x" aria-hidden="true"></span></button>`).join("");
+  return tags.map(tag => `<button class="mn-applied-tag" type="button" ${clearAttr}="${escapeHtml(tag.kind)}" aria-label="${escapeHtml(t("清除筛选：{label}", { label: tag.label }))}"><span class="mn-applied-tag-label">${escapeHtml(tag.label)}</span><span class="mn-applied-tag-x" data-icon="x" aria-hidden="true"></span></button>`).join("");
 }
 
 export interface LinkButtonOptions {
@@ -244,7 +250,7 @@ export interface LinkButtonOptions {
 export function linkButton(options: LinkButtonOptions): string {
   const className = options.className ? ` ${options.className}` : "";
   const attrs = options.attrs ? ` ${options.attrs}` : "";
-  return `<button class="mn-link-button${className}" type="button"${attrs}>${options.icon ? `<span data-icon="${escapeHtml(options.icon)}" aria-hidden="true"></span>` : ""}<span>${options.label}</span></button>`;
+  return `<button class="mn-link-button${className}" type="button"${attrs}>${options.icon ? `<span data-icon="${escapeHtml(options.icon)}" aria-hidden="true"></span>` : ""}<span>${tx(options.label)}</span></button>`;
 }
 
 export interface TaskRowOptions {

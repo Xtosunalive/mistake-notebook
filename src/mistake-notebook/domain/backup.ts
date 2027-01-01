@@ -13,6 +13,7 @@ import type {
   ReviewConfig,
   RoundLog,
 } from "../types";
+import { t } from "../i18n";
 import { cleanFolder, stripBom } from "../utils";
 
 export const BACKUP_KIND = "mistake-notebook-backup";
@@ -38,8 +39,8 @@ function validateBackupAssets(assets: BackupAsset[]): void {
       seen.set(key, asset);
       continue;
     }
-    if (previous.content !== asset.content) throw new Error(`备份中同一文件有两份不同内容：${asset.path}`);
-    if (previous.role !== asset.role || previous.owner_id !== asset.owner_id) throw new Error(`备份中同一文件角色冲突：${asset.path}`);
+    if (previous.content !== asset.content) throw new Error(t("备份中同一文件有两份不同内容：{path}", { path: asset.path }));
+    if (previous.role !== asset.role || previous.owner_id !== asset.owner_id) throw new Error(t("备份中同一文件角色冲突：{path}", { path: asset.path }));
   }
 }
 
@@ -136,9 +137,9 @@ function id(value: unknown, message: string): string {
 }
 
 function backupPath(value: unknown): string {
-  const path = id(value, "备份资产路径无效");
+  const path = id(value, t("备份资产路径无效"));
   if (cleanFolder(path) !== path || /[\u0000-\u001f\u007f:]/.test(path) || !/\.md$/i.test(path)) {
-    throw new Error("备份资产路径无效");
+    throw new Error(t("备份资产路径无效"));
   }
   return path;
 }
@@ -170,7 +171,7 @@ function assetStatus(current: string | null | undefined, backup: BackupAsset): S
 
 function addDays(timestamp: string, days: number): string {
   const date = new Date(timestamp);
-  if (Number.isNaN(date.getTime())) throw new Error("备份导出时间无效");
+  if (Number.isNaN(date.getTime())) throw new Error(t("备份导出时间无效"));
   date.setDate(date.getDate() + days);
   return date.toISOString();
 }
@@ -229,37 +230,37 @@ export function parseBackup(raw: string): BackupEnvelope {
   try {
     value = JSON.parse(stripBom(String(raw || "")));
   } catch (error) {
-    throw new Error(`备份不是有效 JSON：${error instanceof Error ? error.message : String(error)}`);
+    throw new Error(t("备份不是有效 JSON：{error}", { error: error instanceof Error ? error.message : String(error) }));
   }
-  if (!isObject(value) || value.kind !== BACKUP_KIND) throw new Error("这不是错题本完整备份文件");
+  if (!isObject(value) || value.kind !== BACKUP_KIND) throw new Error(t("这不是错题本完整备份文件"));
   const version = Number(value.format_version);
-  if (!Number.isInteger(version) || version < 1) throw new Error("备份格式版本无效");
+  if (!Number.isInteger(version) || version < 1) throw new Error(t("备份格式版本无效"));
   if (version > BACKUP_FORMAT_VERSION) {
-    throw new Error(`备份格式 v${version} 较新，请先升级插件后再导入`);
+    throw new Error(t("备份格式 v{version} 较新，请先升级插件后再导入", { version }));
   }
-  if (!isObject(value.data)) throw new Error("备份数据区块缺失");
+  if (!isObject(value.data)) throw new Error(t("备份数据区块缺失"));
   const dataValue = value.data;
   const data: BackupData = {
-    papers: array<Paper>(dataValue.papers, "备份缺少卷子数组"),
-    questions: array<Question>(dataValue.questions, "备份缺少题目数组"),
-    paper_links: array<PaperLink>(dataValue.paper_links, "备份缺少卷题关联数组"),
-    cards: array<Card>(dataValue.cards, "备份缺少复习卡数组"),
+    papers: array<Paper>(dataValue.papers, t("备份缺少卷子数组")),
+    questions: array<Question>(dataValue.questions, t("备份缺少题目数组")),
+    paper_links: array<PaperLink>(dataValue.paper_links, t("备份缺少卷题关联数组")),
+    cards: array<Card>(dataValue.cards, t("备份缺少复习卡数组")),
     knowledge: isObject(dataValue.knowledge) ? dataValue.knowledge as unknown as Knowledge : { paths: [], causes: {} },
-    attempts: array<Attempt>(dataValue.attempts, "备份缺少作答数组"),
-    rounds: array<RoundLog>(dataValue.rounds, "备份缺少轮次数组"),
+    attempts: array<Attempt>(dataValue.attempts, t("备份缺少作答数组")),
+    rounds: array<RoundLog>(dataValue.rounds, t("备份缺少轮次数组")),
     daily_log: isObject(dataValue.daily_log) ? dataValue.daily_log as Record<string, DailyRecord> : {},
     config: isObject(dataValue.config) ? dataValue.config as unknown as ReviewConfig : {
       wrong_delay_days: 2, wrong_repeat_count: 2, right_delay_days: 5, right_repeat_count: 1, leech_threshold: 3,
     },
-    practice_packages: array<PracticePackage>(dataValue.practice_packages ?? [], "备份重练卷数组无效"),
+    practice_packages: array<PracticePackage>(dataValue.practice_packages ?? [], t("备份重练卷数组无效")),
   };
-  const exportedAt = id(value.exported_at, "备份缺少导出时间");
+  const exportedAt = id(value.exported_at, t("备份缺少导出时间"));
   const date = new Date(exportedAt);
-  if (Number.isNaN(date.getTime())) throw new Error("备份导出时间无效");
-  const assetValue = array<Record<string, unknown>>(value.assets ?? [], "备份资产数组无效");
+  if (Number.isNaN(date.getTime())) throw new Error(t("备份导出时间无效"));
+  const assetValue = array<Record<string, unknown>>(value.assets ?? [], t("备份资产数组无效"));
   const assets: BackupAsset[] = assetValue.map(item => ({
-    role: id(item?.role, "备份资产缺少类型") as BackupAssetRole,
-    owner_id: id(item?.owner_id, "备份资产缺少所属 ID"),
+    role: id(item?.role, t("备份资产缺少类型")) as BackupAssetRole,
+    owner_id: id(item?.owner_id, t("备份资产缺少所属 ID")),
     path: backupPath(item?.path),
     content: item?.content === null ? null : String(item?.content ?? ""),
   }));
@@ -268,21 +269,21 @@ export function parseBackup(raw: string): BackupEnvelope {
     const seen = new Set<string>();
     for (const row of rows) {
       const rowId = id(isObject(row) ? row[key] : undefined, message);
-      if (seen.has(rowId)) throw new Error(`${message}（重复 ID：${rowId}）`);
+      if (seen.has(rowId)) throw new Error(t("{message}（重复 ID：{id}）", { message, id: rowId }));
       seen.add(rowId);
     }
   };
-  uniqueIds(data.papers, "id", "卷子 ID 无效");
-  uniqueIds(data.questions, "qid", "题目 ID 无效");
-  uniqueIds(data.cards, "qid", "复习卡 ID 无效");
-  uniqueIds(data.attempts, "attempt_id", "作答 ID 无效");
-  uniqueIds(data.rounds, "round_id", "轮次 ID 无效");
-  uniqueIds(data.practice_packages, "id", "重练卷 ID 无效");
-  const topics = array<KnowledgeTopic>(data.knowledge.topics ?? [], "知识点实体数组无效");
-  const notes = array<KnowledgeNote>(data.knowledge.notes ?? [], "知识点登记数组无效");
-  uniqueIds(topics, "id", "知识点 ID 无效");
-  uniqueIds(notes, "id", "知识点登记 ID 无效");
-  if (!isObject(value.counts)) throw new Error("备份计数区块缺失");
+  uniqueIds(data.papers, "id", t("卷子 ID 无效"));
+  uniqueIds(data.questions, "qid", t("题目 ID 无效"));
+  uniqueIds(data.cards, "qid", t("复习卡 ID 无效"));
+  uniqueIds(data.attempts, "attempt_id", t("作答 ID 无效"));
+  uniqueIds(data.rounds, "round_id", t("轮次 ID 无效"));
+  uniqueIds(data.practice_packages, "id", t("重练卷 ID 无效"));
+  const topics = array<KnowledgeTopic>(data.knowledge.topics ?? [], t("知识点实体数组无效"));
+  const notes = array<KnowledgeNote>(data.knowledge.notes ?? [], t("知识点登记数组无效"));
+  uniqueIds(topics, "id", t("知识点 ID 无效"));
+  uniqueIds(notes, "id", t("知识点登记 ID 无效"));
+  if (!isObject(value.counts)) throw new Error(t("备份计数区块缺失"));
   return {
     kind: BACKUP_KIND,
     format_version: version,
@@ -306,7 +307,7 @@ export function planBackupImport(input: BackupImportInput): BackupImportPlan {
   const ageMs = Math.max(0, Date.now() - new Date(exportedAt).getTime());
   const ageDays = Math.floor(ageMs / 86400000);
   const stale = ageDays >= BACKUP_STALE_DAYS;
-  if (stale) messages.push(`备份已导出 ${ageDays} 天；请先核对是否仍是想要的版本。`);
+  if (stale) messages.push(t("备份已导出 {days} 天；请先核对是否仍是想要的版本。", { days: ageDays }));
 
   const backupAssets = new Map<string, BackupAsset>();
   const assetPlan = new Map<string, Status>();
@@ -493,8 +494,8 @@ export function planBackupImport(input: BackupImportInput): BackupImportPlan {
     let value: Status = current ? "unchanged" : "added";
     if ((current && !same(current, pack)) || statuses.includes("conflicts")) value = "conflicts";
     else if (!complete || (!historyOnly && (statuses.includes("invalid") || !referencesReady))) value = "invalid";
-    if (historyOnly) messages.push(`${pack.studentPath} 缺少重练卷文件，仅恢复登记和历史。`);
-    if (pack.items.some(item => removedSource(item.paperId, item.qid))) messages.push(`${pack.studentPath} 原卷已清理，失效题仅恢复历史。`);
+    if (historyOnly) messages.push(t("{path} 缺少重练卷文件，仅恢复登记和历史。", { path: pack.studentPath }));
+    if (pack.items.some(item => removedSource(item.paperId, item.qid))) messages.push(t("{path} 原卷已清理，失效题仅恢复历史。", { path: pack.studentPath }));
     bump(counts, "practice_packages", value);
     if (value === "added") selection.practice_packages.push(pack.id);
     pair.forEach((asset, index) => {
@@ -552,15 +553,21 @@ export function isActionableBackupPlan(plan: BackupImportPlan): boolean {
 export function describeBackupPlan(plan: BackupImportPlan): string {
   if (plan.error) return plan.error;
   const parts = Object.entries(plan.counts).map(([key, value]) =>
-    `${labelForBackupKey(key as BackupEntityKey | "assets")}：新增 ${value.added}，相同 ${value.unchanged}，冲突 ${value.conflicts}，无效 ${value.invalid}`);
-  return parts.join("；");
+    t("{label}：新增 {added}，相同 {unchanged}，冲突 {conflicts}，无效 {invalid}", {
+      label: labelForBackupKey(key as BackupEntityKey | "assets"),
+      added: value.added,
+      unchanged: value.unchanged,
+      conflicts: value.conflicts,
+      invalid: value.invalid,
+    }));
+  return parts.join(t("；"));
 }
 
 export function labelForBackupKey(key: BackupEntityKey | "assets"): string {
   const labels: Record<BackupEntityKey | "assets", string> = {
-    papers: "卷子", questions: "题目", paper_links: "卷题关联", cards: "复习卡", attempts: "作答",
-    rounds: "轮次", topics: "知识点实体", notes: "知识点笔记", causes: "逐次错因", config: "复习设置",
-    practice_packages: "重练卷", assets: "Markdown 资产",
+    papers: t("卷子"), questions: t("题目"), paper_links: t("卷题关联"), cards: t("复习卡"), attempts: t("作答"),
+    rounds: t("轮次"), topics: t("知识点实体"), notes: t("知识点笔记"), causes: t("逐次错因"), config: t("复习设置"),
+    practice_packages: t("重练卷"), assets: t("Markdown 资产"),
   };
   return labels[key];
 }

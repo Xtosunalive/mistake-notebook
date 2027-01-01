@@ -1,4 +1,5 @@
 import { type App, Notice } from "obsidian";
+import { t } from "../i18n";
 import { ConfirmActionModal } from "./modals";
 import { answerGroup, bindAnswerCard, renderAnswerCard } from "./answer-card";
 import { topics } from "../domain/knowledge";
@@ -39,12 +40,12 @@ export class LibraryAnswers {
   beforeLeave(app: App, proceed: () => void): void {
     const pending = [...this.drafts.values()].filter(draft => !draft.attempt && draft.value.trim());
     if (pending.some(draft => draft.saving)) {
-      new Notice("正在提交答案，请稍后再试。");
+      new Notice(t("正在提交答案，请稍后再试。"));
       return;
     }
     if (!pending.length) return proceed();
     new ConfirmActionModal(app, "离开错题作答？",
-      `有 ${pending.length} 题尚未提交。离开会清除这些输入。`, "放弃输入并离开", proceed, true).open();
+      t("有 {count} 题尚未提交。离开会清除这些输入。", { count: pending.length }), "放弃输入并离开", proceed, true).open();
   }
 
   reset(): void {
@@ -74,7 +75,7 @@ export class LibraryAnswers {
       answer: attempt.student_answer,
       correct: attempt.is_correct,
       tagsHtml: tagsHtml(question),
-      schedule: attempt.due_after ? `下次复习：${attempt.due_after}` : "已记录作答",
+      schedule: attempt.due_after ? t("下次复习：{date}", { date: attempt.due_after }) : t("已记录作答"),
     } : undefined;
     return renderAnswerCard({
       question,

@@ -1,4 +1,5 @@
 import type { Attempt, Card, ReviewConfig, RoundLog } from "../types";
+import { t } from "../i18n";
 import { addDays, diffDays, nowIso } from "../utils";
 
 export interface JudgeTransition {
@@ -47,7 +48,10 @@ export function applyWrong(
   card.is_leech = card.schedule.lapses >= config.leech_threshold;
   return {
     dueAfter,
-    actionTaken: `答错保留；${config.wrong_delay_days} 天后进入 ${config.wrong_repeat_count} 次重做周期`,
+    actionTaken: t("答错保留；{days} 天后进入 {count} 次重做周期", {
+      days: config.wrong_delay_days,
+      count: config.wrong_repeat_count,
+    }),
   };
 }
 
@@ -98,8 +102,11 @@ export function applyCorrect(
     dueAfter,
     actionTaken:
       card.status === "mastered"
-        ? "答对消除；巩固次数已完成，转为已掌握"
-        : `答对消除；${card.schedule.interval_days} 天后巩固，剩余 ${card.schedule.remaining_appearances} 次`,
+        ? t("答对消除；巩固次数已完成，转为已掌握")
+        : t("答对消除；{days} 天后巩固，剩余 {remaining} 次", {
+          days: card.schedule.interval_days,
+          remaining: card.schedule.remaining_appearances,
+        }),
   };
 }
 
@@ -113,7 +120,7 @@ export function applyManualMastered(card: Card, timestamp = nowIso()): JudgeTran
   card.schedule.remaining_appearances = 0;
   return {
     dueAfter: null,
-    actionTaken: "手动标记已掌握；移出待复习，不再安排复习",
+    actionTaken: t("手动标记已掌握；移出待复习，不再安排复习"),
   };
 }
 
@@ -176,12 +183,12 @@ export function schedulePractice(cards: Card[], qid: string, correct: boolean, a
   config: ReviewConfig, date: string, timestamp: string): JudgeTransition {
   const card = cards.find(entry => entry.qid === qid);
   if (correct) {
-    if (!card) return { dueAfter: null, actionTaken: "练习答对，已记录作答" };
+    if (!card) return { dueAfter: null, actionTaken: t("练习答对，已记录作答") };
     if (card.status === "mastered") {
       card.last_student_answer = answer;
       card.schedule.last_attempt_at = timestamp;
       card.schedule.last_result = true;
-      return { dueAfter: null, actionTaken: "练习答对，保持已掌握" };
+      return { dueAfter: null, actionTaken: t("练习答对，保持已掌握") };
     }
     if (card.status === "archived") {
       restoreArchived(card, date, timestamp);

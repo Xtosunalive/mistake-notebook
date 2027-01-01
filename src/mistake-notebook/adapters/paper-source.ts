@@ -1,5 +1,6 @@
 import { App, TFile, getFrontMatterInfo, parseYaml } from "obsidian";
 import { parseBatchInput } from "../domain/parser";
+import { t } from "../i18n";
 import type { Paper } from "../types";
 import { cleanFolder, stemKey, stripBom } from "../utils";
 
@@ -28,7 +29,7 @@ export function indexedMarkdown(
     if (current !== undefined) return accept(frontmatter(current) ?? {}, file.path);
     const cache = app.metadataCache?.getFileCache(file);
     if (requireReady && (cache === null || cache === undefined)) {
-      throw new IndexPendingError("文件索引尚未就绪，请稍后重试");
+      throw new IndexPendingError(t("文件索引尚未就绪，请稍后重试"));
     }
     const meta = cache?.frontmatter ?? {};
     return accept(meta, file.path);
@@ -189,12 +190,12 @@ export async function resolveOriginal(app: App, paper: Paper) {
     verified.push({ file, path, content });
   }
   if (verified.length > 1) {
-    throw new Error("原卷存在多个同编号的文件，请核对后重试");
+    throw new Error(t("原卷存在多个同编号的文件，请核对后重试"));
   }
-  if (!verified.length) throw new Error("找不到身份匹配的原卷，请核对来源");
+  if (!verified.length) throw new Error(t("找不到身份匹配的原卷，请核对来源"));
   const { file, path, content } = verified[0];
   if (await app.vault.read(file) !== content || file.path !== path || app.vault.getAbstractFileByPath(path) !== file) {
-    throw new Error("原卷已变化，请重新打开");
+    throw new Error(t("原卷已变化，请重新打开"));
   }
   return { file, content };
 }

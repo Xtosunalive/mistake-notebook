@@ -1,4 +1,5 @@
 import type { Card, NotebookState, PaperLink, Question } from "../types";
+import { t } from "../i18n";
 import { matchesQuestionSearch } from "./question-search";
 import { belongsTo, topics } from "./knowledge";
 
@@ -97,7 +98,7 @@ export function filterQueueRows(
       paperTitles: questionLinks
         .map(link => index.papers.get(link.paper_id)?.title)
         .filter((title): title is string => Boolean(title)),
-      numbers: questionLinks.map(link => `第 ${link.order} 题`),
+      numbers: questionLinks.map(link => t("第 {order} 题", { order: link.order })),
     });
   });
 }

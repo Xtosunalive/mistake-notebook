@@ -1,4 +1,5 @@
 import type { Knowledge, KnowledgeNote, KnowledgeTopic, NotebookState } from "../types";
+import { t } from "../i18n";
 
 export const KNOWLEDGE_NOTE_SCHEMA = "knowledge-note/1";
 
@@ -100,14 +101,14 @@ export function reconcileKnowledgeNotes(
   for (const [noteId, notes] of idCounts) {
     if (notes.length < 2) continue;
     duplicateNoteIds.add(noteId);
-    const paths = notes.map(note => note.file_path).join("、");
+    const paths = notes.map(note => note.file_path).join(t("、"));
     const registeredTopicIds = [...new Set(notes
       .map(note => existingNotes.find(item => item.id === noteId)?.topic_id)
       .filter((id): id is string => Boolean(id)))];
-    const topicDetail = registeredTopicIds.length ? `；登记的知识点 ID：${registeredTopicIds.join("、")}` : "";
+    const topicDetail = registeredTopicIds.length ? t("；登记的知识点 ID：{ids}", { ids: registeredTopicIds.join(t("、")) }) : "";
     conflicts.push({
       kind: "duplicate_note_id",
-      message: `笔记 ID ${noteId} 被多个文件使用：${paths}${topicDetail}。请核对内容后保留其中一篇，并移除其余文件的 note_id，或联系开发者处理；插件不会自动打开、新建或认领这些笔记。`,
+      message: t("笔记 ID {noteId} 被多个文件使用：{paths}{topicDetail}。请核对内容后保留其中一篇，并移除其余文件的 note_id，或联系开发者处理；插件不会自动打开、新建或认领这些笔记。", { noteId, paths, topicDetail }),
       note_paths: notes.map(note => note.file_path),
       note_ids: [noteId],
       topic_ids: [...new Set(notes.map(note => note.topic_id).filter(Boolean))],
@@ -123,7 +124,7 @@ export function reconcileKnowledgeNotes(
     if (scannedNote.topic_id !== note.topic_id) {
       conflicts.push({
         kind: "ownership_mismatch",
-        message: `笔记 ${scannedNote.file_path} 的 topic_id 与登记表不一致`,
+        message: t("笔记 {path} 的 topic_id 与登记表不一致", { path: scannedNote.file_path }),
         note_paths: [scannedNote.file_path],
         note_ids: [note.id],
         topic_ids: [...new Set([note.topic_id, scannedNote.topic_id].filter(Boolean))],
@@ -142,7 +143,7 @@ export function reconcileKnowledgeNotes(
       const previous = linkedByTopic.get(next.topic_id)!;
       conflicts.push({
         kind: "duplicate_topic_link",
-        message: `知识点有多个实体笔记`,
+        message: t("知识点有多个实体笔记"),
         note_paths: [previous.last_seen_path ?? previous.preferred_path, scannedNote.file_path],
         note_ids: [previous.id, next.id],
         topic_ids: [next.topic_id],
@@ -171,7 +172,7 @@ export function reconcileKnowledgeNotes(
       if (linkedByTopic.has(topic.id)) {
         conflicts.push({
           kind: "duplicate_topic_link",
-          message: `知识点 ${topic.path} 发现第二个实体笔记`,
+          message: t("知识点 {path} 发现第二个实体笔记", { path: topic.path }),
           note_paths: [linkedByTopic.get(topic.id)!.last_seen_path ?? linkedByTopic.get(topic.id)!.preferred_path, note.file_path],
           note_ids: [linkedByTopic.get(topic.id)!.id, note.note_id],
           topic_ids: [topic.id],
@@ -219,7 +220,7 @@ export function reconcileKnowledgeNotes(
     if (topic || linked.some(item => item.note_id === note.id)) continue;
     conflicts.push({
       kind: "unknown_topic",
-      message: `登记表指向不存在的知识点`,
+      message: t("登记表指向不存在的知识点"),
       note_paths: [note.last_seen_path ?? note.preferred_path],
       note_ids: [note.id],
       topic_ids: [note.topic_id],

@@ -1,12 +1,13 @@
 import { normalizePath, type App, TFile, type Vault } from "obsidian";
 import type { NotebookState, PracticePackage } from "../types";
 import { practiceRows, type PracticeInspection } from "../domain/practice-package";
+import { t } from "../i18n";
 import { cleanFolder, joinPath, stripBom } from "../utils";
 import { generatePracticePackageMarkdown } from "./markdown";
 import { frontmatter, indexedMarkdown, isVaultMarkdown } from "./paper-source";
 
 export function practiceDirectory(paperFolder: string): string {
-  if (!safePath(paperFolder)) throw new Error("重练卷目录路径无效");
+  if (!safePath(paperFolder)) throw new Error(t("重练卷目录路径无效"));
   return normalizePath(joinPath(paperFolder, "重练包"));
 }
 
@@ -16,9 +17,9 @@ function safePath(path: string): boolean {
 
 export async function readVerifiedFile(app: App, path: string, expected: string | undefined): Promise<TFile> {
   const file = app.vault.getAbstractFileByPath(normalizePath(path));
-  if (!(file instanceof TFile)) throw new Error("目标文件不存在");
+  if (!(file instanceof TFile)) throw new Error(t("目标文件不存在"));
   if (await app.vault.read(file) !== expected || file.path !== path || app.vault.getAbstractFileByPath(path) !== file) {
-    throw new Error("文件内容与登记不一致，请重新读取");
+    throw new Error(t("文件内容与登记不一致，请重新读取"));
   }
   return file;
 }
@@ -72,12 +73,12 @@ async function readCandidates(vault: Vault, directory: string): Promise<string[]
     const { files, folders } = await adapter.list(folder);
     for (const path of files) {
       if (!/\.md$/i.test(path)) continue;
-      if (!isPracticePath(path, folder) || !isVaultMarkdown(path)) throw new Error("重练卷文件路径无效");
+      if (!isPracticePath(path, folder) || !isVaultMarkdown(path)) throw new Error(t("重练卷文件路径无效"));
       candidates.push(path);
     }
     for (const sub of folders) {
       if (!sub.startsWith(folder + "/") || !safePath(sub)) {
-        throw new Error("重练卷目录路径无效");
+        throw new Error(t("重练卷目录路径无效"));
       }
       await visit(sub);
     }
@@ -122,7 +123,7 @@ export async function inspectPracticeFiles(
       if (!files.has(path) && isVaultMarkdown(path)) files.set(path, content);
     }
   } catch {
-    return packs.map(pack => ({ pack, status: "unknown", reason: "无法读取重练卷目录或文件，请稍后重试" }));
+    return packs.map(pack => ({ pack, status: "unknown", reason: t("无法读取重练卷目录或文件，请稍后重试") }));
   }
   return inspectPracticeContents(state, packs, directory, files);
 }
@@ -141,7 +142,10 @@ function matchesLegacy(
     entries: rows.map(row => row.entry),
   }, true);
   const normalize = (text: string) => stripBom(text).replace(/\r\n?/g, "\n").trimEnd();
-  const withoutAnswers = (text: string) => normalize(text).replace(/^\*\*作答：\*\*[^\n]*$/gm, "**作答：** ______");
+  const withoutAnswers = (text: string) => normalize(text).replace(
+    /^\*\*(?:作答|我的作答|学生作答|Answer|My Answer|Student Answer|답안|내 답안|학생 답안)[：:]\*\*[^\n]*$/gm,
+    `**${t("作答：")}** ______`,
+  );
   const studentBody = normalize(expected.student);
   const answerBody = normalize(expected.answers);
   return withoutAnswers(student) === studentBody && normalize(answer) === answerBody
@@ -181,7 +185,7 @@ export function inspectPracticeContents(
     const conflict = (reason: string): PracticeInspection => ({ pack, status: "conflict", reason });
     const { studentPath, answerPath } = pack;
     if (studentPath === answerPath || !isVaultMarkdown(studentPath) || !isVaultMarkdown(answerPath)) {
-      return conflict("登记路径无效或两份文件使用了同一路径");
+      return conflict(t("登记路径无效或两份文件使用了同一路径"));
     }
     const candidates = byId.get(pack.id) ?? [];
     const student = files.get(studentPath);
@@ -192,21 +196,21 @@ export function inspectPracticeContents(
         && matchesLegacy(state, pack, student, answer, legacy.get(pack.generatedAt) ?? [])) {
         return { pack, status: "available", reason: "", student, answer };
       }
-      return conflict("原路径文件与登记不符或旧卷无法唯一核对，请找回原文件或重新生成");
+      return conflict(t("原路径文件与登记不符或旧卷无法唯一核对，请找回原文件或重新生成"));
     }
     const roles = new Map<string, string>();
     for (const { meta, path } of candidates) {
-      if (meta.paper_id || meta.note_id || meta.topic_id) return conflict("同一文件登记了不同身份，请核对");
+      if (meta.paper_id || meta.note_id || meta.topic_id) return conflict(t("同一文件登记了不同身份，请核对"));
       if (meta.schema !== "mistake-notebook-practice-v2" || meta.generated_at !== pack.generatedAt
-        || meta.question_count !== pack.items.length) return conflict("文件版本、生成时间或题数与登记不符");
+        || meta.question_count !== pack.items.length) return conflict(t("文件版本、生成时间或题数与登记不符"));
       const role = meta.kind;
-      if (role !== "student_paper" && role !== "answer_key") return conflict("文件角色无效");
-      if (roles.has(role)) return conflict("同一编号的文件存在副本，请核对后重试");
+      if (role !== "student_paper" && role !== "answer_key") return conflict(t("文件角色无效"));
+      if (roles.has(role)) return conflict(t("同一编号的文件存在副本，请核对后重试"));
       roles.set(role, path);
     }
     const resolvedStudent = roles.get("student_paper");
     const resolvedAnswer = roles.get("answer_key");
-    if (resolvedStudent === answerPath || resolvedAnswer === studentPath) return conflict("重练卷和重练解析卷角色不符");
+    if (resolvedStudent === answerPath || resolvedAnswer === studentPath) return conflict(t("重练卷和重练解析卷角色不符"));
     if (!resolvedStudent || !resolvedAnswer) {
       const wrongFile = (content: string, kind: string) => {
         const meta = frontmatter(content);
@@ -215,9 +219,9 @@ export function inspectPracticeContents(
       };
       if ((!resolvedStudent && student !== undefined && wrongFile(student, "student_paper"))
         || (!resolvedAnswer && answer !== undefined && wrongFile(answer, "answer_key"))) {
-        return conflict("原路径已被其他文件占用，请找回原文件");
+        return conflict(t("原路径已被其他文件占用，请找回原文件"));
       }
-      return { pack, status: "missing", reason: "缺少重练卷或重练解析卷，请找回原文件" };
+      return { pack, status: "missing", reason: t("缺少重练卷或重练解析卷，请找回原文件") };
     }
     return {
       pack: { ...pack, studentPath: resolvedStudent, answerPath: resolvedAnswer },
