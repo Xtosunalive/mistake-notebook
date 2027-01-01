@@ -440,6 +440,11 @@ export function verifyKnowledgeChangeNotes(
     const note = (state.knowledge.notes ?? []).find(item => item.topic_id === topic.id);
     const expected = topicNotePathOf(topic.path);
     const files = registeredByTopic.get(topic.id) ?? [];
+    const owners = scanned.filter(file => file.topic_id === topic.id || (note && file.note_id === note.id));
+    if (owners.length > 1) {
+      for (const file of owners) conflicts.push({ kind: "ownership", path: file.file_path, detail: t("同一知识点有多个笔记文件，请只保留一份后再改名或移动") });
+      continue;
+    }
     if (!note && files.length) {
       for (const file of files) conflicts.push({ kind: "unregistered", path: file.file_path, detail: t("文件未登记到知识点，请先处理笔记冲突") });
       continue;

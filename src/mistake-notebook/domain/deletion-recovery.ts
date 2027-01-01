@@ -156,6 +156,13 @@ function entityPlan<T>(rows: T[], find: (row: T) => { current?: T } ): RestoreEn
   return plan;
 }
 
+/** 题号和知识点可以不同。判分内容或解析变了，沿用当前题目会丢掉删除前的版本。 */
+function sameQuestionContent(current: Question, snapshot: Question): boolean {
+  const content = (question: Question) =>
+    [question.stem_key, question.type, question.options, question.answer, question.explain];
+  return sameJson(content(current), content(snapshot));
+}
+
 export function planDeletedPaperRestore(
   state: NotebookState, record: DeletedPaperRecord, source: string | null,
 ): DeletedPaperRestorePlan {
@@ -189,6 +196,14 @@ export function planDeletedPaperRestore(
   const questions = entityPlan(record.questions, row => ({
     current: state.questions.find(item => item.qid === row.qid),
   }));
+  const changed = state.questions.filter(current => record.questions.some(question =>
+    question.qid === current.qid && !sameQuestionContent(current, question)));
+  questions.conflicts = changed.map(question => question.qid);
+  if (changed.length) {
+    messages.push(t("题目 {numbers} 的题干、题型、选项、答案或解析与删除前不同，改回后才能恢复（删除前内容见 deletion_registry.json）", {
+      numbers: changed.map(question => `#${question.question_no}`).join(t("、")),
+    }));
+  }
   const paperLinks = entityPlan(record.paper_links, row => ({
     current: state.paper_links.find(item => item.paper_id === row.paper_id && item.qid === row.qid),
   }));

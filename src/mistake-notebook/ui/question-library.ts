@@ -401,7 +401,7 @@ export class QuestionLibrary {
             t("从「{scope}」按列表顺序导出跨页勾选的 {count} 题，生成两份 Markdown。用「重练卷」作答，用「重练解析卷」核对答案。", {
               scope: scopeLabel,
               count: items.length,
-            }) + (excluded.length ? ` ${t("已排除主观题：")}${excluded.map(question => question.question_no).join("、")}` : ""),
+            }) + (excluded.length ? ` ${t("已排除主观题：")}${excluded.map(numberFor).join(t("、"))}` : ""),
             "生成重练卷", async () => {
             const result = await actions.createPracticePack(scopeLabel, items);
             selected.clear();

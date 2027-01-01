@@ -1,7 +1,7 @@
 import { App, TFile, getFrontMatterInfo, parseYaml } from "obsidian";
 import { parseBatchInput } from "../domain/parser";
 import { t } from "../i18n";
-import type { Paper } from "../types";
+import type { Paper, PaperLink, Question } from "../types";
 import { cleanFolder, stemKey, stripBom } from "../utils";
 
 export function draftId(path: string): string {
@@ -165,6 +165,17 @@ function matchesHeadingImportKey(paper: Paper, content: string): boolean {
   if (parsed.items.some(item => !item.answer.trim())) return false;
   const keys = [...new Set(parsed.items.map(item => stemKey(item.stem)))];
   return stemKey(`${paper.title}\n${keys.join("\n")}`) === paper.import_key;
+}
+
+/** 删除恢复用：手写原卷改过题干或答案后，每个登记题号仍须能按题干或答案对上。 */
+export function matchesEditedOriginal(paper: Paper, content: string, links: PaperLink[], questions: Question[]): boolean {
+  if (paper.markdown_contract === "structured" || !matchesOriginal(paper, content)) return false;
+  const items = parseBatchInput(content).items;
+  return items.length > 0 && links.every(link => {
+    const question = questions.find(entry => entry.qid === link.qid);
+    return !question || items.some(item => item.order === link.order
+      && (stemKey(item.stem) === question.stem_key || item.answer === question.answer));
+  });
 }
 
 /** 解析试卷当前对应的原卷文件。登记路径直接候选，否则按元数据筛选并逐个复读核对。 */

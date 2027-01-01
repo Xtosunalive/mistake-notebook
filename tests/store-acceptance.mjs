@@ -1201,6 +1201,22 @@ test("删除登记记录快照，原卷恢复后按条回填且冲突不覆盖",
   assert.equal(await adapter.exists(second.path), false);
 });
 
+test("手写原卷改过题干后仍可从删除登记恢复，无关文件仍阻断", async () => {
+  const { store, adapter } = await memoryVault();
+  const path = "papers/手写卷.md";
+  await adapter.write(path, "## Q1 Test\nI ___ here.\n> **答案：** am\n");
+  const { paper } = await store.importPaper("手写卷", [{ ...question, student_answer: "" }], path);
+  const edited = "## Q1 Test\nI ___ here now.\n> **答案：** am\n";
+  await adapter.write(path, edited);
+  await adapter.remove(path);
+  await store.removeDeletedPaper(path, paper.id);
+  await adapter.write(path, "## Q1 Other\nShe ___ there.\n> **答案：** was\n");
+  await assert.rejects(store.restoreDeletedPaper((await store.listDeletedPapers())[0]), /原卷/);
+  await adapter.write(path, edited);
+  await store.restoreDeletedPaper((await store.listDeletedPapers())[0]);
+  assert.equal(store.snapshot.papers[0].id, paper.id);
+});
+
 test("旧作答流水加载时按题目回填标签快照，并修正与流水不一致的每日统计", async () => {
   const { adapter, open, store } = await withOneMistake();
   const path = store.path("attempts.jsonl");

@@ -37,7 +37,7 @@ import {
   type ReconciliationReport,
 } from "../domain/reconciliation";
 import type { ReviewSessionItem } from "../domain/review-queue";
-import { draftId, isPaperDraft, indexedMarkdown, isVaultMarkdown, matchesNotebook, movedPath, reconnectPapers, looksLikePracticeFile, resolveOriginal } from "./paper-source";
+import { draftId, isPaperDraft, indexedMarkdown, isVaultMarkdown, matchesEditedOriginal, matchesNotebook, movedPath, reconnectPapers, looksLikePracticeFile, resolveOriginal } from "./paper-source";
 import { DEFAULT_REVIEW_CONFIG } from "../settings";
 import type {
   Attempt,
@@ -558,12 +558,16 @@ export class MistakeNotebookStore {
     })();
   }
 
-  private async deletedPaperSource(paper: Paper): Promise<string | null> {
+  private async deletedPaperSource(record: DeletedPaperRecord): Promise<string | null> {
+    const { paper } = record;
     try {
       const { file, content } = await resolveOriginal(this.app, paper);
       return file.path === paper.path && !looksLikePracticeFile(content) ? content : null;
     } catch {
-      return null;
+      if (!(await this.app.vault.adapter.exists(paper.path))) return null;
+      const content = await this.app.vault.adapter.read(paper.path);
+      const questions = [...record.questions, ...this.state.questions];
+      return matchesEditedOriginal(paper, content, record.paper_links, questions) ? content : null;
     }
   }
 
@@ -573,7 +577,7 @@ export class MistakeNotebookStore {
       if (registry.errors.length) throw new Error(registry.errors.join(t("；")));
       return Promise.all(registry.records.map(async record => ({
         ...record,
-        plan: planDeletedPaperRestore(this.state, record, await this.deletedPaperSource(record.paper)),
+        plan: planDeletedPaperRestore(this.state, record, await this.deletedPaperSource(record)),
       })));
     });
   }
@@ -1143,7 +1147,7 @@ export class MistakeNotebookStore {
       const current = registry.records.find(item => item.paper.id === record.paper.id && item.deleted_at === record.deleted_at);
       if (!current) throw new Error(t("删除登记已变化，请刷新后重新操作"));
       if (expectedFolder !== this.dataFolder) throw new Error(t("删除登记已变化，请刷新后重新操作"));
-      const source = await this.deletedPaperSource(current.paper);
+      const source = await this.deletedPaperSource(current);
       const plan = planDeletedPaperRestore(this.state, current, source);
       if (!plan.valid) throw new Error(plan.error);
       const restored = applyDeletedPaperRestore(this.state, current, plan);
@@ -1840,13 +1844,6 @@ export class MistakeNotebookStore {
       };
     }
     const unclaimed = reconciliation.unclaimed.filter(item => item.topic_path === topicPathValue);
-    if (!topic && unclaimed.length) {
-      return {
-        state: "unclaimed", topic_path: topicPathValue, preferred_path: preferredPath, path: null, content: null,
-        dataFolder: this.dataFolder, topic_id: null, note_id: null,
-        message: t("发现可认领的笔记，确认后才建立语义实体和关联。"), conflicts: [], unclaimed,
-      };
-    }
     if (!unclaimed.length) {
       return {
         state: "missing", topic_path: topicPathValue, preferred_path: preferredPath, path: null, content: null,

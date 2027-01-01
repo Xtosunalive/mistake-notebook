@@ -182,6 +182,10 @@ export const DOMAIN_MESSAGES = {
     en: "{count} question stem fingerprints are already used by other questions",
     ko: "{count}개 문제의 지문 지문이 다른 문제에서 이미 사용 중입니다",
   },
+  "题目 {numbers} 的题干、题型、选项、答案或解析与删除前不同，改回后才能恢复（删除前内容见 deletion_registry.json）": {
+    en: "Questions {numbers} differ from the deleted version (stem, type, options, answer or explanation). Change them back before restoring (the old content is in deletion_registry.json)",
+    ko: "문제 {numbers}의 지문, 유형, 선택지, 정답 또는 해설이 삭제 전과 다릅니다. 되돌린 후 복원하세요(삭제 전 내용은 deletion_registry.json에 있습니다)",
+  },
   "恢复预检未通过": {
     en: "Restore precheck failed",
     ko: "복원 사전 검사를 통과하지 못했습니다",
@@ -268,6 +272,10 @@ export const DOMAIN_MESSAGES = {
   "笔记归属与登记不一致": {
     en: "Note ownership does not match the registry",
     ko: "노트 소유 정보가 등록부와 일치하지 않습니다",
+  },
+  "同一知识点有多个笔记文件，请只保留一份后再改名或移动": {
+    en: "This topic has more than one note file. Keep only one before renaming or moving",
+    ko: "이 지식 항목에 노트 파일이 여러 개 있습니다. 하나만 남긴 후 이름 변경이나 이동을 하세요",
   },
   "笔记已移到知识点目录外，不会自动迁移": {
     en: "Note was moved outside the topics folder and will not be migrated automatically",

@@ -1680,6 +1680,13 @@ test("K08 稳定 ID：旧库迁移、frontmatter 解析、对账冲突与移动�
     ],
   });
   assert.ok(duplicateId.some(conflict => conflict.kind === "target_exists"), "同一笔记ID出现副本时仍要阻断");
+  const duplicateSource = planKnowledgeChangeNotes(parentState, { kind: "move", from: "英语/时态", to: "英语/语法" }, new Set(["知识点/英语/时态/现在.md"]), {
+    scanned: [
+      { file_path: "知识点/英语/时态/现在.md", note_id: "n_child", topic_id: "top_2", topic_path: "英语/时态/现在" },
+      { file_path: "现在 副本.md", note_id: "n_child", topic_id: "top_2", topic_path: "英语/时态/现在" },
+    ],
+  });
+  assert.deepEqual(duplicateSource.map(conflict => conflict.path), ["知识点/英语/时态/现在.md", "现在 副本.md"], "副本在别处时也要阻断并列出两份");
   const reusedOld = planKnowledgeChangeNotes(parentState, { kind: "move", from: "英语/时态", to: "英语/语法" }, new Set([...resumedNotes, "知识点/英语/时态/现在.md"]), {
     scanned: [{ file_path: "知识点/英语/语法/现在.md", note_id: "n_child", topic_id: "top_2", topic_path: "英语/时态/现在" }],
   });
@@ -1812,6 +1819,15 @@ test("删除恢复登记可快照、预检、按条合并且冲突不覆盖", ()
   assert.equal(conflict.valid, false);
   assert.match(conflict.error, /题干指纹/);
   assert.throws(() => applyDeletedPaperRestore(conflictState, record, conflict), /题干指纹/);
+
+  const reentered = structuredClone(deleted);
+  reentered.questions = [{ ...structuredClone(state.questions[0]), answer: "was" }];
+  const changed = planDeletedPaperRestore(reentered, record, "原卷");
+  assert.equal(changed.valid, false);
+  assert.deepEqual(changed.questions.conflicts, ["q1"]);
+  assert.match(changed.error, /删除前不同/);
+  reentered.questions = [{ ...structuredClone(state.questions[0]), question_no: 9, tags: ["时态"] }];
+  assert.equal(planDeletedPaperRestore(reentered, record, "原卷").valid, true, "题号和知识点不同不阻断恢复");
 
   assert.deepEqual(parseDeletionRegistry("not-json").records, []);
   assert.match(parseDeletionRegistry("not-json").errors[0], /解析失败/);

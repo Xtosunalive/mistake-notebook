@@ -61,7 +61,7 @@ export function hydrateRichImages(root: ParentNode | null | undefined, app: App 
         img.hidden = true;
         const button = img.ownerDocument.createElement("button");
         button.type = "button";
-        button.className = "mn-image-load";
+        button.className = "mn-button mn-subtle mn-button-sm mn-image-load";
         button.textContent = t("加载远程图片 {host}", { host: url.host });
         button.addEventListener("click", () => {
           img.referrerPolicy = "no-referrer";
