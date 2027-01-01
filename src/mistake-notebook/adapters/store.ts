@@ -165,6 +165,7 @@ function describeNoteConflicts(conflicts: NoteConflict[]): string {
 interface KnowledgeNoteScan {
   scanned: ScannedKnowledgeNote[];
   reconciliation: KnowledgeNoteReconciliation;
+  occupiedPaths: Set<string>;
 }
 
 class NotebookIdentityError extends Error {}
@@ -1466,7 +1467,7 @@ export class MistakeNotebookStore {
         const conflicts = planKnowledgeChangeNotes(
           this.state,
           change,
-          new Set(scan.scanned.map(note => note.file_path)),
+          scan.occupiedPaths,
           { scanned: scan.scanned },
         );
         if (conflicts.length) throw new Error(describeNoteConflicts(conflicts));
@@ -1617,6 +1618,7 @@ export class MistakeNotebookStore {
 
   private async scanKnowledgeNotes(): Promise<KnowledgeNoteScan> {
     const scanned: ScannedKnowledgeNote[] = [];
+    const occupiedPaths = new Set<string>();
     const topicNotePrefix = `${TOPIC_NOTE_FOLDER}/`;
     const walk = async (entry: TAbstractFile | null | undefined): Promise<void> => {
       if (!entry) return;
@@ -1624,7 +1626,10 @@ export class MistakeNotebookStore {
         if (entry.extension === "md") {
           const raw = await this.app.vault.read(entry);
           const markdown = stripBom(raw);
-          if (looksLikePracticeFile(markdown)) return;
+          if (looksLikePracticeFile(markdown)) {
+            occupiedPaths.add(entry.path);
+            return;
+          }
           const meta = parseKnowledgeNoteMeta(markdown);
           scanned.push({ file_path: entry.path, ...meta, ...((!meta.note_id || !meta.topic_id) ? { content: raw } : {}) });
         }
@@ -1644,7 +1649,8 @@ export class MistakeNotebookStore {
       }
     }
     const reconciliation = reconcileKnowledgeNotes(this.state, scanned, nowIso());
-    return { scanned, reconciliation };
+    const occupied = new Set([...scanned.map(note => note.file_path), ...occupiedPaths]);
+    return { scanned, reconciliation, occupiedPaths: occupied };
   }
 
   /** 目录外的笔记不整库读正文；只从宿主 metadata cache 识别本插件写入的稳定元数据。 */
@@ -1961,7 +1967,7 @@ export class MistakeNotebookStore {
   async knowledgeNotePaths(): Promise<string[]> {
     return this.serialize(async () => {
       const scan = await this.scanKnowledgeNotes();
-      return scan.scanned.map(note => note.file_path);
+      return [...scan.occupiedPaths];
     });
   }
 

@@ -1498,6 +1498,13 @@ test("知识点笔记物理移动后强退重开仍按稳定 ID 完成语义移�
   assert.equal(relocated.path, target, "强退重开后按稳定 ID 定位到移动后的路径");
   assert.equal(relocated.note_id, old.note_id);
   assert.equal(relocated.topic_id, old.topic_id);
+  const practice = "---\npractice_id: p-test\nkind: student_paper\n---\n";
+  await adapter.write(old.path, practice);
+  assert.ok((await re.knowledgeNotePaths()).includes(old.path), "外部练习笔记应出现在知识笔记路径中");
+  assert.ok(!(await re.knowledgeNoteScan()).some((n) => n.file_path === old.path), "外部练习笔记不应出现在扫描结果中");
+  await assert.rejects(re.updateKnowledge({ kind: "move", from: "语法", to: "新语法" }));
+  assert.equal(await adapter.read(old.path), practice, "拒绝后外部笔记内容未改动");
+  await adapter.remove(old.path);
   await re.updateKnowledge({ kind: "move", from: "语法", to: "新语法" });
   const fresh = await re.readTopicNote("新语法");
   assert.equal(fresh.path, target, "语义移动后仍指向移动后的文件");
