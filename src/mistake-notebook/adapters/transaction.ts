@@ -44,7 +44,7 @@ const TABLE_LABELS: Record<Table, string> = {
   knowledge: "知识点",
 };
 const EXTRA_TABLE_LABELS: Record<ExtraTable, string> = {
-  practice_packages: "重练包清单",
+  practice_packages: "重练卷清单",
   deletion_registry: "删除恢复登记",
   import_registry: "导入撤销登记",
 };
@@ -74,9 +74,18 @@ export function describeSaveReceipt(receipt: SaveReceipt): string {
   return parts.length ? parts.join("；") : "写入登记数据";
 }
 
-export async function writeAtomic(adapter: DataAdapter, path: string, text: string): Promise<void> {
+export async function writeAtomic(adapter: DataAdapter, path: string, text: string, beforePublish?: () => Promise<void>): Promise<void> {
   const temporary = path + ".tmp";
   await adapter.write(temporary, text);
+  // 未通过最终核验的批次只能留在临时文件，恢复器永远不会重放它。
+  if (beforePublish) {
+    try {
+      await beforePublish();
+    } catch (error) {
+      await adapter.remove(temporary).catch(() => undefined);
+      throw error;
+    }
+  }
   try {
     await adapter.rename(temporary, path);
   } catch (error) {
@@ -98,7 +107,7 @@ export class VaultTransaction {
 
   async prepare(
     before: NotebookState, after: NotebookState, notebooks: string[], source?: PendingSave["source"],
-    extra?: PendingSave["extra"],
+    extra?: PendingSave["extra"], beforeAppend?: () => Promise<void>,
   ): Promise<PendingSave> {
     const pending: PendingSave = {
       writes: {},
@@ -124,7 +133,7 @@ export class VaultTransaction {
       pending.append = { name, offset: raw.length, prefixHash: hash16(raw), text };
     }
     if (await this.adapter.exists(this.journal)) throw new Error("请先刷新，完成上一次保存");
-    await writeAtomic(this.adapter, this.journal, JSON.stringify(pending));
+    await writeAtomic(this.adapter, this.journal, JSON.stringify(pending), beforeAppend);
     if (pending.append) {
       const { name, offset, text } = pending.append;
       const path = this.folder + "/" + name + ".jsonl";

@@ -1,4 +1,4 @@
-import { App, TAbstractFile, TFile, normalizePath } from "obsidian";
+import { App, TAbstractFile, TFile, normalizePath, type DataAdapter } from "obsidian";
 import {
   VaultTransaction,
   describeSaveReceipt,
@@ -7,8 +7,16 @@ import {
   type PendingSave,
   type SaveReceipt,
 } from "./transaction";
-import { writePracticeFiles } from "./practice-files";
-import { checkedMarks, checkPracticePackages, practiceEntries, type PaperMark } from "../domain/practice-package";
+import { rollbackCreatedFiles, writePracticeFiles, type CreatedMarkdown } from "./practice-files";
+import { inspectPracticeFiles, watchPracticeFiles } from "./practice-source";
+import { alignPracticeBackup, checkPracticeBackup } from "./practice-backup";
+import {
+  checkedMarks,
+  checkPracticePackages,
+  practiceEntries,
+  type PaperMark,
+  type PracticeInspection,
+} from "../domain/practice-package";
 import {
   createBackupEnvelope,
   invalidBackupPlan,
@@ -27,7 +35,7 @@ import {
   type ReconciliationReport,
 } from "../domain/reconciliation";
 import type { ReviewSessionItem } from "../domain/review-queue";
-import { draftId, isPaperDraft, movedPath, reconnectPapers } from "./paper-source";
+import { draftId, isPaperDraft, indexedMarkdown, isVaultMarkdown, matchesNotebook, movedPath, reconnectPapers, looksLikePracticeFile } from "./paper-source";
 import { DEFAULT_REVIEW_CONFIG } from "../settings";
 import type {
   Attempt,
@@ -151,12 +159,14 @@ interface KnowledgeNoteScan {
   reconciliation: KnowledgeNoteReconciliation;
 }
 
+class NotebookIdentityError extends Error {}
+
 export class MistakeNotebookStore {
   private app: App;
   private getSettings: () => MistakeNotebookSettings;
   private state: NotebookState = emptyState();
   private workflowRevision = 0;
-  private operationQueue: Promise<unknown> = Promise.resolve();
+  private static readonly queues = new WeakMap<DataAdapter, Promise<void>>();
   private loadedFolder = "";
   private currentSaveReceipt: SaveReceipt | null = null;
   private undoImportPaths = new Set<string>();
@@ -231,12 +241,33 @@ export class MistakeNotebookStore {
     return checkPracticePackages(await this.readJson<PracticePackage[]>(this.path("practice_packages.json"), []));
   }
 
-  listPracticePackages(): Promise<PracticePackage[]> {
-    return this.serialize(() => this.readPracticePackages());
+  inspectPracticePackages(): Promise<PracticeInspection[]> {
+    return this.serialize(() => this.readPracticeInspections(true));
+  }
+
+  async listPracticePackages(): Promise<PracticePackage[]> {
+    const inspections = await this.inspectPracticePackages();
+    return inspections.filter(item => item.status === "available").map(item => item.pack);
+  }
+
+  private async readPracticeInspections(repair = false): Promise<PracticeInspection[]> {
+    const folder = this.dataFolder;
+    const directory = this.paperFolder;
+    const packages = await this.readPracticePackages();
+    const inspections = await inspectPracticeFiles(this.app, directory, this.state, packages);
+    if (JSON.stringify(await this.readPracticePackages()) !== JSON.stringify(packages)
+      || folder !== this.dataFolder || directory !== this.paperFolder) {
+      throw new Error("重练卷清单已变化，请刷新后重试");
+    }
+    if (!repair) return inspections;
+    const repaired = inspections.map(item => item.pack);
+    if (JSON.stringify(repaired) === JSON.stringify(packages)) return inspections;
+    await writeAtomic(this.app.vault.adapter, this.path("practice_packages.json"), JSON.stringify(repaired, null, 2) + "\n");
+    return inspections;
   }
 
   async createPracticePackage(scope: string, items: ReviewSessionItem[], folder: string): Promise<PracticePackage> {
-    if (this.creatingPractice) throw new Error("正在生成重练包，请勿重复提交");
+    if (this.creatingPractice) throw new Error("正在生成重练卷，请勿重复提交");
     this.creatingPractice = true;
     try {
       return await this.serialize(async () => {
@@ -247,8 +278,9 @@ export class MistakeNotebookStore {
         return writePracticeFiles(this.app.vault, this.paperFolder, scope, entries,
           (target, text) => this.writeMarkdown(target, text),
           async pack => {
-            if (folder !== this.dataFolder || JSON.stringify(await this.readPracticePackages()) !== JSON.stringify(packages)) {
-              throw new Error("重练包清单已变化，请刷新后重试");
+            if (packages.some(item => item.id === pack.id) || folder !== this.dataFolder
+              || JSON.stringify(await this.readPracticePackages()) !== JSON.stringify(packages)) {
+              throw new Error("重练卷清单已变化，请刷新后重试");
             }
             await writeAtomic(this.app.vault.adapter, path, JSON.stringify([pack, ...packages], null, 2) + "\n");
           });
@@ -260,17 +292,52 @@ export class MistakeNotebookStore {
 
   async submitPracticeMarks(pack: PracticePackage, marks: PaperMark[], folder: string): Promise<void> {
     return this.serialize(async () => {
-      if (folder !== this.dataFolder) throw new Error("题库已切换，请重新打开重练包");
-      const current = (await this.readPracticePackages()).find(item => item.id === pack.id);
-      if (!current || JSON.stringify(current) !== JSON.stringify(pack)) throw new Error("重练包清单已变化，请重新打开");
+      if (folder !== this.dataFolder) throw new Error("题库已切换，请重新打开重练卷");
       await this.readState();
+      const inspections = await this.readPracticeInspections(true);
+      const inspection = inspections.find(item => item.pack.id === pack.id);
+      if (!inspection || JSON.stringify(inspection.pack) !== JSON.stringify(pack)) throw new Error("重练卷清单已变化，请重新打开");
+      if (inspection.status !== "available") throw new Error(`重练卷文件不可用：${inspection.reason}`);
+      const current = inspection.pack;
       const rows = checkedMarks(this.state, current, marks);
       const next = this.practiceDraft();
       const timestamp = nowIso();
       for (const { question, paper, link, correct } of rows) {
         this.recordPractice(next, { question, paper, link }, correct, correct ? "[独立勾对]" : "[独立勾错]", "manual_mark", timestamp, current.id);
       }
-      await this.persist(next, rows.map(row => row.question.qid));
+      let changed = false;
+      const stopWatching = watchPracticeFiles(this.app, this.paperFolder,
+        this.path("practice_packages.json"), () => { changed = true; }, () => [current]);
+      const verify = async () => {
+        const latestInspections = await this.readPracticeInspections();
+        const verified = latestInspections.find(item => item.pack.id === pack.id);
+        const protectedPaths = new Set(latestInspections
+          .flatMap(item => [item.pack.studentPath.toLowerCase(), item.pack.answerPath.toLowerCase()]));
+        const qids = new Set(rows.map(row => row.question.qid));
+        const affected = new Set(this.state.paper_links
+          .filter(link => qids.has(link.qid))
+          .map(link => link.paper_id));
+        for (const paper of this.state.papers) {
+          if (!affected.has(paper.id)) continue;
+          const path = paper.nb_path;
+          if (protectedPaths.has(path.toLowerCase()) || looksLikePracticeFile(await this.sourceText(path) ?? "")) {
+            throw new Error("随卷错题本路径与重练卷冲突，请移开重练卷后重试");
+          }
+        }
+        const [student, answer] = await Promise.all([this.sourceText(current.studentPath), this.sourceText(current.answerPath)]);
+        const latest = (await this.readTables()).state;
+        if (JSON.stringify(latest) !== JSON.stringify(this.state)) throw new Error("题库或作答记录已变化，请重新核对");
+        if (changed || student !== inspection.student || answer !== inspection.answer
+          || verified?.status !== "available" || JSON.stringify(verified.pack) !== JSON.stringify(current)
+          || verified.student !== inspection.student || verified.answer !== inspection.answer || folder !== this.dataFolder) {
+          throw new Error("重练卷文件或登记已变化，请重新核对");
+        }
+      };
+      try {
+        await this.persist(next, rows.map(row => row.question.qid), undefined, [], true, undefined, verify);
+      } finally {
+        stopWatching();
+      }
     });
   }
 
@@ -325,17 +392,19 @@ export class MistakeNotebookStore {
 
   private serialize<T>(operation: () => Promise<T>, requireLoaded = true): Promise<T> {
     const folder = this.dataFolder;
-    const run = this.operationQueue.then(async () => {
+    const adapter = this.app.vault.adapter;
+    const queue = MistakeNotebookStore.queues.get(adapter) ?? Promise.resolve();
+    const run = queue.then(async () => {
       if (folder !== this.dataFolder) throw new Error("数据目录已切换，请刷新后重试");
       if (requireLoaded && (this.loadedFolder !== this.dataFolder || await this.app.vault.adapter.exists(this.path("pending-save.json")))) {
         await this.readState();
       }
       return operation();
     });
-    this.operationQueue = run.then(
+    MistakeNotebookStore.queues.set(adapter, run.then(
       () => undefined,
       () => undefined,
-    );
+    ));
     return run;
   }
 
@@ -478,13 +547,18 @@ export class MistakeNotebookStore {
     })();
   }
 
+  private async deletedPaperSource(path: string): Promise<string | null> {
+    const source = await this.sourceText(path);
+    return source && looksLikePracticeFile(source) ? null : source;
+  }
+
   async listDeletedPapers(): Promise<Array<DeletedPaperRecord & { plan: DeletedPaperRestorePlan }>> {
     return this.serialize(async () => {
       const registry = await this.readDeletionRegistry();
       if (registry.errors.length) throw new Error(registry.errors.join("；"));
       return Promise.all(registry.records.map(async record => ({
         ...record,
-        plan: planDeletedPaperRestore(this.state, record, await this.sourceText(record.paper.path)),
+        plan: planDeletedPaperRestore(this.state, record, await this.deletedPaperSource(record.paper.path)),
       })));
     });
   }
@@ -530,11 +604,7 @@ export class MistakeNotebookStore {
     return this.serialize(() => this.readState(), false);
   }
 
-  private async readState(): Promise<NotebookState> {
-    this.loadedFolder = "";
-    const transaction = new VaultTransaction(this.app.vault.adapter, this.dataFolder);
-    const pending = await transaction.recover();
-    await this.ensureStorage();
+  private async readTables() {
     const [questions, paperLinks, cards, papers, config, dailyLog, attempts, rounds, rawKnowledge] = await Promise.all([
       this.readJson<Question[]>(this.path("questions.json"), []),
       this.readJson<NotebookState["paper_links"]>(this.path("paper_links.json"), []),
@@ -587,23 +657,32 @@ export class MistakeNotebookStore {
       },
       rounds,
     };
+    return { state, questionsMigrated, attemptsMigrated, dailyLogMigrated, rawKnowledge };
+  }
+
+  private async readState(): Promise<NotebookState> {
+    this.loadedFolder = "";
+    const transaction = new VaultTransaction(this.app.vault.adapter, this.dataFolder);
+    const pending = await transaction.recover();
+    await this.ensureStorage();
+    const { state, questionsMigrated, attemptsMigrated, dailyLogMigrated, rawKnowledge } = await this.readTables();
     if (questionsMigrated) {
       await writeAtomic(this.app.vault.adapter, this.path("questions.json"), JSON.stringify(state.questions, null, 2) + "\n");
     }
     if (attemptsMigrated) {
-      const lines = normalizedAttempts.map((attempt) => JSON.stringify(attempt)).join("\n");
+      const lines = state.attempts.map((attempt) => JSON.stringify(attempt)).join("\n");
       await writeAtomic(this.app.vault.adapter, this.path("attempts.jsonl"), lines ? lines + "\n" : "");
     }
     if (dailyLogMigrated) {
-      await writeAtomic(this.app.vault.adapter, this.path("daily_log.json"), JSON.stringify(daily, null, 2) + "\n");
+      await writeAtomic(this.app.vault.adapter, this.path("daily_log.json"), JSON.stringify(state.daily_log, null, 2) + "\n");
     }
     if (JSON.stringify(rawKnowledge) !== JSON.stringify(state.knowledge)) {
       await writeAtomic(this.app.vault.adapter, this.path("knowledge.json"), JSON.stringify(state.knowledge, null, 2) + "\n");
     }
     this.state = state;
     if (pending) await this.finishSave(transaction, pending);
-    const reconnected = await reconnectPapers(this.app, papers);
-    if (reconnected !== papers) await this.savePaperPaths(reconnected);
+    const reconnected = await reconnectPapers(this.app, state.papers);
+    if (reconnected !== state.papers) await this.savePaperPaths(reconnected);
     this.loadedFolder = this.dataFolder;
     return this.state;
   }
@@ -611,7 +690,7 @@ export class MistakeNotebookStore {
   /** 流水已追加后，后续写入失败只重放保存步骤，不能让调用者再次判分。 */
   private async persist(
     next: NotebookState, qids: string[] = [], source?: PendingSave["source"], syncIds: string[] = [],
-    trackWorkflow = true, extra?: PendingSave["extra"],
+    trackWorkflow = true, extra?: PendingSave["extra"], beforeAppend?: () => Promise<void>,
   ): Promise<void> {
     const transaction = new VaultTransaction(this.app.vault.adapter, this.dataFolder);
     const affected = new Set(qids);
@@ -625,19 +704,23 @@ export class MistakeNotebookStore {
     if (next.knowledge !== this.state.knowledge && !(await this.app.vault.adapter.exists(this.path("knowledge.json")))) {
       await writeAtomic(this.app.vault.adapter, this.path("knowledge.json"), JSON.stringify(this.state.knowledge) + "\n");
     }
-    const pending = await transaction.prepare(this.state, next, [...notebooks], source, extra);
-    this.state = next;
-    if (trackWorkflow) this.workflowRevision += 1;
+    const pending = await transaction.prepare(this.state, next, [...notebooks], source, extra, beforeAppend);
+    const publish = () => {
+      this.state = next;
+      if (trackWorkflow) this.workflowRevision += 1;
+    };
     try {
       await transaction.writeTables(pending);
+      publish();
       await this.finishSave(transaction, pending);
       this.currentSaveReceipt = saveReceipt(pending, "saved");
     } catch (error) {
       const committed = !pending.append || transaction.appendCommitted;
       this.currentSaveReceipt = saveReceipt(pending, "recovering");
       if (!committed) {
-        throw new Error(`本次未入账，已停止保存并保留检查信息：${String(error)}`);
+        throw new Error(`尚未确认入账，请刷新后核对作答记录：${String(error)}`);
       }
+      if (this.state !== next) publish();
       this.notify(`保存未完成：${describeSaveReceipt(this.currentSaveReceipt)}。刷新后将继续同步，请勿重复提交。${String(error)}`);
     }
   }
@@ -645,9 +728,11 @@ export class MistakeNotebookStore {
   async reconcile(): Promise<ReconciliationReport> {
     return this.serialize(async () => {
       let practicePackages: PracticePackage[] = [];
+      let practiceInspections: PracticeInspection[] = [];
       let practiceError: string | undefined;
       try {
-        practicePackages = await this.readPracticePackages();
+        practiceInspections = await this.readPracticeInspections();
+        practicePackages = practiceInspections.map(item => item.pack);
       } catch (error) {
         practiceError = error instanceof Error ? error.message : String(error);
       }
@@ -684,6 +769,7 @@ export class MistakeNotebookStore {
         state: this.state,
         config: this.state.config,
         practicePackages,
+        practiceInspections,
         paperFiles,
         notebookFiles,
         scannedNotes,
@@ -702,7 +788,11 @@ export class MistakeNotebookStore {
       return { role, owner_id: ownerId, path: normalized, content: null };
     }
     try {
-      return { role, owner_id: ownerId, path: normalized, content: await this.app.vault.adapter.read(normalized) };
+      const content = await this.app.vault.adapter.read(normalized);
+      if (looksLikePracticeFile(content)) {
+        throw new Error(`备份资产角色冲突，目标是重练卷：${normalized}`);
+      }
+      return { role, owner_id: ownerId, path: normalized, content };
     } catch (error) {
       throw new Error(`备份资产读取失败：${normalized}；${error instanceof Error ? error.message : String(error)}`);
     }
@@ -710,7 +800,8 @@ export class MistakeNotebookStore {
 
   async createBackup(sourceVersion = ""): Promise<BackupEnvelope> {
     return this.serialize(async () => {
-      const packages = await this.readPracticePackages();
+      this.state = (await this.readTables()).state;
+      const inspections = await this.readPracticeInspections();
       const assets: BackupAsset[] = [];
       for (const paper of this.state.papers) {
         assets.push(await this.readBackupAsset(paper.path, "paper", paper.id));
@@ -726,13 +817,31 @@ export class MistakeNotebookStore {
       } catch (error) {
         throw new Error(`知识点笔记扫描失败，已停止备份：${error instanceof Error ? error.message : String(error)}`);
       }
-      for (const pack of packages) {
-        assets.push(await this.readBackupAsset(pack.studentPath, "practice_student", pack.id));
-        assets.push(await this.readBackupAsset(pack.answerPath, "practice_answer", pack.id));
+      for (const inspection of inspections) {
+        const { studentPath, answerPath } = inspection.pack;
+        if (!isVaultMarkdown(studentPath) || !isVaultMarkdown(answerPath) || studentPath === answerPath) {
+          throw new Error("重练卷登记路径无效，请核对后重新备份");
+        }
+        if (inspection.status === "unknown") {
+          throw new Error(`重练卷状态未知，已暂停备份：${inspection.pack.id}；${inspection.reason}`);
+        }
+        const content = inspection.status === "available";
+        assets.push({
+          role: "practice_student",
+          owner_id: inspection.pack.id,
+          path: normalizePath(inspection.pack.studentPath),
+          content: content ? inspection.student ?? null : null,
+        });
+        assets.push({
+          role: "practice_answer",
+          owner_id: inspection.pack.id,
+          path: normalizePath(inspection.pack.answerPath),
+          content: content ? inspection.answer ?? null : null,
+        });
       }
       return createBackupEnvelope({
         state: this.state,
-        packages,
+        packages: inspections.map(item => item.pack),
         assets,
         exportedAt: nowIso(),
         ...(sourceVersion ? { sourceVersion } : {}),
@@ -754,22 +863,42 @@ export class MistakeNotebookStore {
   async previewBackupImport(raw: string): Promise<BackupImportPlan> {
     return this.serialize(async () => {
       try {
-        const backup = parseBackup(raw);
-        const files = await this.currentFiles(backup.assets.map(asset => asset.path));
-        return planBackupImport({ state: this.state, packages: await this.readPracticePackages(), backup, files });
+        if (await this.app.vault.adapter.exists(this.path("pending-save.json"))) {
+          return invalidBackupPlan("请先刷新，完成上一次保存后再预检");
+        }
+        return (await this.prepareBackupImport(raw)).plan;
       } catch (error) {
         return invalidBackupPlan(error instanceof Error ? error.message : String(error));
       }
-    });
+    }, false);
+  }
+
+  private async prepareBackupImport(raw: string) {
+    const backup = parseBackup(raw);
+    const { state } = await this.readTables();
+    const inspections = await this.readPracticeInspections();
+    const packages = inspections.map(item => item.pack);
+    alignPracticeBackup(backup, inspections);
+    await checkPracticeBackup(this.app, this.paperFolder, state, packages, backup, "preview");
+    const files = await this.currentFiles(backup.assets.filter(asset => asset.content !== null).map(asset => asset.path));
+    const plan = planBackupImport({ state, packages, backup, files });
+    if (plan.counts.practice_packages.conflicts || plan.counts.practice_packages.invalid) {
+      throw new Error("重练卷文件或来源与当前题库冲突，请核对后重新导入");
+    }
+    return { backup, packages, state, files, plan };
   }
 
   async importBackup(raw: string): Promise<BackupImportResult> {
     return this.serialize(async () => {
-      const backup = parseBackup(raw);
-      const packages = await this.readPracticePackages();
-      const files = await this.currentFiles(backup.assets.map(asset => asset.path));
-      const plan = planBackupImport({ state: this.state, packages, backup, files });
+      const folder = this.dataFolder;
+      const paperFolder = this.paperFolder;
+      const manifest = this.path("practice_packages.json");
+      const adapter = this.app.vault.adapter;
+      const readManifest = async () => await adapter.exists(manifest) ? await adapter.read(manifest) : "";
+      const before = await readManifest();
+      const { backup, packages, state, files, plan } = await this.prepareBackupImport(raw);
       if (!plan.valid) throw new Error(plan.error || "备份导回预检失败");
+      this.state = state;
       if (await this.app.vault.adapter.exists(this.path("pending-save.json"))) {
         throw new Error("请先刷新，完成上一次保存");
       }
@@ -782,12 +911,6 @@ export class MistakeNotebookStore {
         const normalized = normalizePath(asset.path);
         if (await this.app.vault.adapter.exists(normalized)) throw new Error(`${normalized} 在预检后新出现，请刷新后重新预检`);
       }
-      let assetsCreated = 0;
-      for (const asset of createPaths) {
-        await this.writeMarkdown(asset.path, asset.content ?? "");
-        assetsCreated += 1;
-      }
-
       const addedPapers = backup.data.papers.filter(item => plan.selection.papers.includes(item.id));
       const addedQuestions = backup.data.questions.filter(item => plan.selection.questions.includes(item.qid));
       const addedLinks = backup.data.paper_links.filter(item => plan.selection.paper_links.includes(`${item.paper_id}\n${item.qid}`));
@@ -800,6 +923,8 @@ export class MistakeNotebookStore {
         .filter(([key]) => plan.selection.causes.includes(key)));
       const addedPackages = backup.data.practice_packages.filter(item => plan.selection.practice_packages.includes(item.id));
 
+      const separateRounds = addedAttempts.length > 0 && addedRounds.length > 0;
+      const rounds = [...this.state.rounds, ...structuredClone(addedRounds)];
       const next: NotebookState = {
         ...this.state,
         papers: [...this.state.papers, ...structuredClone(addedPapers)],
@@ -813,7 +938,7 @@ export class MistakeNotebookStore {
           notes: [...(this.state.knowledge.notes ?? []), ...structuredClone(addedNotes)],
         },
         attempts: [...this.state.attempts, ...structuredClone(addedAttempts)],
-        rounds: [...this.state.rounds, ...structuredClone(addedRounds)],
+        rounds: separateRounds ? this.state.rounds : rounds,
         daily_log: {},
         config: this.state.config,
       };
@@ -822,26 +947,51 @@ export class MistakeNotebookStore {
       const packageRaw = addedPackages.length
         ? JSON.stringify(packageManifest, null, 2) + "\n"
         : undefined;
-      const packageBefore = addedPackages.length
-        ? hash16(await this.app.vault.adapter.exists(this.path("practice_packages.json"))
-          ? await this.app.vault.adapter.read(this.path("practice_packages.json"))
-          : "")
-        : "";
       const changed = addedPapers.length + addedQuestions.length + addedLinks.length + addedCards.length
         + addedAttempts.length + addedRounds.length + addedTopics.length + addedNotes.length
         + Object.keys(addedCauses).length + addedPackages.length;
       const conflicts = Object.values(plan.counts).reduce((total, item) => total + item.conflicts, 0);
       const invalid = Object.values(plan.counts).reduce((total, item) => total + item.invalid, 0);
-      if (!changed) return { added: 0, unchanged: 1, conflicts, invalid, assetsCreated };
-      await this.persist(next, [], undefined, [], true, packageRaw ? {
-        name: "practice_packages", before: packageBefore, text: packageRaw,
-      } : undefined);
+      const created: CreatedMarkdown[] = [];
+      const assertCurrent = async (expected = state, manifestText = before) => {
+        const latest = (await this.readTables()).state;
+        if (manifestText !== await readManifest() || folder !== this.dataFolder || paperFolder !== this.paperFolder
+          || JSON.stringify(latest) !== JSON.stringify(expected)) {
+          throw new Error("题库或重练卷清单已变化，请重新预检");
+        }
+      };
+      await assertCurrent();
+      try {
+        for (const { path, content } of createPaths) {
+          created.push({ file: await this.writeMarkdown(path, content), path, text: content });
+        }
+        if (backup.data.practice_packages.length) {
+          await checkPracticeBackup(this.app, paperFolder, next, packages, backup, "written", created);
+        }
+        if (changed) {
+          await this.persist(next, [], undefined, [], true, packageRaw ? {
+            name: "practice_packages", before: hash16(before), text: packageRaw,
+          } : undefined, assertCurrent);
+        } else await assertCurrent();
+      } catch (error) {
+        if (await adapter.exists(joinPath(folder, "pending-save.json"))) throw error;
+        return rollbackCreatedFiles(this.app.vault, created, error);
+      }
+      // 每笔事务仅有一个追加目标。作答与登记入账后，再按原轮次 ID 补齐轮次。
+      if (separateRounds) {
+        try {
+          await this.persist({ ...next, rounds }, [], undefined, [], true, undefined,
+            () => assertCurrent(next, packageRaw ?? before));
+        } catch (error) {
+          throw new Error(`作答已保存，请刷新后重新导入以补齐轮次。${error.message}`);
+        }
+      }
       return {
         added: changed,
-        unchanged: 0,
+        unchanged: changed ? 0 : 1,
         conflicts,
         invalid,
-        assetsCreated,
+        assetsCreated: created.length,
       };
     });
   }
@@ -868,7 +1018,15 @@ export class MistakeNotebookStore {
         this.notify("原卷已移动，请核对路径 " + paper.path);
       }
     }
-    for (const id of pending.notebooks) await this.syncNotebook(id, pending.generatedAt);
+    for (const id of pending.notebooks) {
+      try {
+        await this.syncNotebook(id, pending.generatedAt);
+      } catch (error) {
+        // 内容归属冲突需要人工核对，重放同一笔保存也不能授权覆盖。
+        if (!(error instanceof NotebookIdentityError)) throw error;
+        this.notify(error.message);
+      }
+    }
     await transaction.clear();
   }
 
@@ -891,9 +1049,13 @@ export class MistakeNotebookStore {
     if (!changed.length) return false;
     const paths = papers.flatMap(paper => [paper.path, paper.nb_path]);
     if (new Set(paths).size !== paths.length) throw new Error("已有卷子使用此路径，请换一个位置");
-    const ids = changed
-      .filter(paper => this.app.vault.getAbstractFileByPath(paper.nb_path) instanceof TFile)
-      .map(paper => paper.id);
+    const ids: string[] = [];
+    for (const paper of changed) {
+      const file = this.app.vault.getAbstractFileByPath(paper.nb_path);
+      if (!(file instanceof TFile)) continue;
+      if (matchesNotebook(paper, await this.app.vault.read(file))) ids.push(paper.id);
+      else this.notify(`随卷笔记身份不符，已跳过同步：${paper.nb_path}`);
+    }
     await this.persist({ ...this.state, papers }, [], undefined, ids);
     return true;
   }
@@ -930,7 +1092,7 @@ export class MistakeNotebookStore {
       if (registry.errors.length) throw new Error(`删除恢复登记无法读取：${registry.errors.join("；")}`);
       const current = registry.records.find(item => item.paper.id === record.paper.id && item.deleted_at === record.deleted_at);
       if (!current) throw new Error("删除登记已变化，请刷新后重新操作");
-      const source = await this.sourceText(record.paper.path);
+      const source = await this.deletedPaperSource(record.paper.path);
       const plan = planDeletedPaperRestore(this.state, record, source);
       if (!plan.valid) throw new Error(plan.error);
       const restored = applyDeletedPaperRestore(this.state, record, plan);
@@ -966,13 +1128,21 @@ export class MistakeNotebookStore {
     });
   }
 
-  private async writeMarkdown(path: string, content: string, replace = false): Promise<TFile> {
+  private async writeMarkdown(path: string, content: string, notebookOwner?: Paper): Promise<TFile> {
     const normalized = normalizePath(path);
     const parent = normalized.split("/").slice(0, -1).join("/");
     if (parent) await this.ensureFolder(parent);
     const existing = this.app.vault.getAbstractFileByPath(normalized);
-    if (replace && existing instanceof TFile) {
-      await this.app.vault.modify(existing, content);
+    if (notebookOwner && existing instanceof TFile) {
+      await this.app.vault.process(existing, current => {
+        if (looksLikePracticeFile(current)) {
+          throw new NotebookIdentityError(`目标路径是重练卷文件，拒绝覆盖：${normalized}`);
+        }
+        if (existing.path !== normalized || !matchesNotebook(notebookOwner, current)) {
+          throw new NotebookIdentityError(`随卷笔记归属不明，拒绝覆盖，请核对：${normalized}`);
+        }
+        return content;
+      });
       return existing;
     }
     if (existing) throw new Error(`${normalized} 不是 Markdown 文件`);
@@ -999,8 +1169,8 @@ export class MistakeNotebookStore {
    * 写入生成好的 Markdown；若模板里带 `<% ... %>` 且 Templater 已启用，
    * 交给 Templater 按目标文件解析后再落盘（未启用时标签保持原样）。
    */
-  private async writeMarkdownWithTemplater(path: string, content: string, replace = false): Promise<TFile> {
-    const file = await this.writeMarkdown(path, content, replace);
+  private async writeMarkdownWithTemplater(path: string, content: string, notebookOwner?: Paper): Promise<TFile> {
+    const file = await this.writeMarkdown(path, content, notebookOwner);
     await this.renderTemplate(file, content);
     return file;
   }
@@ -1023,11 +1193,9 @@ export class MistakeNotebookStore {
     if (!paper) return;
     if (this.state.papers.some(item => item.path === paper.nb_path)) throw new Error("随卷笔记路径与原卷冲突");
     const template = await this.readTemplate(NOTEBOOK_TEMPLATE_FILE, DEFAULT_NOTEBOOK_TEMPLATE);
-    await this.writeMarkdownWithTemplater(
-      paper.nb_path,
-      generateNotebookMarkdown(this.state, paper, template, updatedAt),
-      true,
-    );
+    const content = generateNotebookMarkdown(this.state, paper, template, updatedAt);
+    if (!matchesNotebook(paper, content)) throw new NotebookIdentityError("随卷模板身份字段冲突，请核对 " + paper.nb_path);
+    await this.writeMarkdownWithTemplater(paper.nb_path, content, paper);
   }
 
   async previewMarkdown(paperId: string, kind: "paper" | "notebook"): Promise<{ path: string; body: string }> {
@@ -1112,6 +1280,7 @@ export class MistakeNotebookStore {
       throw new Error(`该 Markdown 已经登记为一份卷子：${normalizedSourcePath}`);
     }
     const raw = normalizedSourcePath ? await this.app.vault.adapter.read(normalizedSourcePath) : null;
+    if (raw !== null && looksLikePracticeFile(raw)) throw new Error("这是重练文件，不能作为原卷导入");
     if (expectedSource !== undefined && raw !== expectedSource) throw new Error("原卷已修改，请重新读取并检查后导入");
     const generated = raw !== null && isPaperDraft(normalizedSourcePath, raw);
     const paperTemplate = await this.readTemplate(PAPER_TEMPLATE_FILE, DEFAULT_PAPER_TEMPLATE);
@@ -1330,11 +1499,13 @@ export class MistakeNotebookStore {
           if (parent) await this.ensureFolder(parent);
           if (await adapter.exists(operation.source)) {
             const content = await adapter.read(operation.source);
+            if (looksLikePracticeFile(content)) throw new Error("知识点笔记与重练卷冲突，请核对文件");
             await adapter.rename(operation.source, operation.target);
             renamed.push({ operation, content });
           }
         }
         const raw = await adapter.read(operation.target);
+        if (looksLikePracticeFile(raw)) throw new Error("知识点笔记与重练卷冲突，请核对文件");
         await writeAtomic(adapter, operation.target, withKnowledgeNoteMeta(raw, {
           note_id: operation.noteId,
           topic_id: operation.topicId,
@@ -1368,6 +1539,7 @@ export class MistakeNotebookStore {
       if (entry instanceof TFile) {
         if (entry.extension === "md") {
           const markdown = stripBom(await this.app.vault.cachedRead(entry));
+          if (looksLikePracticeFile(markdown)) return;
           scanned.push({ file_path: entry.path, ...parseKnowledgeNoteMeta(markdown) });
         }
         return;
@@ -1377,7 +1549,7 @@ export class MistakeNotebookStore {
     };
     await walk(this.app.vault.getAbstractFileByPath(TOPIC_NOTE_FOLDER));
     const scannedPaths = new Set(scanned.map(note => note.file_path));
-    for (const file of this.app.vault.getMarkdownFiles()) {
+    for (const file of indexedMarkdown(this.app, meta => Boolean(meta.mn_schema || meta.note_id || meta.topic_id || meta.topic_path))) {
       if (file.path === TOPIC_NOTE_FOLDER || file.path.startsWith(topicNotePrefix) || scannedPaths.has(file.path)) continue;
       const scannedNote = this.scannedExternalKnowledgeNote(file);
       if (scannedNote) scanned.push(scannedNote);
@@ -1393,6 +1565,7 @@ export class MistakeNotebookStore {
       const value = frontmatter?.[key];
       return typeof value === "string" && value.trim() ? value.trim() : null;
     };
+    if (read("practice_id") || read("schema")?.startsWith("mistake-notebook-practice-")) return null;
     const noteId = read("note_id");
     const topicId = read("topic_id");
     const topicPath = read("topic_path");
@@ -1555,7 +1728,8 @@ export class MistakeNotebookStore {
       if (scan.reconciliation.linked.some(item => item.topic_path === topic.path)) {
         throw new Error("这个知识点已有关联笔记，请先处理冲突");
       }
-      const raw = stripBom(await this.app.vault.cachedRead(file));
+      const raw = stripBom(await this.app.vault.read(file));
+      if (looksLikePracticeFile(raw)) throw new Error("这是重练文件，不能被认领为知识点笔记");
       const noteId = parseKnowledgeNoteMeta(raw).note_id || makeId("kn");
       if ((ensured.knowledge.notes ?? []).some(note => note.id === noteId && note.last_seen_path !== file.path)) {
         throw new Error(`笔记 ID 已被其他文件使用：${noteId}`);

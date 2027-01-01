@@ -2,6 +2,16 @@ import type { NotebookState, PracticePackage, Question } from "../types";
 import { hash16 } from "../utils";
 import type { ReviewSessionItem } from "./review-queue";
 
+export type PracticeStatus = "available" | "missing" | "conflict" | "unknown";
+
+export interface PracticeInspection {
+  pack: PracticePackage;
+  status: PracticeStatus;
+  reason: string;
+  student?: string;
+  answer?: string;
+}
+
 export interface PaperMark {
   qid: string;
   correct: boolean;
@@ -29,7 +39,7 @@ function sourceLookup(state: NotebookState) {
 
 export function practiceEntries(state: NotebookState, items: ReviewSessionItem[]) {
   if (!items.length) throw new Error("请先选择要重练的题目");
-  if (new Set(items.map(item => item.qid)).size !== items.length) throw new Error("重练包不能重复选题");
+  if (new Set(items.map(item => item.qid)).size !== items.length) throw new Error("重练卷不能重复选题");
   const lookup = sourceLookup(state);
   return items.map((item, index) => {
     const entry = lookup(item);
@@ -39,7 +49,7 @@ export function practiceEntries(state: NotebookState, items: ReviewSessionItem[]
 }
 
 export function checkPracticePackages(value: PracticePackage[]): PracticePackage[] {
-  const invalid = () => { throw new Error("重练包清单损坏，请检查 practice_packages.json"); };
+  const invalid = () => { throw new Error("重练卷清单损坏，请检查 practice_packages.json"); };
   if (!Array.isArray(value)) invalid();
   const ids = new Set<string>();
   for (const pack of value) {
@@ -70,9 +80,9 @@ export function checkedMarks(state: NotebookState, pack: PracticePackage, marks:
   const selected = new Map(marks.map(mark => [mark.qid, mark.correct]));
   if (selected.size !== marks.length || marks.some(mark => typeof mark.correct !== "boolean")) throw new Error("回填判分重复或无效");
   const rows = practiceRows(state, pack).filter(row => selected.has(row.item.qid));
-  if (rows.length !== marks.length) throw new Error("存在不属于此重练包的题目");
+  if (rows.length !== marks.length) throw new Error("存在不属于此重练卷的题目");
   return rows.map(({ item, heading, entry, attempt, problem }) => {
-    if (attempt) throw new Error(`${heading} 已回填，请重新打开重练包`);
+    if (attempt) throw new Error(`${heading} 已回填，请重新打开重练卷`);
     if (problem) throw new Error(`${heading} ${problem}`);
     return { ...entry, correct: selected.get(item.qid) };
   });

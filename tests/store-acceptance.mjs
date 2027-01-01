@@ -7,6 +7,9 @@ const bundle = await build({
   stdin: {
     contents: `
       export { MistakeNotebookStore } from "./src/mistake-notebook/adapters/store";
+      export { practiceRows } from "./src/mistake-notebook/domain/practice-package";
+      export { generatePracticePackageMarkdown } from "./src/mistake-notebook/adapters/markdown";
+      export { matchesOriginal, resolveOriginal } from "./src/mistake-notebook/adapters/paper-source";
       export { todayString } from "./src/mistake-notebook/utils";
       export { reconcileNotebookState } from "./src/mistake-notebook/domain/reconciliation";
       export { planKnowledgeChangeNotes } from "./src/mistake-notebook/domain/knowledge-learning";
@@ -36,7 +39,9 @@ const bundle = await build({
           export const getFrontMatterInfo = undefined;
           export const parseYaml = yaml => Object.fromEntries(yaml.split("\\n").map(line => {
             const i = line.indexOf(":");
-            return [line.slice(0, i), line.slice(i + 1).trim().replace(/^"|"$/g, "")];
+            const value = line.slice(i + 1).trim();
+            try { return [line.slice(0, i), JSON.parse(value)]; }
+            catch { return [line.slice(0, i), value]; }
           }));
         `,
       }));
@@ -45,7 +50,7 @@ const bundle = await build({
 });
 
 const source = Buffer.from(bundle.outputFiles[0].contents).toString("base64");
-const { MistakeNotebookStore, TFile, TopicAnalysis, completionUrl, saveConnection, setResponder, planKnowledgeChangeNotes, todayString } = await import("data:text/javascript;base64," + source);
+const { generatePracticePackageMarkdown, practiceRows, matchesOriginal, resolveOriginal, MistakeNotebookStore, TFile, TopicAnalysis, completionUrl, saveConnection, setResponder, planKnowledgeChangeNotes, todayString } = await import("data:text/javascript;base64," + source);
 
 const question = {
   order: 1, type: "fill_blank", stem: "I ___ here.", answer: "am", student_answer: "is",
@@ -57,6 +62,14 @@ async function memoryVault() {
   const notices = [];
   const adapter = {
     exists: async path => files.has(path),
+    list: async folder => {
+      const children = [...files.keys()].filter(path => path.startsWith(folder + "/"));
+      const paths = new Set(children.map(path => folder + "/" + path.slice(folder.length + 1).split("/")[0]));
+      return {
+        files: [...paths].filter(path => typeof files.get(path) === "string"),
+        folders: [...paths].filter(path => typeof files.get(path) !== "string"),
+      };
+    },
     mkdir: async path => files.set(path, null),
     write: async (path, text) => files.set(path, text),
     read: async path => {
@@ -70,7 +83,14 @@ async function memoryVault() {
       files.delete(from);
     },
   };
+  const events = new Set();
   const vault = {
+    on(event, handler) {
+      const ref = { event, handler };
+      events.add(ref);
+      return ref;
+    },
+    offref: ref => events.delete(ref),
     adapter,
     getMarkdownFiles: () => [...files.keys()].filter(path => path.endsWith(".md")).map(path => new TFile(path)),
     getAbstractFileByPath: path => {
@@ -126,12 +146,13 @@ async function memoryVault() {
     },
   };
   const settings = { dataFolder: "data", paperFolder: "papers", templateFolder: "" };
+  const createStore = () => new MistakeNotebookStore({ vault, metadataCache }, () => settings, text => notices.push(text));
   const open = async () => {
-    const store = new MistakeNotebookStore({ vault, metadataCache }, () => settings, text => notices.push(text));
+    const store = createStore();
     await store.load();
     return store;
   };
-  return { adapter, files, open, notices, settings, store: await open() };
+  return { adapter, files, open, createStore, notices, settings, events, app: { vault, metadataCache }, store: await open() };
 }
 
 async function withOneMistake() {
@@ -169,13 +190,19 @@ test("跨卷共用题保留本次所选原卷，连点不生成两份，同名�
   assert.equal((await store.listPracticePackages()).length, 1);
   const pack = first.value;
   assert.match(files.get(pack.studentPath), /### P01/);
-  assert.match(files.get(pack.answerPath), /\[\[papers\/另一卷#\^q09-.*\|另一卷 Q9\]\]/);
+  assert.match(files.get(pack.answerPath), /\[\[#\^mn-source-P01\|另一卷 Q9\]\]/);
+  assert.equal(pack.items[0].paperId, paper.id);
+  assert.equal(pack.items[0].order, 9);
+  const original = files.get(pack.studentPath);
   files.set(pack.studentPath, "人工修改");
   assert.notEqual((await create()).studentPath, pack.studentPath);
   assert.equal(files.get(pack.studentPath), "人工修改");
   await assert.rejects(store.createPracticePackage("另一卷", [item, item], store.dataFolder), /重复/);
   await assert.rejects(store.createPracticePackage("另一卷", [{ ...item, paperId: "missing" }], store.dataFolder), /失效/);
-  await store.submitPracticeMarks(pack, [{ qid: item.qid, correct: true }], store.dataFolder);
+  const submit = () => store.submitPracticeMarks(pack, [{ qid: item.qid, correct: true }], store.dataFolder);
+  await assert.rejects(submit(), /文件不可用/);
+  files.set(pack.studentPath, original);
+  await submit();
   assert.equal(store.snapshot.attempts.at(-1).paper_id, paper.id);
 });
 
@@ -208,6 +235,438 @@ async function practiceFixture() {
   const marks = items.map(({ qid }, index) => ({ qid, correct: index === 0 }));
   return { ...vault, marks, pack };
 }
+
+test("打开原卷核对登记身份，兼容手写和自定义模板，拒绝损坏卷头、错卷和重练双卷", async () => {
+  const { files, paper, store } = await withOneMistake();
+  const original = files.get(paper.path);
+  assert.ok(matchesOriginal(paper, original));
+  assert.ok(matchesOriginal(paper, `---\npaper_id: "${paper.id}"\n---\n# 自定义原卷`));
+  assert.ok(matchesOriginal(paper, original.slice(original.indexOf("<!-- mistake-notebook-question"))));
+  assert.equal(matchesOriginal(paper, original.replace(paper.import_key, "another")), false);
+  assert.equal(matchesOriginal(paper, original.replace(paper.id, "another")), false);
+  const handwritten = { ...paper, markdown_contract: "heading" };
+  assert.ok(matchesOriginal(handwritten, "# 手写原卷"));
+  assert.equal(matchesOriginal(handwritten, "\uFEFF---\r\nkind: student_paper\r\n"), false);
+  const pack = await store.createPracticePackage("复习", [{ qid: store.snapshot.questions[0].qid, paperId: paper.id }], store.dataFolder);
+  for (const path of [pack.studentPath, pack.answerPath]) {
+    assert.equal(matchesOriginal(handwritten, files.get(path)), false);
+  }
+});
+
+test("外部副本索引未就绪时判 unknown，就绪后判 conflict", async () => {
+  const { store, pack, app, adapter } = await practiceFixture();
+  const copyPath = "归档/副本.md";
+  await adapter.write(copyPath, await adapter.read(pack.studentPath));
+  const originalGetFileCache = app.metadataCache.getFileCache.bind(app.metadataCache);
+  app.metadataCache.getFileCache = file =>
+    file.path === copyPath ? null : originalGetFileCache(file);
+  const [inspection] = await store.inspectPracticePackages();
+  assert.equal(inspection.status, "unknown");
+  app.metadataCache.getFileCache = originalGetFileCache;
+  const [ready] = await store.inspectPracticePackages();
+  assert.equal(ready.status, "conflict");
+});
+
+test("两个窗口同时提交同卷同题只写入一条作答", async () => {
+  const { store, pack, marks, open } = await practiceFixture();
+  const other = await open();
+  const submit = current => current.submitPracticeMarks(pack, marks.slice(0, 1), current.dataFolder);
+  const results = await Promise.allSettled([submit(store), submit(other)]);
+  assert.deepEqual(results.map(result => result.status).sort(), ["fulfilled", "rejected"]);
+  assert.match(results.find(result => result.status === "rejected").reason.message, /已回填/);
+  assert.equal((await open()).snapshot.attempts.length, 1);
+});
+
+test("重练提交核验期间外部已追加同题作答，保留原记录并拒绝重复入账", async () => {
+  const { store, pack, marks, open, adapter, files } = await practiceFixture();
+  const path = store.path("attempts.jsonl");
+  const write = adapter.write;
+  adapter.write = async (name, text) => {
+    await write(name, text);
+    if (name === store.path("pending-save.json.tmp")) {
+      const row = JSON.parse(JSON.parse(text).append.text);
+      await adapter.append(path, JSON.stringify({ ...row, attempt_id: "external" }) + "\n");
+    }
+  };
+  await assert.rejects(store.submitPracticeMarks(pack, marks.slice(0, 1), "data"), /变化/);
+  assert.equal(files.has(store.path("pending-save.json")), false);
+  assert.deepEqual((await open()).snapshot.attempts.map(row => row.attempt_id), ["external"]);
+});
+
+test("重练双文件改名后直接导出并导回本库，旧路径不重建", async () => {
+  const { store, pack, adapter } = await practiceFixture();
+  for (const role of ["studentPath", "answerPath"]) {
+    await adapter.rename(pack[role], "papers/重练包/改名-" + role + ".md");
+  }
+  const raw = JSON.stringify(await store.createBackup());
+  assert.equal((await store.previewBackupImport(raw)).valid, true);
+  const result = await store.importBackup(raw);
+  assert.equal(result.added, 0);
+  assert.equal(result.assetsCreated, 0);
+  assert.equal(await adapter.exists(pack.studentPath), false);
+  assert.equal(await adapter.exists(pack.answerPath), false);
+});
+
+test("清理原卷后重练卷双文件和作答历史仍能幂等导回", async () => {
+  const { store, pack, marks, adapter, files } = await practiceFixture();
+  const paper = store.snapshot.papers[0];
+  await store.judge(marks[0].qid, paper.id, false, "are", "auto");
+  await store.submitPracticeMarks(pack, marks, "data");
+  await adapter.remove(paper.path);
+  await store.removeDeletedPaper(paper.path, paper.id);
+  const raw = JSON.stringify(await store.createBackup());
+  const target = await memoryVault();
+  assert.equal((await target.store.previewBackupImport(raw)).valid, true);
+  await target.store.importBackup(raw);
+  const again = await target.store.importBackup(raw);
+  assert.equal(again.added, 0);
+  assert.equal(again.assetsCreated, 0);
+  assert.equal(target.store.snapshot.papers.length, 0);
+  assert.equal(target.store.snapshot.questions.length, 0);
+  assert.deepEqual(target.store.snapshot.attempts, store.snapshot.attempts);
+  assert.equal(target.store.snapshot.attempts.length, 4);
+  assert.deepEqual(target.store.snapshot.daily_log, store.snapshot.daily_log);
+  for (const path of [pack.studentPath, pack.answerPath]) {
+    assert.equal(target.files.get(path), files.get(path));
+  }
+});
+
+test("其他重练卷卷头损坏时也保护已登记路径", async () => {
+  const { store, pack, marks, files } = await practiceFixture();
+  const blocked = await store.createPracticePackage("另卷", pack.items, "data");
+  const old = store.snapshot.papers[0].nb_path;
+  files.delete(blocked.studentPath);
+  await store.renamePaperPath(old, blocked.studentPath);
+  files.set(blocked.studentPath, "---\npractice_id: [\n---\n我的答案");
+  await assert.rejects(store.submitPracticeMarks(pack, marks, "data"), /随卷/);
+  assert.equal(files.get(blocked.studentPath), "---\npractice_id: [\n---\n我的答案");
+  assert.equal(store.snapshot.attempts.length, 0);
+});
+
+test("离线移位且文首损坏的重练卷也不能被随卷同步覆盖", async () => {
+  const { store, adapter, files, pack, marks, open } = await practiceFixture();
+  const other = await store.createPracticePackage("另卷", pack.items, "data");
+  const old = store.snapshot.papers[0].nb_path;
+  const path = "papers/重练包/旧随卷.md";
+  await adapter.rename(old, path);
+  await store.renamePaperPath(old, path);
+  await adapter.remove(path);
+  await adapter.rename(other.studentPath, path);
+  const damaged = files.get(path).slice(1).replace("______", "is");
+  files.set(path, damaged);
+  const active = await open();
+  await assert.rejects(active.submitPracticeMarks(pack, marks, "data"), /随卷/);
+  assert.equal(files.get(path), damaged);
+  assert.equal(active.snapshot.attempts.length, 0);
+});
+
+test("随卷错题本旧路径被重练卷占用时拒绝提交", async () => {
+  for (const role of ["studentPath", "answerPath"]) {
+    const { store, adapter, files, pack, marks, open } = await practiceFixture();
+    const old = store.snapshot.papers[0].nb_path;
+    const path = "papers/重练包/搬动.md";
+    await adapter.rename(old, path);
+    await store.renamePaperPath(old, path);
+    await adapter.remove(path);
+    await adapter.rename(pack[role], path);
+    const before = files.get(path);
+    const other = await open();
+    const [current] = await other.listPracticePackages();
+    await assert.rejects(other.submitPracticeMarks(current, marks, "data"), /随卷/);
+    assert.equal(files.get(path), before);
+    assert.equal(other.snapshot.attempts.length, 0);
+  }
+});
+
+test("备份导入刚写入的重练卷正文被外部修改：保留用户改动，其余新文件回滚", async () => {
+  const source = await practiceFixture();
+  const raw = JSON.stringify(await source.store.createBackup());
+  const target = await memoryVault();
+  const write = target.adapter.write;
+  target.adapter.write = async (path, text) => {
+    await write(path, text);
+    if (path === source.pack.studentPath) target.files.set(source.pack.studentPath, "用户改动");
+  };
+  await assert.rejects(target.store.importBackup(raw), /核验失败/);
+  assert.equal(target.files.get(source.pack.studentPath), "用户改动");
+  assert.equal(target.files.get(source.pack.answerPath), undefined);
+  assert.deepEqual(target.store.snapshot.papers, []);
+});
+
+test("备份导入空库新建文件全部未索引时应可成功", async () => {
+  const source = await practiceFixture();
+  const raw = JSON.stringify(await source.store.createBackup());
+  const target = await memoryVault();
+  const originalGetFileCache = target.app.metadataCache.getFileCache;
+  target.app.metadataCache.getFileCache = () => null;
+  await target.store.importBackup(raw);
+  target.app.metadataCache.getFileCache = originalGetFileCache;
+  assert.equal(target.store.snapshot.papers.length, 1);
+  assert.equal(await target.adapter.read(source.pack.studentPath), source.files.get(source.pack.studentPath));
+});
+
+test("导入过程中额外出现目录外未索引副本时拒绝导入，回滚本批并保留副本", async () => {
+  const source = await practiceFixture();
+  const raw = JSON.stringify(await source.store.createBackup());
+  const target = await memoryVault();
+  const copyPath = "归档/副本.md";
+  const copy = source.files.get(source.pack.studentPath);
+  const write = target.adapter.write;
+  target.adapter.write = async (path, text) => {
+    await write(path, text);
+    if (path === source.pack.answerPath) target.files.set(copyPath, copy);
+  };
+  const originalGetFileCache = target.app.metadataCache.getFileCache;
+  target.app.metadataCache.getFileCache = file =>
+    file.path === copyPath ? null : originalGetFileCache.call(target.app.metadataCache, file);
+  await assert.rejects(() => target.store.importBackup(raw));
+  assert.equal(target.files.get(copyPath), copy);
+  assert.equal(target.files.get(source.pack.studentPath), undefined);
+  assert.deepEqual(target.store.snapshot.papers, []);
+});
+
+test("重连随卷笔记时不得覆盖旧位置的普通文本笔记", async () => {
+  const { adapter, open, paper, judge } = await withOneMistake();
+  await adapter.rename(paper.nb_path, "new/随卷.md");
+  await adapter.rename(paper.path, "new/原卷.md");
+  await adapter.write(paper.nb_path, "普通文本笔记");
+  const reopened = await open();
+  assert.equal(reopened.snapshot.papers[0].path, "new/原卷.md");
+  assert.equal(reopened.snapshot.papers[0].nb_path, "new/随卷.md");
+  await judge(reopened);
+  assert.equal(await adapter.exists("new/随卷.md"), true);
+  assert.equal(await adapter.read(paper.nb_path), "普通文本笔记");
+  assert.equal(reopened.snapshot.attempts.length, 2);
+});
+
+test("自定义随卷模板保留正文和已有属性，连续同步和重开均可识别", async () => {
+  for (const header of ["", '---\r\nsubject: English\r\npaper_id: "{{paper_id}}"\r\n---\r\n']) {
+    const { adapter, store, settings, open } = await memoryVault();
+    settings.templateFolder = "templates";
+    const template = header + "# 我的笔记\n{{active_entries}}";
+    const path = "templates/随卷错题本模板.md";
+    await adapter.write(path, template);
+    const { paper } = await store.importPaper("卷一", [question]);
+    await store.judge(store.snapshot.questions[0].qid, paper.id, false, "are", "auto");
+    const content = await adapter.read(paper.nb_path);
+    assert.equal((await open()).snapshot.attempts.length, 2);
+    const properties = content.split("\n---", 1)[0];
+    assert.equal((properties.match(/^paper_id:/gm) ?? []).length, 1);
+    assert.ok(content.includes(paper.id) && content.includes("# 我的笔记"));
+    if (header) assert.ok(content.includes("subject: English"));
+    assert.equal(await adapter.read(path), template);
+  }
+});
+
+test("无归属的旧随卷笔记只提示核对，保留原文且不阻断下次打开", async () => {
+  const { adapter, store, paper, judge, notices, open } = await withOneMistake();
+  await adapter.write(paper.nb_path, "旧模板正文");
+  await judge(store);
+  assert.equal((await open()).snapshot.attempts.length, 2);
+  assert.equal(await adapter.read(paper.nb_path), "旧模板正文");
+  assert.ok(notices.some(text => text.includes("拒绝覆盖")));
+  assert.equal(await adapter.exists(store.path("pending-save.json")), false);
+});
+
+test("自定义模板缺少身份字段时也不能覆盖旧位置的普通笔记", async () => {
+  const { adapter, store, paper, settings } = await withOneMistake();
+  settings.templateFolder = "templates";
+  await adapter.write("templates/随卷错题本模板.md", "# 自定义错题本");
+  await adapter.write(paper.nb_path, "普通笔记");
+  await assert.rejects(store.syncNotebook(paper.id), /拒绝覆盖/);
+  assert.equal(await adapter.read(paper.nb_path), "普通笔记");
+});
+
+test("重练卷正文不能伪装成随卷笔记导回空库", async () => {
+  const { store } = await practiceFixture();
+  const backup = await store.createBackup();
+  backup.assets.find(asset => asset.role === "notebook").content =
+    backup.assets.find(asset => asset.role === "practice_student").content;
+  const target = await memoryVault();
+  await assert.rejects(target.store.importBackup(JSON.stringify(backup)), /角色冲突/);
+  assert.equal(target.store.snapshot.papers.length, 0);
+});
+
+test("createBackup 拒绝将 studentPath 移动到 nb_path 的跨角色操作", async () => {
+  const { store, adapter, pack } = await practiceFixture();
+  const nbPath = store.snapshot.papers[0].nb_path;
+  await adapter.remove(nbPath);
+  await adapter.rename(pack.studentPath, nbPath);
+  await assert.rejects(store.createBackup(), /角色冲突/);
+});
+
+test("学生卷移到随卷笔记旧路径且另一半缺失时 createBackup 拒绝", async () => {
+  const { store, adapter, pack } = await practiceFixture();
+  const nbPath = store.snapshot.papers[0].nb_path;
+  await adapter.remove(nbPath);
+  await adapter.remove(pack.answerPath);
+  await adapter.rename(pack.studentPath, nbPath);
+  await assert.rejects(store.createBackup(), /角色冲突/);
+});
+
+test("解析卷不能按相同标题跳到占用手写原卷旧地址的普通笔记", async () => {
+  const { adapter, app, paper } = await withOneMistake();
+  const original = { ...paper, markdown_contract: "heading" };
+  const text = "# 卷一\n## Q1 Test\n其他内容";
+  await adapter.write(paper.path, text);
+  await assert.rejects(resolveOriginal(app, original), /身份/);
+  await adapter.write(paper.path, '---\nsource_hash: "' + paper.import_key + '"\n---\n' + text);
+  assert.equal((await resolveOriginal(app, original)).path, paper.path);
+});
+
+test("原卷离线移动到新目录后重连，副本重复时 resolveOriginal 拒绝", async () => {
+  const { adapter, open, paper, app } = await withOneMistake();
+  await adapter.rename(paper.path, "新目录/原卷.md");
+  await adapter.write(paper.path, "# 普通笔记\n");
+  const reopened = await open();
+  assert.equal(reopened.snapshot.papers[0].path, "新目录/原卷.md");
+  assert.equal(reopened.snapshot.papers[0].id, paper.id);
+  assert.equal((await resolveOriginal(app, paper)).path, "新目录/原卷.md");
+  await adapter.write("备份目录/原卷.md", await adapter.read("新目录/原卷.md"));
+  await assert.rejects(resolveOriginal(app, paper), /多个/);
+});
+
+test("原卷移走后同身份多副本且其中一份索引未就绪时重载保留原登记", async () => {
+  const { adapter, open, paper, app } = await withOneMistake();
+  await adapter.rename(paper.path, "新目录/原卷.md");
+  const content = await adapter.read("新目录/原卷.md");
+  await adapter.write("备份目录/原卷.md", content);
+  const originalGetFileCache = app.metadataCache.getFileCache.bind(app.metadataCache);
+  app.metadataCache.getFileCache = file =>
+    file.path === "备份目录/原卷.md" ? null : originalGetFileCache(file);
+  const reopened = await open();
+  assert.equal(reopened.snapshot.papers[0].path, paper.path);
+  assert.equal(reopened.snapshot.papers[0].id, paper.id);
+  app.metadataCache.getFileCache = originalGetFileCache;
+  const ready = await open();
+  assert.equal(ready.snapshot.papers[0].path, paper.path);
+  assert.equal(ready.snapshot.papers[0].id, paper.id);
+});
+
+test("重练双文件不能被当作原卷导入，母卷删除后占用原路径时恢复失败", async () => {
+  const { pack, adapter, files, store } = await practiceFixture();
+  const paper = store.snapshot.papers[0];
+  const studentMarkdown = files.get(pack.studentPath);
+  assert.equal(matchesOriginal(paper, studentMarkdown), false);
+  assert.equal(matchesOriginal(paper, files.get(pack.answerPath)), false);
+  for (const path of [pack.studentPath, pack.answerPath]) {
+    await assert.rejects(store.importPaper("误导入", [question], path), /重练/);
+  }
+  await adapter.remove(paper.path);
+  await store.removeDeletedPaper(paper.path, paper.id);
+  await adapter.write(paper.path, studentMarkdown);
+  const [entry] = await store.listDeletedPapers();
+  assert.equal(entry.plan.valid, false);
+  await assert.rejects(store.restoreDeletedPaper(entry), /原卷/);
+});
+
+test("重练卷双角色迁移至外部文件夹后重复副本冲突可清理并正常导回", async () => {
+  const { store, pack, marks, adapter, files } = await practiceFixture();
+  const prior = JSON.stringify(await store.createBackup());
+  const studentPath = `知识点/重练卷-迁移.md`;
+  const answerPath = `归档/解析卷-迁移.md`;
+  for (const [role, newPath] of [["studentPath", studentPath], ["answerPath", answerPath]]) {
+    const oldPath = pack[role];
+    await adapter.rename(oldPath, newPath);
+    await adapter.write(oldPath, "# 普通文档\n\n这里已经不再是重练卷文件。\n");
+  }
+  const listed = await store.listPracticePackages();
+  assert.equal(listed.length, 1);
+  assert.deepEqual(listed, [{ ...pack, studentPath, answerPath }]);
+  await store.importBackup(prior);
+  assert.match(files.get(pack.studentPath), /普通文档/);
+  await assert.rejects(store.adoptTopicNote("重练卷-迁移", studentPath), /重练/);
+  const duplicatePath = `副本.md`;
+  await adapter.write(duplicatePath, files.get(studentPath));
+  assert.equal((await store.inspectPracticePackages())[0].status, "conflict");
+  await adapter.remove(duplicatePath);
+  const before = store.snapshot.attempts.length;
+  await store.submitPracticeMarks(listed[0], marks, "data");
+  assert.equal(store.snapshot.attempts.length, before + 3);
+  const raw = JSON.stringify(await store.createBackup());
+  const target = await memoryVault();
+  assert.equal((await target.store.previewBackupImport(raw)).valid, true);
+  await target.store.importBackup(raw);
+  const imported = await target.store.listPracticePackages();
+  assert.deepEqual(imported, listed);
+  assert.equal(target.store.snapshot.attempts.length, 3);
+});
+
+test("核验拒绝时清理准备文件失败：提交拒绝，恢复移除后重开无入账", async () => {
+  const { store, pack, marks, adapter, files, events, open } = await practiceFixture();
+  const write = adapter.write;
+  adapter.write = async (path, text) => {
+    await write(path, text);
+    if (path.endsWith("pending-save.json.tmp")) {
+      files.delete(pack.studentPath);
+      for (const ref of events) if (ref.event === "delete") ref.handler({ path: pack.studentPath });
+    }
+  };
+  const remove = adapter.remove;
+  adapter.remove = async path => {
+    if (path.includes("pending-save.json")) throw new Error("清理失败");
+    return remove(path);
+  };
+  await assert.rejects(store.submitPracticeMarks(pack, marks, "data"), /变化/);
+  adapter.remove = remove;
+  assert.equal(files.has(store.path("pending-save.json")), false);
+  assert.deepEqual((await open()).snapshot.attempts, []);
+});
+
+test("临时卷落盘后 questions.json 标答被目录扫描改动：本轮提交拒绝且流水为空", async () => {
+  const { store, pack, marks, adapter, files, open } = await practiceFixture();
+  const questionsPath = store.path("questions.json");
+  const list = adapter.list;
+  adapter.list = async path => {
+    const result = await list(path);
+    if (files.has(store.path("pending-save.json.tmp"))) {
+      const doc = JSON.parse(files.get(questionsPath));
+      for (const item of doc) {
+        if (item.qid === marks[0].qid) item.answer = "C";
+      }
+      files.set(questionsPath, JSON.stringify(doc));
+    }
+    return result;
+  };
+  await assert.rejects(store.submitPracticeMarks(pack, marks, "data"), /变化|标答/);
+  assert.equal(files.has(store.path("pending-save.json")), false);
+  const reopened = await open();
+  assert.deepEqual(reopened.snapshot.attempts, []);
+});
+
+test("备份导回在写第二个重练附件时失败：第一份未编辑则回滚，人为修改则保留", async () => {
+  const { store, pack } = await practiceFixture();
+  const raw = JSON.stringify(await store.createBackup());
+  for (const edited of [false, true]) {
+    const target = await memoryVault();
+    const write = target.adapter.write;
+    target.adapter.write = async (path, text) => {
+      if (path === pack.answerPath) {
+        if (edited) target.files.set(pack.studentPath, "人为修改");
+        throw new Error("模拟写第二个重练附件失败");
+      }
+      await write(path, text);
+    };
+    await assert.rejects(target.store.importBackup(raw), /模拟写第二个/);
+    assert.equal(target.files.get(pack.studentPath), edited ? "人为修改" : undefined);
+    assert.deepEqual(target.store.snapshot.papers, []);
+  }
+});
+
+test("预检成功后受管目录已有同ID学生卷副本，执行应拒且未写", async () => {
+  const source = await practiceFixture();
+  const raw = JSON.stringify(await source.store.createBackup("2.5.0"));
+  const destination = await memoryVault();
+  const plan = await destination.store.previewBackupImport(raw);
+  assert.equal(plan.valid, true);
+  const conflict = "papers/重练包/副本.md";
+  await destination.adapter.mkdir("papers/重练包");
+  const copy = source.files.get(source.pack.studentPath);
+  await destination.adapter.write(conflict, copy);
+  await assert.rejects(() => destination.store.importBackup(raw));
+  assert.equal(await destination.adapter.read(conflict), copy);
+  assert.deepEqual([...destination.files.keys()].filter(path => path.endsWith(".md")), [conflict]);
+});
 
 test("纸面回填按包按题只记一次，未做保持待填，跨次补填可重读", async () => {
   const { store, open, marks, pack, files } = await practiceFixture();
@@ -1014,6 +1473,336 @@ test("新增单题并发去重，跨卷编辑保留原卷、题号和历史记�
   assert.deepEqual(snapshot.papers.map(p => files.get(p.path)), sources);
   assert.equal(snapshot.paper_links.length, 2);
   for (const paper of snapshot.papers) assert.match(files.get(paper.nb_path), /We ___ here/);
+});
+
+test("重练包复用资产路径，备份导入只还原有效包且顺序无关", async () => {
+  const a = await practiceFixture();
+  await a.store.submitPracticeMarks(a.pack, a.marks, a.store.dataFolder);
+  assert.equal(a.store.snapshot.attempts.filter(attempt => attempt.practice_id === a.pack.id).length, 3);
+  const { studentPath, answerPath } = a.pack;
+  const student = a.files.get(studentPath);
+  const answer = a.files.get(answerPath);
+  a.files.delete(studentPath);
+  a.files.delete(answerPath);
+  const b = await a.store.createPracticePackage("模拟卷", a.pack.items.slice(0, 2), a.store.dataFolder);
+  assert.notEqual(b.id, a.pack.id);
+  assert.deepEqual([b.studentPath, b.answerPath], [studentPath, answerPath]);
+  assert.deepEqual(await a.store.listPracticePackages(), [b]);
+  await assert.rejects(a.store.submitPracticeMarks(a.pack, a.marks, "data"), /文件不可用/);
+  const report = await a.store.reconcile();
+  assert.equal(report.counts.find(item => item.key === "practice_conflict").value, 1);
+  assert.equal(report.counts.find(item => item.key === "practice_available").value, 1);
+  const backup = await a.store.createBackup("2.5.0");
+  assert.equal(backup.assets.filter(asset => asset.owner_id === b.id).length, 2);
+  for (const asset of backup.assets) {
+    if (asset.owner_id === a.pack.id) assert.equal(asset.content, null);
+    else assert.equal(asset.content, a.files.get(asset.path));
+  }
+
+  const build = swap => {
+    const data = { ...backup.data, practice_packages: swap ? [...backup.data.practice_packages].reverse() : backup.data.practice_packages };
+    return JSON.stringify({ ...backup, assets: swap ? [...backup.assets].reverse() : backup.assets, data });
+  };
+  for (const swap of [false, true]) {
+    const target = await memoryVault();
+    const raw = build(swap);
+    const plan = await target.store.previewBackupImport(raw);
+    assert.equal(plan.valid, true);
+    assert.equal(plan.selection.practice_packages.length, 2);
+    await target.store.importBackup(raw);
+    const again = await target.store.importBackup(raw);
+    assert.equal(again.added, 0);
+    assert.equal(again.assetsCreated, 0);
+    const listed = await target.store.listPracticePackages();
+    assert.deepEqual(listed.map(entry => entry.id), [b.id]);
+    assert.ok((await target.store.inspectPracticePackages()).some(entry => entry.pack.id === a.pack.id));
+    assert.equal(target.store.snapshot.attempts.filter(attempt => attempt.practice_id === a.pack.id).length, 3);
+    assert.equal(target.store.snapshot.attempts.filter(attempt => attempt.practice_id === b.id).length, 0);
+    await target.store.submitPracticeMarks(listed[0], a.marks.slice(0, 2), "data");
+    assert.equal(target.store.snapshot.attempts.filter(attempt => attempt.practice_id === b.id).length, 2);
+  }
+  a.files.set("papers/重练包/找回.md", student);
+  a.files.set("papers/重练包/找回解析.md", answer);
+  const recovered = (await a.store.listPracticePackages()).find(pack => pack.id === a.pack.id);
+  assert.equal(recovered.studentPath, "papers/重练包/找回.md");
+  assert.equal(recovered.answerPath, "papers/重练包/找回解析.md");
+  assert.deepEqual(await (await a.open()).listPracticePackages(), [b, recovered]);
+});
+
+test("备份预检和导入拒绝错 ID、错角色、越界及单份附件", async () => {
+  const source = await practiceFixture();
+  const backup = await source.store.createBackup();
+  for (const change of [
+    asset => { asset.content = asset.content.replace(source.pack.id, "other"); },
+    asset => { asset.owner_id = "other"; },
+    asset => { asset.role = "practice_answer"; },
+    asset => { asset.role = "notebook"; },
+    asset => { asset.path = "../outside.md"; },
+    asset => { asset.content = null; },
+  ]) {
+    const variant = structuredClone(backup);
+    change(variant.assets.find(asset => asset.role === "practice_student"));
+    const target = await memoryVault();
+    const before = new Map(target.files);
+    const raw = JSON.stringify(variant);
+    assert.equal((await target.store.previewBackupImport(raw)).valid, false);
+    await assert.rejects(target.store.importBackup(raw));
+    assert.deepEqual(target.files, before);
+  }
+});
+
+test("备份预检和导入逐项拒绝挂错重练卷或原卷的成绩", async () => {
+  const { store, pack, marks } = await practiceFixture();
+  await store.submitPracticeMarks(pack, marks, "data");
+  const { paper } = await store.importPaper("另一卷", [{ ...question, stem: "First", student_answer: "" }]);
+  const backup = await store.createBackup();
+  for (const change of [{ practice_id: "other-practice" }, { paper_id: paper.id }]) {
+    const variant = structuredClone(backup);
+    Object.assign(variant.data.attempts[0], change);
+    const raw = JSON.stringify(variant);
+    const target = await memoryVault();
+    const before = new Map(target.files);
+    assert.equal((await target.store.previewBackupImport(raw)).valid, false);
+    await assert.rejects(target.store.importBackup(raw), /登记/);
+    assert.deepEqual(target.files, before);
+  }
+});
+
+test("备份导入发布前外部追加同卷同题，阻断导入且仅保留外部成绩", async () => {
+  const { store, pack, marks } = await practiceFixture();
+  const target = await memoryVault();
+  await target.store.importBackup(JSON.stringify(await store.createBackup()));
+  await store.submitPracticeMarks(pack, marks, "data");
+  const backup = await store.createBackup();
+  const external = { ...backup.data.attempts[0], attempt_id: "external" };
+  const write = target.adapter.write;
+  target.adapter.write = async (path, text) => {
+    await write(path, text);
+    if (path === target.store.path("pending-save.json.tmp")) {
+      await target.adapter.append(target.store.path("attempts.jsonl"), JSON.stringify(external) + "\n");
+    }
+  };
+  await assert.rejects(target.store.importBackup(JSON.stringify(backup)), /变化/);
+  assert.equal(target.files.has(target.store.path("pending-save.json")), false);
+  assert.deepEqual((await target.open()).snapshot.attempts, [external]);
+});
+
+test("作答和轮次同时恢复，重开和旧窗口再导入均不丢不重", async () => {
+  const { store, pack, marks } = await practiceFixture();
+  await store.submitPracticeMarks(pack, marks, "data");
+  await store.judge(marks[0].qid, pack.items[0].paperId, false, "aa", "auto");
+  assert.ok(await store.completeRound());
+  const backup = await store.createBackup();
+  const raw = JSON.stringify(backup);
+  for (const interrupt of [false, true]) {
+    const target = await memoryVault();
+    const stale = await target.open();
+    if (interrupt) {
+      const append = target.adapter.append;
+      target.adapter.append = async (path, text) => {
+        if (path.endsWith("rounds.jsonl")) throw new Error("中断");
+        await append(path, text);
+      };
+      await assert.rejects(target.store.importBackup(raw), /补齐轮次/);
+      target.adapter.append = append;
+      assert.deepEqual((await target.open()).snapshot.attempts, backup.data.attempts);
+      assert.equal((await target.store.importBackup(raw)).added, 1);
+    } else {
+      assert.ok((await target.store.importBackup(raw)).added > 0);
+    }
+    assert.equal((await stale.importBackup(raw)).added, 0);
+    const reopened = await target.open();
+    assert.deepEqual(reopened.snapshot.attempts, backup.data.attempts);
+    assert.deepEqual(reopened.snapshot.rounds, backup.data.rounds);
+    await reopened.judge(marks[0].qid, pack.items[0].paperId, true, "am", "auto");
+    assert.deepEqual((await stale.createBackup()).data.attempts, reopened.snapshot.attempts);
+  }
+});
+
+test("恢复不能用备份内容掩盖写入期间消失的文件，目标冲突也不能孤立导入成绩", async () => {
+  const { store, pack, marks, files } = await practiceFixture();
+  await store.submitPracticeMarks(pack, marks, "data");
+  const raw = JSON.stringify(await store.createBackup());
+  const target = await memoryVault();
+  const write = target.adapter.write;
+  target.adapter.write = async (path, text) => {
+    if (path === pack.answerPath) target.files.delete(pack.studentPath);
+    await write(path, text);
+  };
+  await assert.rejects(target.store.importBackup(raw), /核验失败/);
+  assert.equal(target.files.has(pack.answerPath), false);
+  target.files.set(pack.studentPath, files.get(pack.studentPath) + "我的补充");
+  assert.equal((await target.store.previewBackupImport(raw)).valid, false);
+  await assert.rejects(target.store.importBackup(raw));
+  assert.equal((await target.open()).snapshot.attempts.length, 0);
+});
+
+test("重练卷双角色缺失、重复、移动、撤销副本与清单纠正", async () => {
+  for (const role of ["studentPath", "answerPath"]) {
+    const { store, files, adapter, pack, marks, open } = await practiceFixture();
+    const path = pack[role];
+    const original = files.get(path);
+    const moved = "papers/重练包/子目录/移动.md";
+    files.delete(path);
+    assert.equal((await store.inspectPracticePackages())[0].status, "missing");
+    await assert.rejects(store.submitPracticeMarks(pack, marks, "data"), /文件不可用/);
+    files.set(moved, original);
+    files.set(path, original);
+    assert.equal((await store.inspectPracticePackages())[0].status, "conflict");
+    files.delete(path);
+    const [current] = await store.listPracticePackages();
+    assert.equal(current[role], moved);
+    assert.deepEqual(await (await open()).listPracticePackages(), [current]);
+    await assert.rejects(store.submitPracticeMarks(pack, marks, "data"), /清单/);
+    const list = adapter.list;
+    adapter.list = undefined;
+    assert.equal((await store.inspectPracticePackages())[0].status, "unknown");
+    await assert.rejects(store.createBackup(), /未知/);
+    adapter.list = list;
+    await store.submitPracticeMarks(current, marks, "data");
+    assert.equal(store.snapshot.attempts.length, 3);
+  }
+});
+
+test("旧版双文件仅在原路径、内容和身份唯一吻合时接受，保留作答栏与旧流水", async () => {
+  const { store, pack, files, marks } = await practiceFixture();
+  const entries = practiceRows(store.snapshot, pack).map(row => row.entry);
+  const title = pack.studentPath.split("/").pop().replace(/\.md$/, "");
+  const v1 = generatePracticePackageMarkdown({ practice_id: pack.id, title, generated_at: pack.generatedAt, scope_label: "模拟卷",
+    student_path: pack.studentPath, entries }, true);
+  const student = "\uFEFF" + v1.student.replace("______", "am").replaceAll("\n", "\r\n");
+  const key = "\uFEFF" + v1.answers.replaceAll("\n", "\r\n");
+  files.set(pack.studentPath, student);
+  files.set(pack.answerPath, key);
+  assert.deepEqual(await store.listPracticePackages(), [pack]);
+  const copy = "papers/重练包/副本.md";
+  files.set(copy, student.replace("**作答：** am", "**作答：** is"));
+  assert.deepEqual(await store.listPracticePackages(), []);
+  files.set(copy, student.replace("First", "Other"));
+  assert.deepEqual(await store.listPracticePackages(), [pack]);
+  files.delete(copy);
+  for (const bad of [student.replace("First", "Other"), student.replace("P01", "P03"),
+    student.replace(pack.items[0].qid, "other"), student.replace("practice-v1", "practice-v2")]) {
+    files.set(pack.studentPath, bad);
+    await assert.rejects(store.submitPracticeMarks(pack, marks, "data"), /文件不可用/);
+  }
+  files.set(pack.studentPath, key);
+  files.delete(pack.answerPath);
+  assert.equal((await store.inspectPracticePackages())[0].status, "conflict");
+  files.set(pack.studentPath, student);
+  files.set(pack.answerPath, key);
+  await store.submitPracticeMarks(pack, marks, "data");
+  assert.equal(files.get(pack.studentPath), student);
+  const target = await memoryVault();
+  await target.store.importBackup(JSON.stringify(await store.createBackup()));
+  assert.deepEqual(await target.store.listPracticePackages(), [pack]);
+  assert.deepEqual(target.store.snapshot.attempts, store.snapshot.attempts);
+});
+
+test("重练卷拒绝无效文首、错角色、伪造题数、越界与核验中途篡改", async () => {
+  const { store, pack, files, adapter, marks } = await practiceFixture();
+  const student = files.get(pack.studentPath);
+  const key = files.get(pack.answerPath);
+  for (const content of ["正文\n" + student, student.replace("question_count: 3", "question_count: [3]"),
+    student.replace(pack.generatedAt, "other"), student.replace("student_paper", "answer_key"), key]) {
+    files.set(pack.studentPath, content);
+    files.set(pack.answerPath, content === key ? student : key);
+    assert.equal((await store.inspectPracticePackages())[0].status, "conflict");
+  }
+  const manifest = store.path("practice_packages.json");
+  const raw = files.get(manifest);
+  files.set(pack.studentPath, student);
+  files.set(pack.answerPath, key);
+  const read = adapter.read;
+  for (const invalid of ["/papers/重练包/卷.md", "papers/重练包/../卷.md", "papers/重练包/a.txt", ".obsidian/卷.md", "foo/.trash/卷.md"]) {
+    files.set(manifest, JSON.stringify([{ ...pack, studentPath: invalid }]));
+    files.set(invalid, student);
+    const seen = [];
+    adapter.read = path => { seen.push(path); return read(path); };
+    assert.deepEqual(await store.listPracticePackages(), []);
+    await assert.rejects(store.createBackup());
+    assert.ok(!seen.includes(invalid));
+    files.delete(invalid);
+  }
+  for (const change of [() => files.set(pack.studentPath, student + "changed"), () => files.set(manifest, "[]")]) {
+    files.set(manifest, raw);
+    files.set(pack.studentPath, student);
+    let first = true;
+    adapter.read = async path => {
+      const text = await read(path);
+      if (first && path === pack.studentPath) { first = false; change(); }
+      return text;
+    };
+    await assert.rejects(store.submitPracticeMarks(pack, marks, "data"), /变化/);
+    assert.equal(files.get(store.path("attempts.jsonl")), "");
+  }
+});
+
+test("两个窗口并发导入只入账一次，同卷同题的另一笔成绩拒收，预检不改旧流水", async () => {
+  const { store, pack, marks } = await practiceFixture();
+  await store.submitPracticeMarks(pack, marks, "data");
+  await store.judge(marks[0].qid, pack.items[0].paperId, false, "aa", "auto");
+  await store.completeRound();
+  const backup = await store.createBackup();
+  const raw = JSON.stringify(backup);
+  const target = await memoryVault();
+  const other = await target.open();
+  const results = await Promise.all([target.store.importBackup(raw), other.importBackup(raw)]);
+  assert.equal(results.filter(result => result.added > 0).length, 1);
+  const reopened = await target.open();
+  assert.deepEqual(reopened.snapshot.attempts, backup.data.attempts);
+  assert.deepEqual(reopened.snapshot.rounds, backup.data.rounds);
+  const path = reopened.path("attempts.jsonl");
+  const legacy = backup.data.attempts.map(({ tags, ...row }) => JSON.stringify(row)).join("\r\n");
+  target.files.set(path, legacy);
+  backup.data.attempts[0].attempt_id = "other";
+  const conflict = JSON.stringify(backup);
+  assert.equal((await target.createStore().previewBackupImport(conflict)).valid, false);
+  assert.equal(target.files.get(path), legacy);
+  assert.equal((await reopened.previewBackupImport(conflict)).valid, false);
+  await assert.rejects(reopened.importBackup(conflict), /同一题/);
+  assert.equal(target.files.get(path), legacy);
+});
+
+test("准备写入期间删除重练卷，拒绝提交且重开不再重放", async () => {
+  const { store, pack, marks, adapter, files, events, open } = await practiceFixture();
+  const write = adapter.write;
+  adapter.write = async (path, text) => {
+    await write(path, text);
+    if (path.endsWith("pending-save.json.tmp")) {
+      files.delete(pack.studentPath);
+      for (const ref of events) if (ref.event === "delete") ref.handler({ path: pack.studentPath });
+    }
+  };
+  await assert.rejects(store.submitPracticeMarks(pack, marks, "data"), /变化/);
+  assert.equal(events.size, 0);
+  assert.equal(files.has(store.path("pending-save.json")), false);
+  assert.deepEqual((await open()).snapshot.attempts, []);
+});
+
+test("重练卷大小写改名只认磁盘路径，核验末尾删除或改动立即停交并释放监听", async () => {
+  for (const action of ["delete", "modify"]) {
+    const { store, pack, marks, adapter, files, events } = await practiceFixture();
+    const moved = pack.studentPath.replace(/\.md$/, ".MD");
+    await adapter.rename(pack.studentPath, moved);
+    const exists = adapter.exists;
+    adapter.exists = path => exists(path === pack.studentPath ? moved : path);
+    const [current] = await store.listPracticePackages();
+    assert.equal(current.studentPath, moved);
+    const read = adapter.read;
+    adapter.read = async path => {
+      const result = await read(path);
+      if (events.size && path === moved) {
+        if (action === "delete") files.delete(pack.answerPath);
+        else files.set(pack.answerPath, files.get(pack.answerPath) + "changed");
+        for (const ref of events) if (ref.event === action) ref.handler({ path: pack.answerPath });
+      }
+      return result;
+    };
+    await assert.rejects(store.submitPracticeMarks(current, marks, "data"), /变化/);
+    assert.equal(events.size, 0);
+    assert.equal(files.get(store.path("attempts.jsonl")), "");
+  }
 });
 
 test("完整备份导回资产、流水和重练包，二次导入零新增", async () => {
