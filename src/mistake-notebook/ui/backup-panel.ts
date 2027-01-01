@@ -150,6 +150,7 @@ export class BackupPanel {
   private async exportBackup(): Promise<void> {
     if (this.busy) return;
     this.busy = "export";
+    this.importResult = null;
     this.error = "";
     this.sync();
     try {
@@ -193,6 +194,8 @@ export class BackupPanel {
   private async previewRaw(): Promise<void> {
     if (this.busy || !this.raw) return;
     this.busy = "preview";
+    this.importResult = null;
+    this.exportResult = null;
     this.sync();
     try {
       this.plan = await this.store.previewBackupImport(this.raw);

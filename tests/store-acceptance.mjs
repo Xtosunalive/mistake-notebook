@@ -660,6 +660,46 @@ test("解析卷不能按相同标题跳到占用手写原卷旧地址的普通�
   assert.equal((await resolveOriginal(app, original)).file.path, paper.path);
 });
 
+test("普通 Markdown 导入的 heading 原卷在登记路径按内容指纹放行，改内容或移走仍拦截", async () => {
+  const { adapter, app, store } = await memoryVault();
+  const sourcePath = "papers/甲.md";
+  const markdown = [
+    "# 甲",
+    "",
+    "## Q1 动词填空",
+    "She ___ to school every day.",
+    "- A. go",
+    "- B. goes",
+    "> **答案：** B",
+    "> **解析：** 第三人称单数。",
+    "#英语/语法/一般现在时",
+  ].join("\n");
+  await adapter.write(sourcePath, markdown);
+  const { paper } = await store.importPaper("甲", [{
+    order: 1,
+    stem: "She ___ to school every day.",
+    options: ["A. go", "B. goes"],
+    type: "single_choice",
+    answer: "B",
+    student_answer: "",
+    explain: "第三人称单数。",
+    tags: ["英语/语法/一般现在时"],
+  }], sourcePath);
+  assert.equal(paper.markdown_contract, "heading");
+  assert.equal((await resolveOriginal(app, paper)).file.path, sourcePath);
+
+  // 同路径改为不同题干或普通笔记时拒绝
+  await adapter.write(sourcePath, markdown.replace("She ___ to school every day.", "He ___ home."));
+  await assert.rejects(resolveOriginal(app, paper), /身份/);
+  await adapter.write(sourcePath, "# 甲\n## Q1 动词填空\n普通笔记");
+  await assert.rejects(resolveOriginal(app, paper), /身份/);
+
+  // 移到非登记路径且无 frontmatter 身份字段时不盲认
+  await adapter.remove(sourcePath);
+  await adapter.write("papers/归档/甲.md", markdown);
+  await assert.rejects(resolveOriginal(app, paper), /身份/);
+});
+
 test("原卷离线移动到新目录后重连，副本重复时 resolveOriginal 拒绝", async () => {
   const { adapter, open, paper, app } = await withOneMistake();
   await adapter.rename(paper.path, "新目录/原卷.md");

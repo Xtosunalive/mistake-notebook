@@ -1,4 +1,5 @@
 import { App, TFile, getFrontMatterInfo, parseYaml } from "obsidian";
+import { parseBatchInput } from "../domain/parser";
 import type { Paper } from "../types";
 import { cleanFolder, stemKey, stripBom } from "../utils";
 
@@ -155,6 +156,16 @@ export function movedPath(path: string, from: string, to: string): string {
   return path;
 }
 
+/** 普通 Markdown 导入的 heading 原卷不反写卷头，按导入同口径核对题目内容指纹。 */
+function matchesHeadingImportKey(paper: Paper, content: string): boolean {
+  if (!paper.import_key) return false;
+  const parsed = parseBatchInput(content);
+  if (parsed.format !== "MARKDOWN" || parsed.error || !parsed.items.length) return false;
+  if (parsed.items.some(item => !item.answer.trim())) return false;
+  const keys = [...new Set(parsed.items.map(item => stemKey(item.stem)))];
+  return stemKey(`${paper.title}\n${keys.join("\n")}`) === paper.import_key;
+}
+
 /** 解析试卷当前对应的原卷文件。登记路径直接候选，否则按元数据筛选并逐个复读核对。 */
 export async function resolveOriginal(app: App, paper: Paper) {
   const candidates = indexedMarkdown(app, (meta, path) =>
@@ -163,7 +174,9 @@ export async function resolveOriginal(app: App, paper: Paper) {
   for (const file of candidates) {
     const path = file.path;
     const content = await app.vault.read(file);
-    if (!matchesOriginal(paper, content, true)) continue;
+    const headingAtPath = path === paper.path && paper.markdown_contract !== "structured"
+      && matchesOriginal(paper, content, false) && matchesHeadingImportKey(paper, content);
+    if (!headingAtPath && !matchesOriginal(paper, content, true)) continue;
     const meta = frontmatter(content);
     // 两种生成文件共享卷号和指纹。自定义原卷模板可能只保留原题标题或结构块。
     if (String(meta?.mistake_notebook_source) === "true" && !meta?.notebook
