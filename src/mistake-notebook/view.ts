@@ -21,7 +21,7 @@ import { belongsTo, importPrompt, topics, UNCLASSIFIED, type KnowledgeChange } f
 import { TopicAnalysis } from "./adapters/topic-analysis";
 import { QuestionLibrary } from "./ui/question-library";
 import { BackupPanel } from "./ui/backup-panel";
-import { PracticePicker } from "./ui/practice-marks";
+import { PracticeSession } from "./ui/practice-session";
 import { QuestionEditor } from "./ui/question-editor";
 import { AnalysisCards } from "./ui/analysis-cards";
 import { pagerHtml, paginate, pagerStep, type PageState } from "./ui/paging";
@@ -120,6 +120,7 @@ export class MistakeNotebookView extends ItemView {
   private activeTab: MainTab = "home";
   private loading = true;
   private busy = false;
+  private practice: PracticeSession;
   private library = new QuestionLibrary();
   private readonly reviewGroup = answerGroup();
   private topicAnalysis: TopicAnalysis;
@@ -223,6 +224,12 @@ export class MistakeNotebookView extends ItemView {
     }));
     await this.reload();
     this.registerDataFolderEvents();
+    this.registerDomEvent(window, "beforeunload", event => {
+      if (this.practice?.dirty.length) {
+        event.preventDefault();
+        event.returnValue = "";
+      }
+    });
     this.registerInterval(window.setInterval(() => void this.scanDueInBackground(), 30 * 60 * 1000));
     // Obsidian 不索引点目录（.mistake-notebook）里的文件，vault 事件不会触发；用轻量 stat 轮询兜底外部修改。
     this.registerInterval(window.setInterval(() => void this.pollDataChanges(), 3000));
@@ -234,6 +241,7 @@ export class MistakeNotebookView extends ItemView {
   }
 
   async onClose(): Promise<void> {
+    this.practice?.dispose();
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     if (this.relayoutTimer !== null) window.clearTimeout(this.relayoutTimer);
@@ -277,11 +285,19 @@ export class MistakeNotebookView extends ItemView {
 
   private loadPausedSession(): void {
     const key = REVIEW_SESSION_STORAGE_KEY + ":" + this.store.dataFolder;
-    if (key !== this.sessionKey) {
+    if (!this.practice || key !== this.sessionKey) {
       if (this.reviewSession) this.persistActiveSession();
       this.sessionKey = key;
       this.topicAnalysis.clear();
+      this.practice?.dispose();
       this.library = new QuestionLibrary();
+      this.practice = new PracticeSession(this.app, this.store, () => {
+        if (this.activeTab === "notebook") this.render();
+      }, () => {
+        this.library.scopeId = "";
+        this.library.view = "list";
+        this.library.open();
+      }, () => this.refreshDataFingerprint());
       this.reviewSession = null;
       this.extraPracticeReturn = null;
       this.reviewSummary = null;
@@ -331,7 +347,7 @@ export class MistakeNotebookView extends ItemView {
 
   /** 轮询数据文件指纹：外部修改后静默重读，保证页面始终是磁盘上的最新真源。 */
   private async pollDataChanges(): Promise<void> {
-    if (!this.rootEl || this.rootEl.ownerDocument.hidden || this.polling || this.loading || this.busy || this.scanningDue) return;
+    if (!this.rootEl || this.rootEl.ownerDocument.hidden || this.polling || this.loading || this.busy || this.practice?.busy || this.scanningDue) return;
     this.polling = true;
     try {
       const fingerprint = await this.dataFolderFingerprint();
@@ -593,6 +609,11 @@ export class MistakeNotebookView extends ItemView {
   }
 
   private requestTab(tab: MainTab): void {
+    this.practice?.cancelPending();
+    if (this.practice?.answering) {
+      this.practice.leave(() => this.requestTab(tab));
+      return;
+    }
     if (this.reviewSession) {
       this.pauseReviewSession(tab, false);
       return;
@@ -704,7 +725,7 @@ export class MistakeNotebookView extends ItemView {
       const dayChanged = this.lastRenderedDay !== todayString();
       const count = await this.store.scanDue();
       this.scanError = "";
-      this.bodyEl?.querySelector(".mn-operation-notice")?.remove();
+      this.bodyEl?.querySelector("[data-scan-error]")?.remove();
       if (count > 0) await this.refreshDataFingerprint();
       if (count > 0 || dayChanged) {
         this.render();
@@ -720,8 +741,9 @@ export class MistakeNotebookView extends ItemView {
 
   private renderScanError(): void {
     if (!this.bodyEl || !this.scanError || this.loading) return;
-    this.bodyEl.querySelector(".mn-operation-notice")?.remove();
+    this.bodyEl.querySelector("[data-scan-error]")?.remove();
     const notice = document.createElement("div");
+    notice.dataset.scanError = "";
     notice.className = "mn-operation-notice";
     notice.innerHTML = `<span>检查复习时间失败：${escapeHtml(this.scanError)}</span>${actionButton({ label: "重试", variant: "subtle", attrs: 'data-retry-scan="1"' })}`;
     notice.querySelector("button")?.addEventListener("click", () => void this.scanDueInBackground());
@@ -1891,7 +1913,17 @@ export class MistakeNotebookView extends ItemView {
   }
 
   private jumpToNotebook(paperId: string, qid = ""): void {
+    const library = this.library;
+    const jump = () => {
+      if (this.rootEl && this.library === library) this.showPaper(paperId, qid);
+    };
+    if (this.practice?.answering) this.practice.confirmLeave(jump);
+    else library.beforeLeave(this.app, jump);
+  }
+
+  private showPaper(paperId: string, qid: string): void {
     this.selectedPaperId = paperId;
+    this.practice?.reset();
     this.library.scopeId = paperId;
     this.library.view = "list";
     this.vaultPaperId = paperId || this.vaultPaperId;
@@ -2101,11 +2133,12 @@ export class MistakeNotebookView extends ItemView {
     this.bindOne("#mn-import-commit", "click", () => {
       const latest = parseBatchInput(this.importText);
       if (!latest.items.length || latest.error) return;
-      void this.run(async () => {
+      this.library.beforeLeave(this.app, () => void this.run(async () => {
         const result = await this.store.importPaper(this.importTitle, latest.items, this.importSourcePath,
           this.importSourcePath ? this.importSourceText : undefined, this.pluginVersion);
         const undo = (await this.store.listImportUndos()).at(-1);
         this.importUndo = undo || null;
+        this.practice?.reset();
         this.library.scopeId = result.paper.id;
         this.library.view = "list";
         this.library.open();
@@ -2119,7 +2152,7 @@ export class MistakeNotebookView extends ItemView {
         this.importDirty = false;
         this.activeTab = "notebook";
         new Notice(`导入完成：新增 ${result.added} 题${result.reused ? `，已有 ${result.reused} 题` : ""}${result.skipped ? `，跳过 ${result.skipped} 道重复题` : ""}；可在导入页撤销登记，作答历史保留`);
-      });
+      }));
     });
     this.bindOne("#mn-import-undo", "click", () => {
       const record = this.importUndo;
@@ -2156,17 +2189,26 @@ export class MistakeNotebookView extends ItemView {
       analysis: this.topicAnalysis,
       render: () => this.render(),
       hydrate: root => this.hydrateIcons(root),
-      choosePaper: id => { this.selectedPaperId = id; },
+      choosePaper: id => {
+        if (id && !this.state.papers.some(paper => paper.id === id)) {
+          new Notice("原卷登记已失效，请重新选卷");
+          return false;
+        }
+        this.selectedPaperId = id;
+        return true;
+      },
       manage: () => this.manageTopics(),
       save: this.knowledgeSaver(),
       detail: (id, paperId) => this.openQuestionDetail(id, paperId),
       toggleArchive: (id, archived) => { void this.setCardArchived(id, archived); },
       practice: items => this.startReviewSubset(items),
       createPracticePack: (scope, items) => this.store.createPracticePackage(scope, items, folder),
-      openPracticePacks: () => new PracticePicker(this.app, this.store, () => {
-        this.render();
-        void this.refreshDataFingerprint();
-      }).open(),
+      session: this.practice,
+      inspectPacks: () => this.store.inspectPracticePackages(),
+      reconcile: () => {
+        this.vaultMode = "reconcile";
+        this.requestTab("vault");
+      },
       collapsed: this.collapsedCards,
       history: qid => this.openHistory(qid),
       learn: (question, attempt, tag) => this.openLearning({ source: "detail", inlineFeedback: true, question, attempt, tag }),
@@ -2376,7 +2418,7 @@ export class MistakeNotebookView extends ItemView {
         ${report.pendingSave ? '<div class="mn-reconcile-issue"><strong>存在未完成保存</strong><p>请先刷新完成 pending-save.json，再解读其他差额。</p></div>' : ""}
         <div class="mn-reconcile-counts">${counts}</div>
         <div class="mn-reconcile-summary">
-          <span>重练卷：${report.practice.packs} 份 / ${report.practice.items} 题；已回填 ${report.practice.recorded}，待回填 ${report.practice.pending}，失效 ${report.practice.invalid}。</span>
+          <span>重练卷：${report.practice.packs} 份 / ${report.practice.items} 题；已提交 ${report.practice.recorded}，未提交 ${report.practice.pending}，失效 ${report.practice.invalid}。</span>
           <span>知识点笔记：登记 ${report.knowledge.registeredNotes}，扫描 ${report.knowledge.scannedNotes}，已关联 ${report.knowledge.linkedNotes}，冲突 ${report.knowledge.conflicts}。</span>
         </div>
         ${issueHtml}

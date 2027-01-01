@@ -240,7 +240,7 @@ export class QuestionHistoryModal extends AppModal {
       body: `
         <div class="mn-modal-links">${links.map((link) => {
           const paper = this.state.papers.find((item) => item.id === link.paper_id);
-          return actionButton({ label: `${escapeHtml(paper?.title || "错题本")} 第 ${link.order} 题`, variant: "subtle", attrs: `data-modal-jump="${link.paper_id}" title="在随卷错题本中查看第 ${link.order} 题"` });
+          return actionButton({ label: `${escapeHtml(paper?.title || "错题本")} 第 ${link.order} 题`, variant: "subtle", attrs: `data-modal-jump="${escapeHtml(link.paper_id)}" title="在题库中查看第 ${link.order} 题"` });
         }).join("")}</div>
         ${dataTable({
           columns: [
@@ -255,8 +255,9 @@ export class QuestionHistoryModal extends AppModal {
           rows: attempts.map((attempt, index) => ({
             order: String(index + 1),
             time: escapeHtml(formatTime(attempt.timestamp)),
-            scene: `${attempt.practice_id ? "纸面回填" : attempt.scene === "first_attempt" ? "导入" : "练习"} / ${attempt.judge_mode === "manual_mark" ? "手动" : "自动"}`,
-            responded: attempt.judge_mode === "manual_mark" && /^\[独立勾[对错]\]$/.test(attempt.student_answer) ? "未记录" : escapeHtml(displayAnswer(attempt.student_answer)),
+            scene: `${attempt.practice_id ? "重练卷" : attempt.scene === "first_attempt" ? "导入" : "练习"} / ${attempt.judge_mode === "manual_mark" ? "手动" : "自动"}`,
+            responded: attempt.judge_mode === "manual_mark" && /^\[独立勾[对错]\]$/.test(attempt.student_answer) ? "未记录"
+              : escapeHtml(attempt.student_answer || "—"),
             result: resultStatus(attempt.is_correct),
             causes: attempt.is_correct || !attempt.attempt_id ? "—" : actionButton({
               label: escapeHtml(this.state.knowledge.causes[attempt.attempt_id]?.join("、") || "标注错因"),

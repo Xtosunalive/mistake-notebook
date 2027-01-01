@@ -10,6 +10,7 @@ interface AnswerCardResult {
   manual?: boolean;
   previous?: string;
   previousManual?: boolean;
+  verdict?: string;
   tagsHtml?: string;
   schedule?: string;
   calendar?: boolean;
@@ -40,7 +41,7 @@ function isManualMarker(answer: string, manual?: boolean): boolean {
   return Boolean(manual) && /^\[独立勾[对错]\]$/.test(answer);
 }
 
-function answerText(question: Question, answer: string, manual?: boolean): string {
+export function answerText(question: Question, answer: string, manual?: boolean): string {
   const raw = (answer || "").trim();
   if (isManualMarker(raw, manual)) return displayAnswer(raw);
   if (question.type === "single_choice") {
@@ -88,8 +89,8 @@ function feedback({ question, header, result, reveal }: AnswerCardOptions): stri
   const scheduleIcon = result.calendar ? '<span data-icon="calendar" aria-hidden="true"></span>' : "";
   const schedule = result.schedule
     ? `<div class="mn-feedback-schedule">${scheduleIcon}<span>${escapeHtml(result.schedule)}</span></div>` : "";
-  const verdictText = result.correct ? "答对了"
-    : header.kind === "review" ? "答错了，已加入错题本" : "答错了";
+  const verdictText = result.verdict ?? (result.correct ? "答对了"
+    : header.kind === "review" ? "答错了，已加入错题本" : "答错了");
   const previousNote = result.previous
     ? `<span class="mn-feedback-prev">上次作答 ${escapeHtml(answerText(question, result.previous, result.previousManual))}</span>`
     : "";

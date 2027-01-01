@@ -4,6 +4,7 @@ import { DEFAULT_SETTINGS, VIEW_TYPE_MISTAKE_NOTEBOOK, normalizeThemePreset, set
 import { MistakeNotebookSettingTab } from "./settings-tab";
 import type { MistakeNotebookSettings } from "./types";
 import { ConfirmActionModal } from "./ui/modals";
+import { hasClosedPracticeDrafts } from "./ui/practice-session";
 import { registerPracticeLinks } from "./ui/practice-links";
 import { MistakeNotebookView } from "./view";
 
@@ -20,6 +21,12 @@ export default class MistakeNotebookPlugin extends Plugin {
     await this.loadSettings();
     this.store = new MistakeNotebookStore(this.app, () => this.settings, message => new Notice(message, 9000));
     registerPracticeLinks(this, this.store);
+    this.registerDomEvent(window, "beforeunload", event => {
+      if (hasClosedPracticeDrafts(this.store)) {
+        event.preventDefault();
+        event.returnValue = "";
+      }
+    });
     this.registerEvent(this.app.vault.on("rename", (file, oldPath) => {
       if (file instanceof TFile && !oldPath.toLowerCase().endsWith(".md")) return;
       void this.store.renamePaperPath(oldPath, file.path).catch(error => new Notice(String(error)));

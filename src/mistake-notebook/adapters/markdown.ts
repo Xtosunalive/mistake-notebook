@@ -2,7 +2,7 @@ import { choiceOptions } from "../domain/grading";
 import type { Card, NotebookState, Paper, PaperLink, Question } from "../types";
 import { liveStatus } from "../domain/scheduler";
 import { dayKey, nowIso, stripBom, todayString, withoutMd } from "../utils";
-import { practiceHeading } from "../domain/practice-package";
+import { practiceHeading, type practiceRows } from "../domain/practice-package";
 
 /** 模板文件名（位于设置里的模板目录；不存在时按内置默认模板自动创建） */
 export const PAPER_TEMPLATE_FILE = "原卷模板.md";
@@ -490,6 +490,47 @@ function practiceBody(entry: PracticePackageEntry, index: number, withAnswer: bo
     lines.push("**作答：** ______");
   }
   return lines.join("\n").trimEnd();
+}
+
+/** 题号和题库 ID 必须同时吻合。复用生成器核对题干、选项和顺序。 */
+export function readPracticeAnswers(student: string, rows: ReturnType<typeof practiceRows>): Map<string, string> {
+  const text = stripBom(student).replace(/\r\n?/g, "\n");
+  const lines = text.trimEnd().split("\n");
+  let cursor = lines.indexOf("## 题目");
+  if (cursor < 0 || lines.slice(0, cursor).some(line => /^(\*\*作答：\*\*|- 题库ID：|#{2,6} P\d+)/.test(line))) {
+    throw new Error("请核对重练卷的题目起始位置");
+  }
+  cursor++;
+  const answers = new Map<string, string>();
+  rows.forEach(({ heading, item, entry, problem }, index) => {
+    const invalid = () => new Error(heading + " 题号、题库 ID、来源、题目内容或作答行不匹配，请核对重练卷");
+    if (lines[cursor++] !== "" || !lines[cursor++]?.startsWith("### " + heading + " ")
+      || lines[cursor++] !== "" || lines[cursor++] !== "- 题库ID：`" + item.qid + "`") throw invalid();
+    if (problem) {
+      // 失效题只核对块结构。题干本身可能形似标题，不能按标题搜索下一题。
+      if (!lines[cursor++]?.startsWith("- 来源：")) throw invalid();
+      if (lines[cursor]?.startsWith("- 知识点：")) cursor++;
+      if (lines[cursor++] !== "" || !lines[cursor++] || lines[cursor++] !== "") throw invalid();
+      if (lines[cursor]?.startsWith("- ")) {
+        while (/^- [A-Z]\. /.test(lines[cursor])) cursor++;
+        if (lines[cursor++] !== "") throw invalid();
+      }
+    } else {
+      const expected = practiceBody(entry, index, false).split("\n");
+      if (lines[cursor++] !== expected[3]) throw invalid();
+      if (lines[cursor]?.startsWith("- 知识点：")) cursor++;
+      const bodyStart = expected[4].startsWith("- 知识点：") ? 5 : 4;
+      for (const line of expected.slice(bodyStart, -1)) {
+        if (lines[cursor++] !== line) throw invalid();
+      }
+    }
+    const match = /^\*\*作答：\*\*(.*)$/.exec(lines[cursor++]);
+    if (!match || match[1].includes("**作答：**")) throw invalid();
+    const value = match[1].trim();
+    answers.set(item.qid, problem || value === "______" ? "" : value);
+  });
+  if (cursor !== lines.length) throw new Error(practiceHeading(rows.length) + " 出现额外内容，请核对重练卷");
+  return answers;
 }
 
 export function generatePracticePackageMarkdown(input: PracticePackageInput, legacy = false): {

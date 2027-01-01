@@ -1,3 +1,5 @@
+import { PracticeDraft } from "../src/mistake-notebook/domain/practice-draft";
+import { practiceChoice } from "../src/mistake-notebook/domain/practice-package";
 import assert from "node:assert/strict";
 import { catalog, changeKnowledge, importPrompt, readKnowledge, topicIndex, topicNotePath, topicNoteTemplate, topicPath, topics } from "../src/mistake-notebook/domain/knowledge";
 import { parseSuggestions, suggestionPrompt } from "../src/mistake-notebook/domain/topic-suggestions";
@@ -93,6 +95,79 @@ test("知识点分组按有效来源和卷内题号排列，跨卷只列一次�
     ["first", 2, "id3"], ["first", 5, "id1"], ["second", 1, "id2"], [undefined, 4, "id4"], [undefined, 5, "id5"],
   ]);
   assert.deepEqual(topicPaperRows(state, questions.slice(1, 2)).map(row => row.question.qid), ["id2"]);
+});
+
+test("PracticeDraft 三方合并清空、撤销分组、重复重读冲突保留、提交后不可撤销", () => {
+  const draft = new PracticeDraft(new Map<string, string>([["q1", "A"], ["q2", "B"]]), "q1");
+  draft.edit("q1", "C");
+  draft.edit("q1", "D", true);
+  assert.equal(draft.dirty, 1);
+  assert.equal(draft.canUndo, true);
+  draft.undo();
+  assert.equal(draft.values.get("q1"), "A");
+  assert.equal(draft.canUndo, false);
+
+  draft.edit("q2", "");
+  assert.equal(draft.dirty, 1);
+  draft.merge(new Map(draft.base), new Set());
+  assert.equal(draft.values.get("q2"), "");
+  draft.edit("q2", "X");
+  const next = new Map<string, string>([["q2", "Y"], ["q3", "Z"]]);
+  draft.merge(next, new Set(["q1"]));
+  assert.equal(draft.values.has("q1"), false);
+  assert.equal(draft.base.has("q1"), false);
+  assert.equal(draft.values.get("q2"), "X");
+  draft.merge(next, new Set(["q1"]));
+  assert.equal(draft.conflicts.get("q2"), "Y");
+  draft.merge(new Map<string, string>([["q2", "W"], ["q3", "Z"]]), new Set());
+  assert.equal(draft.values.get("q2"), "X");
+  assert.equal(draft.conflicts.get("q2"), "W");
+  assert.equal(draft.canUndo, false);
+
+  const fresh = new PracticeDraft(new Map<string, string>([["q1", "A"]]), "q1");
+  fresh.edit("q1", "B");
+  fresh.merge(new Map<string, string>([["q1", "B"]]), new Set(["q1"]));
+  fresh.undo();
+  assert.equal(fresh.values.has("q1"), false);
+});
+
+test("草稿清空与文件修改冲突时可保留空白、撤销并改选文件", () => {
+  const draft = new PracticeDraft(new Map([["q1", "A"]]), "q1");
+  draft.edit("q1", "");
+  const file = new Map([["q1", "B"]]);
+  draft.merge(file, new Set());
+  assert.equal(draft.conflicts.get("q1"), "B");
+  draft.edit("q1", "");
+  draft.merge(file, new Set());
+  assert.equal(draft.conflicts.size, 0);
+  assert.equal(draft.values.get("q1"), "");
+  assert.equal(draft.dirty, 1);
+  draft.undo();
+  assert.equal(draft.conflicts.get("q1"), "B");
+  draft.edit("q1", "B");
+  draft.merge(file, new Set());
+  assert.equal(draft.values.get("q1"), "B");
+  assert.equal(draft.conflicts.size, 0);
+  assert.equal(draft.dirty, 0);
+});
+
+test("practiceChoice 单选非法输入和不唯一匹配", () => {
+  const question = {
+    qid: "c1", question_no: 1, title: "", type: "single_choice", stem: "", stem_key: "",
+    options: ["A. 苹果", "B. 梨", "C. 苹果"], answer: "A", explain: "", tags: [],
+  } as Question;
+  assert.equal(practiceChoice(question, ""), "");
+  assert.equal(practiceChoice(question, "D"), "");
+  assert.equal(practiceChoice(question, "B. wrong"), "");
+  assert.equal(practiceChoice(question, "Ｂ"), "B");
+  assert.equal(practiceChoice(question, "苹果"), "");
+  assert.equal(practiceChoice(question, "梨"), "B");
+  assert.equal(practiceChoice(question, "b"), "B");
+
+  const unique = { ...question, options: ["苹果", "梨", "香蕉"] };
+  assert.equal(practiceChoice(unique, "苹果"), "A");
+  const fill = { ...unique, type: "fill_blank" } as Question;
+  assert.equal(practiceChoice(fill, "A"), "");
 });
 
 test("PIPE 解析与题型推断", () => {

@@ -1,4 +1,5 @@
 import type { NotebookState, PracticePackage, Question } from "../types";
+import { choiceKey, gradeAnswer } from "./grading";
 import { hash16 } from "../utils";
 import type { ReviewSessionItem } from "./review-queue";
 
@@ -12,9 +13,9 @@ export interface PracticeInspection {
   answer?: string;
 }
 
-export interface PaperMark {
+export interface PracticeAnswer {
   qid: string;
-  correct: boolean;
+  answer: string;
 }
 
 export function practiceHeading(index: number): string {
@@ -70,20 +71,54 @@ export function practiceRows(state: NotebookState, pack: PracticePackage) {
     const entry = lookup(item);
     const attempt = recorded.get(item.qid);
     const problem = !entry ? "题目或原卷关联已失效"
-      : entry.link.order !== item.order || questionFingerprint(entry.question) !== item.fingerprint ? "题目或答案已变更，请重新生成" : "";
+      : entry.link.order !== item.order || questionFingerprint(entry.question) !== item.fingerprint ? "题目或答案已变更，请重新生成"
+      : entry.question.type === "single_choice" && !practiceChoice(entry.question, entry.question.answer)
+        ? "单选题标答无法唯一对应选项，请核对原题" : "";
     return { item, heading: practiceHeading(index), entry, attempt, problem };
   });
 }
 
-export function checkedMarks(state: NotebookState, pack: PracticePackage, marks: PaperMark[]) {
-  if (!marks.length) throw new Error("请至少标记一道已作答的题");
-  const selected = new Map(marks.map(mark => [mark.qid, mark.correct]));
-  if (selected.size !== marks.length || marks.some(mark => typeof mark.correct !== "boolean")) throw new Error("回填判分重复或无效");
+export function paperQuestionIds(state: NotebookState): Map<string, Set<string>> {
+  const questions = new Set(state.questions.map(question => question.qid));
+  const result = new Map<string, Set<string>>();
+  for (const paper of state.papers) {
+    if (!result.has(paper.id)) result.set(paper.id, new Set());
+  }
+  for (const link of state.paper_links) {
+    const ids = result.get(link.paper_id);
+    if (ids && questions.has(link.qid)) ids.add(link.qid);
+  }
+  return result;
+}
+
+export function practiceChoice(question: Question, value: string): string {
+  return question.type === "single_choice" ? choiceKey(question.options, value, "exact") : "";
+}
+
+export function practiceRevision(inspection: PracticeInspection): string {
+  return hash16(JSON.stringify([inspection.pack, inspection.student, inspection.answer]));
+}
+
+export function checkedAnswers(state: NotebookState, pack: PracticePackage, answers: PracticeAnswer[]) {
+  if (!Array.isArray(answers) || !answers.length) throw new Error("请至少提交一道已作答的题");
+  if (answers.some(answer => !answer || Object.keys(answer).some(key => key !== "qid" && key !== "answer") || typeof answer.qid !== "string" || !answer.qid
+    || typeof answer.answer !== "string" || !answer.answer.trim() || answer.answer.trim() === "______")) throw new Error("答案不能为空或格式无效");
+  const selected = new Map(answers.map(answer => [answer.qid, answer.answer]));
+  if (selected.size !== answers.length) throw new Error("提交题目重复或无效");
   const rows = practiceRows(state, pack).filter(row => selected.has(row.item.qid));
-  if (rows.length !== marks.length) throw new Error("存在不属于此重练卷的题目");
-  return rows.map(({ item, heading, entry, attempt, problem }) => {
-    if (attempt) throw new Error(`${heading} 已回填，请重新打开重练卷`);
+  if (rows.length !== answers.length) throw new Error("存在不属于此重练卷的题目");
+  const validated = rows.map(({ item, heading, entry, attempt, problem }) => {
+    if (attempt) throw new Error(`${heading} 已提交，请重新打开重练卷`);
     if (problem) throw new Error(`${heading} ${problem}`);
-    return { ...entry, correct: selected.get(item.qid) };
+    const raw = selected.get(item.qid)!.trim();
+    if (entry.question.type === "single_choice" && !practiceChoice(entry.question, raw)) {
+      throw new Error(`${heading} 单选答案必须是有效选项键或唯一匹配的选项全文`);
+    }
+    return { ...entry, answer: raw };
+  });
+  return validated.map(entry => {
+    const grade = gradeAnswer(entry.question, entry.answer);
+    if (grade.skipped) throw new Error("答案不能为空");
+    return { ...entry, correct: grade.ok };
   });
 }
