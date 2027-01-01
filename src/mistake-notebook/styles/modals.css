@@ -306,26 +306,15 @@
   gap: 6px;
 }
 
-.mn-modal button.mn-detail-paper {
+.mn-detail-paper {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  width: 100%;
-  min-height: 44px;
-  height: auto;
   padding: 10px 12px;
-  border: 0;
   border-radius: var(--mn-control-radius);
-  color: var(--mn-text);
   background: var(--mn-surface-alt);
-  box-shadow: var(--mn-shadow);
-  font: inherit;
-  text-align: left;
-}
-
-.mn-modal button.mn-detail-paper:hover {
-  background: var(--mn-hover);
 }
 
 .mn-detail-paper-info {
@@ -347,12 +336,6 @@
   color: var(--mn-muted);
   font-size: var(--mn-font-xs);
   line-height: 1.45;
-}
-
-.mn-modal .mn-detail-arrow {
-  flex: 0 0 auto;
-  color: var(--mn-accent);
-  font-size: var(--mn-font-xs);
 }
 
 .mn-modal-heading code {

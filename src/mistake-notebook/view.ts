@@ -23,6 +23,7 @@ import { TopicAnalysis } from "./adapters/topic-analysis";
 import { QuestionLibrary } from "./ui/question-library";
 import { BackupPanel } from "./ui/backup-panel";
 import { PracticeSession } from "./ui/practice-session";
+import { openOriginalQuestion } from "./ui/open-original";
 import { QuestionEditor } from "./ui/question-editor";
 import { AnalysisCards } from "./ui/analysis-cards";
 import { applyPagerClick, pagerHtml, paginate, type PageState } from "./ui/paging";
@@ -1813,6 +1814,11 @@ export class MistakeNotebookView extends ItemView {
         if (question) this.openLearning({ source: "detail", tag, question, attempt });
       },
       onOpenPaper: (paperId, questionId) => this.jumpFromCard(paperId, questionId, closeLearning),
+      onOpenOriginal: (paperId, questionId) => {
+        closeLearning?.();
+        openOriginalQuestion(this.app, this.state, paperId, questionId)
+          .catch(error => new Notice(error instanceof Error ? error.message : String(error), 7000));
+      },
       onStartPractice: (questionId) => {
         const item = reviewItemForQuestion(this.state, questionId, paperId);
         if (item) {
