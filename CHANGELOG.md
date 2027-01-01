@@ -8,6 +8,26 @@
 - Muse「错题本」Space 2026-12-29 优化清单进入插件同步：搜题扩展到题干、选项、答案、解析、错因、知识点与卷子；AI 分类运行中可取消；导入粘贴切步不丢草稿；设置取消回退；确认操作执行中防误关，失败保留上下文并支持重试；列表筛选计数、排序与三态已复核。
 - 原卷清理会先写删除恢复登记；原卷恢复到登记路径后，可在数据文件页人工确认按条恢复，冲突不覆盖。
 
+## [2.11.0](https://github.com/Xtosunalive/mistake-notebook/compare/v2.10.0...v2.11.0) (2027-01-01)
+
+
+### Features
+
+* 导入预览提示已删除卷子里的题目，引导先恢复 ([#116](https://github.com/Xtosunalive/mistake-notebook/issues/116)) ([9c31ae7](https://github.com/Xtosunalive/mistake-notebook/commit/9c31ae75f336599b6718c772754ae7a7119c38b52e4bf91283eb7b164c6cacac))
+* 支持全科主观自评题、内联图片渲染与知识点 AI 讲解总结 ([#114](https://github.com/Xtosunalive/mistake-notebook/issues/114)) ([fc63fa1](https://github.com/Xtosunalive/mistake-notebook/commit/fc63fa10a9c138669063cbbc6eee7ef3f61c7703512721e9494cb85c366de317))
+* 支持简体中文、英文与韩语三语国际化 ([#108](https://github.com/Xtosunalive/mistake-notebook/issues/108)) ([8a3fecc](https://github.com/Xtosunalive/mistake-notebook/commit/8a3feccf165c605398a1c37937030dfce32bc6a3e440d31906da2a1782de9c99))
+* 统一全站标准页码分页组件并移除每页条数提示 ([#113](https://github.com/Xtosunalive/mistake-notebook/issues/113)) ([3d9352b](https://github.com/Xtosunalive/mistake-notebook/commit/3d9352b5eb0a37703925990f326fb91a64daf769c274b2570a3c7671a6522b50))
+* 补齐本地模型快捷引导、删卷同步清作答选项并将开始复习移至顶栏 ([#110](https://github.com/Xtosunalive/mistake-notebook/issues/110)) ([b2cca59](https://github.com/Xtosunalive/mistake-notebook/commit/b2cca59cc0de64b4504a7e7eba96b29dab69516f39312d80a01e0e68ce3c97b2))
+
+
+### Bug Fixes
+
+* AI 讲解请求清除残留的本地路径与资源地址 ([#118](https://github.com/Xtosunalive/mistake-notebook/issues/118)) ([3a37305](https://github.com/Xtosunalive/mistake-notebook/commit/3a3730500d23411b4834223b0d99f0119ea734f714ea4be1bb156603b99517c7))
+* 保护删卷流水与知识点写回，统一主观题判分和重练定位 ([#115](https://github.com/Xtosunalive/mistake-notebook/issues/115)) ([5b1872a](https://github.com/Xtosunalive/mistake-notebook/commit/5b1872a69e0ee070bd968912b0adf5ca058867e2a1d6f24e62ecb9bc1c66a280))
+* 修复删除恢复卡片时间戳校验并统一题库与复盘库题号搜索口径 ([#87](https://github.com/Xtosunalive/mistake-notebook/issues/87) [#84](https://github.com/Xtosunalive/mistake-notebook/issues/84)) ([#112](https://github.com/Xtosunalive/mistake-notebook/issues/112)) ([01bf7ad](https://github.com/Xtosunalive/mistake-notebook/commit/01bf7ad8616e2b9f3a03d8df58d511fc05ae10a7b7eced6a56b2e544ef9cc3f2))
+* 题库页去掉重复页名标题 ([#111](https://github.com/Xtosunalive/mistake-notebook/issues/111)) ([987b526](https://github.com/Xtosunalive/mistake-notebook/commit/987b526324a5984b680cb57ff82155f58e4a6cce1179400ac72df7338fbd8361))
+* 题目详情的关联卷子可以打开原卷 Markdown ([#117](https://github.com/Xtosunalive/mistake-notebook/issues/117)) ([3271d83](https://github.com/Xtosunalive/mistake-notebook/commit/3271d835c6fdfbea8708d34cbc1f2d824dd6765ac4b09bd1967332c7c2e39805))
+
 ## [2.10.0](https://github.com/Xtosunalive/mistake-notebook/compare/v2.9.2...v2.10.0) (2027-01-01)
 
 
