@@ -153,6 +153,7 @@ export class MistakeNotebookView extends ItemView {
   private reviewActionRevision = 0;
   private reviewRevealedQid = "";
   private scanError = "";
+  private pendingDeletions: DeletedPaperRecord[] = [];
   private bankStatus: QueueFilter = "review";
   private bankTag = "all";
   private bankQuery = "";
@@ -727,6 +728,7 @@ export class MistakeNotebookView extends ItemView {
     try {
       await this.store.load();
       const dueCount = await this.store.scanDue();
+      this.pendingDeletions = await this.store.pendingDeletions();
       this.ensurePaperSelection();
       this.loadPausedSession();
       this.loading = false;
@@ -2048,7 +2050,7 @@ export class MistakeNotebookView extends ItemView {
   private renderImport(): void {
     if (!this.bodyEl) return;
     const parsed = parseBatchInput(this.importText);
-    const plan = planImport(this.state.questions, parsed.items);
+    const plan = planImport(this.state.questions, parsed.items, this.pendingDeletions);
     const classified = plan.accepted.filter(row => topics(row.existing?.tags ?? row.labels).length).length;
     const missing = plan.accepted.length - classified;
     const coverage = missing ? `<p class="mn-topic-hint">${t("{count} 题未分类，可在题库补充知识点。", { count: missing })}</p>` : "";

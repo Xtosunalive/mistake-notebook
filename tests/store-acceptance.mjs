@@ -1236,6 +1236,7 @@ test("删卷后重新导入同一道题，恢复时可换回删除前的复习�
   const oldCard = structuredClone(store.snapshot.cards[0]);
   await adapter.remove("papers/a.md");
   await store.removeDeletedPaper("papers/a.md", paper.id);
+  assert.deepEqual((await store.pendingDeletions()).map(record => record.paper.title), ["卷A"]);
   await adapter.write("papers/b.md", source);
   await store.importPaper("卷B", [{ ...question, student_answer: "are" }], "papers/b.md");
   const newCard = structuredClone(store.snapshot.cards[0]);
@@ -1252,6 +1253,7 @@ test("删卷后重新导入同一道题，恢复时可换回删除前的复习�
   assert.deepEqual(store.snapshot.cards, [oldCard]);
   const [restored] = await store.listDeletedPapers();
   assert.ok(restored.restored_at);
+  assert.deepEqual(await store.pendingDeletions(), []);
   assert.deepEqual(restored.cards, [newCard]);
   await assert.rejects(store.restoreDeletedPaper(restored), /登记已变化/);
 

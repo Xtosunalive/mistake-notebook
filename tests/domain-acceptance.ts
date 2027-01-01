@@ -1113,6 +1113,20 @@ test("同题复用标答和选项，本批重复行跳过判分", () => {
   assert.equal(plan.rows[1].result, null);
 });
 
+test("导入预览遇到删掉的卷子里的题目时提示先恢复，题库已有的题不提示", () => {
+  const items = parseBatchInput("I ___ here. | | am\nShe ___ home. | | went").items;
+  const question = { ...items[0], qid: "q1", question_no: 1, title: "", stem_key: stemKey(items[0].stem) };
+  const record = {
+    format_version: 1, paper: { id: "p1", title: "旧卷", path: "p.md", nb_path: "n.md", created_at: today },
+    questions: [question], paper_links: [], cards: [], deleted_at: "2026-12-30T00:00:00.000Z", source_version: "",
+  };
+  const plan = planImport([], items, [record]);
+  assert.equal(plan.warnings.length, 1);
+  assert.match(plan.warnings[0], /第 1 题在已删除的卷子「旧卷」里/);
+  assert.deepEqual(plan.blocked, [], "提示不阻断导入");
+  assert.deepEqual(planImport([question], items, [record]).warnings, []);
+});
+
 test("无编号、全角编号、文字标答及导出后重读使用相同选项", () => {
   const [item] = parseBatchInput(JSON.stringify([{
     stem: "Animal?", options: ["cat", "cow"], answer: "cow",

@@ -1,15 +1,17 @@
 import type { ParsedQuestion, Question } from "../types";
+import type { DeletedPaperRecord } from "./deletion-recovery";
 import { t } from "../i18n";
 import { stemKey } from "../utils";
 import { importLabels } from "./knowledge";
 import { gradeAnswer } from "./grading";
 
 /** 预览和写盘都以题库既有标答优先，同一批次只处理首次出现的题干。 */
-export function planImport(questions: Question[], items: ParsedQuestion[]) {
+export function planImport(questions: Question[], items: ParsedQuestion[], deletions: DeletedPaperRecord[] = []) {
   const byStem = new Map(questions.map(question => [question.stem_key, question]));
   const seen = new Set<string>();
   const warnings: string[] = [];
   const blocked: string[] = [];
+  const deletedOrders = new Map<string, number[]>();
   const rows = items.map(item => {
     const key = stemKey(item.stem);
     const existing = byStem.get(key);
@@ -25,6 +27,12 @@ export function planImport(questions: Question[], items: ParsedQuestion[]) {
         providedAnswer: item.answer,
       }));
     }
+    const deleted = !skipped && !existing
+      ? deletions.find(record => record.questions.some(question => question.stem_key === key))
+      : undefined;
+    if (deleted) {
+      deletedOrders.set(deleted.paper.title, [...deletedOrders.get(deleted.paper.title) ?? [], item.order]);
+    }
     const originalAnswer = item.student_answer?.trim() || "";
     const typeConflict = existing && existing.type !== item.type && (existing.type === "subjective" || item.type === "subjective");
     const needReview = typeConflict || ((item.type === "subjective" || existing?.type === "subjective") && originalAnswer.length > 0);
@@ -35,6 +43,11 @@ export function planImport(questions: Question[], items: ParsedQuestion[]) {
     const { labels, causes } = importLabels(item.tags, result?.ok === false);
     return { item, key, existing, skipped, result, labels, causes };
   });
+  for (const [title, orders] of deletedOrders) {
+    warnings.push(t("第 {orders} 题在已删除的卷子「{title}」里。先到数据文件页的删除恢复找回这份卷子，可沿用原题号、知识点和复习进度", {
+      orders: orders.join(t("、")), title,
+    }));
+  }
   const accepted = rows.filter(row => !row.skipped);
   const reused = accepted.filter(row => row.existing).length;
   const wrong = accepted.filter(row => row.result && !row.result.ok).length;
