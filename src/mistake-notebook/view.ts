@@ -2053,10 +2053,11 @@ export class MistakeNotebookView extends ItemView {
 
   private importPreviewHtml(rows: ReturnType<typeof planImport>["rows"], source: ParsedQuestion[]): string {
     return `
+      <div class="mn-stack">
       ${dataTable({
         columns: [
           { key: "order", label: TABLE_LABELS.order, width: "44px", mono: true, align: "right" },
-          { key: "type", label: TABLE_LABELS.type, width: "104px" },
+          { key: "type", label: TABLE_LABELS.type, width: "84px" },
           { key: "stem", label: TABLE_LABELS.stem, cellClass: "mn-stem-cell", titleKey: "stemTitle" },
           { key: "topics", label: TABLE_LABELS.topics, width: "142px" },
           { key: "answer", label: TABLE_LABELS.answer, width: "96px", mono: true },
@@ -2066,26 +2067,11 @@ export class MistakeNotebookView extends ItemView {
         ],
         rows: rows.map((row, index) => {
           const { item, existing, result, skipped, pending, labels, unresolved } = row;
-          const needsType = Boolean(source[index]?.type_unresolved) && !existing && !skipped;
-          const choice = this.importTypeChoices.get(row.qkey) ?? "";
-          const typeCell = needsType
-            ? this.dropdownHtml({
-                id: `mn-import-type-${index}`,
-                label: t("题型"),
-                value: choice,
-                className: "mn-import-type",
-                options: [
-                  { value: "", label: t("选择题型") },
-                  ...(["fill_blank", "spelling", "subjective"] as QuestionType[]).map((value) => ({
-                    value,
-                    label: typeLabel(value),
-                  })),
-                ],
-              })
-            : `<span class="mn-pill">${typeLabel(existing?.type ?? item.type)}</span>`;
           return {
             order: String(item.order),
-            type: typeCell,
+            type: unresolved
+              ? `<span class="mn-pill">—</span>`
+              : `<span class="mn-pill">${typeLabel(existing?.type ?? item.type)}</span>`,
             stem: escapeHtml(item.stem),
             stemTitle: escapeHtml(item.stem),
             topics: skipped ? "—" : escapeHtml(topics(existing?.tags ?? labels).join(enumSep()) || t("未分类")),
@@ -2097,7 +2083,31 @@ export class MistakeNotebookView extends ItemView {
         }),
         empty: t("暂无可导入的题目"),
       })}
+      ${this.importTypeChooserHtml(rows, source)}
+      </div>
     `;
+  }
+
+  private importTypeChooserHtml(rows: ReturnType<typeof planImport>["rows"], source: ParsedQuestion[]): string {
+    const parts = rows.map((row, index) => {
+      const { item, existing, skipped } = row;
+      if (!(source[index]?.type_unresolved && !existing && !skipped)) return "";
+      const choice = this.importTypeChoices.get(row.qkey);
+      const buttons = (["fill_blank", "spelling", "subjective"] as QuestionType[])
+        .map(
+          (value) =>
+            actionButton({
+              label: typeLabel(value),
+              size: "sm",
+              variant: choice === value ? "primary" : "subtle",
+              attrs: `data-import-type="${index}" data-type-value="${value}" aria-pressed="${choice === value}"`,
+            }),
+        )
+        .join("");
+      return `<div class="mn-button-row"><span>${t("第 {order} 题", { order: item.order })} ${escapeHtml(item.stem)}</span>${buttons}</div>`;
+    });
+    if (!parts.some(Boolean)) return "";
+    return `<div class="mn-stack">${parts.join("")}</div>`;
   }
 
   private renderImport(): void {
@@ -2258,14 +2268,12 @@ export class MistakeNotebookView extends ItemView {
         this.replaceImportDraft(SAMPLE_PIPE, t("示例卷-{date}", { date: todayString() }), "text");
       }
     });
-    source.items.forEach((item, index) => {
-      if (!source.items[index]?.type_unresolved) return;
-      this.bindDropdown(`mn-import-type-${index}`, (value) => {
-        const key = questionKey(item.stem, item.options);
-        if (value) this.importTypeChoices.set(key, value as QuestionType);
-        else this.importTypeChoices.delete(key);
-        this.renderImport();
-      });
+    this.bind("[data-import-type]", "click", (element) => {
+      const item = source.items[Number(element.dataset.importType)];
+      if (!item) return;
+      const key = questionKey(item.stem, item.options);
+      this.importTypeChoices.set(key, element.dataset.typeValue as QuestionType);
+      this.renderImport();
     });
     this.bindOne("#mn-import-clear", "click", () => this.clearImportDraft());
     this.bindOne("#mn-import-commit", "click", () => {
