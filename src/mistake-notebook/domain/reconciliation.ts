@@ -1,6 +1,7 @@
 import type { NotebookState, PracticePackage, ReviewConfig } from "../types";
 import { t } from "../i18n";
 import { rebuildDailyLog } from "../utils";
+import { questionKey } from "./question-identity";
 import { practiceRows, type PracticeInspection } from "./practice-package";
 import type { KnowledgeNoteReconciliation, ScannedKnowledgeNote } from "./knowledge-notes";
 
@@ -150,7 +151,7 @@ export function reconcileNotebookState(input: ReconciliationInput): Reconciliati
     issue("unlinked_questions", t("无关联题目"), state.questions.filter(question => !linkedQuestionIds.has(question.qid)),
       row => (row as (typeof state.questions)[number]).qid),
     issue("duplicate_question_ids", t("重复题目 ID"), duplicates(state.questions, question => question.qid), row => String(row)),
-    issue("duplicate_stem_keys", t("重复题干指纹"), duplicates(state.questions, question => question.stem_key), row => String(row)),
+    issue("duplicate_stem_keys", t("重复题干指纹"), duplicates(state.questions, question => `${question.stem_key}\u0000${questionKey(question.stem, question.options)}`), row => String(row)),
     issue("duplicate_paper_ids", t("重复卷子 ID"), duplicates(state.papers, paper => paper.id), row => String(row)),
     issue("duplicate_paper_paths", t("重复原卷路径"), duplicates(state.papers, paper => paper.path), row => String(row)),
     issue("missing_papers", t("缺失原卷文件"), input.paperFiles.filter(file => !file.exists),

@@ -2892,3 +2892,123 @@ test("题目详情打开原卷文件时按题号定位，原卷缺失时报错",
   await openOriginalQuestion(app, store.snapshot, handwritten.paper.id, editedQid);
   assert.equal(opened.at(-1)[0], "papers/手写.md");
 });
+
+const identityQuestion = (stem, answer, studentAnswer = "", order = 1) => ({
+  order, type: "fill_blank", stem, answer, student_answer: studentAnswer, options: [], tags: [], explain: "",
+});
+
+test("题干仅差符号的两题各自入库，按各自标答判分且 qid 不同", async () => {
+  const vault = await memoryVault();
+  await vault.store.importPaper("卷A", [identityQuestion("y = x", "x", "x")]);
+  await vault.store.importPaper("卷B", [identityQuestion("y = -x", "-x", "x")]);
+  const snapshot = vault.store.snapshot;
+  assert.equal(snapshot.questions.length, 2);
+  const [qx, qneg] = snapshot.questions;
+  assert.notEqual(qx.qid, qneg.qid);
+  assert.equal(qx.answer, "x");
+  assert.equal(qneg.answer, "-x");
+  const attemptOf = qid => snapshot.attempts.find(a => a.qid === qid);
+  assert.equal(attemptOf(qx.qid).is_correct, true);
+  assert.equal(attemptOf(qneg.qid).is_correct, false);
+});
+
+test("同一卷内两题都入库，paper_links 各指向自己的题", async () => {
+  const vault = await memoryVault();
+  await vault.store.importPaper("卷C", [
+    identityQuestion("y = x", "x", "x", 1),
+    identityQuestion("y = -x", "-x", "-x", 2),
+  ]);
+  const snapshot = vault.store.snapshot;
+  assert.equal(snapshot.questions.length, 2);
+  assert.equal(snapshot.paper_links.length, 2);
+  const answerOf = qid => snapshot.questions.find(q => q.qid === qid).answer;
+  assert.equal(new Set(snapshot.paper_links.map(link => link.qid)).size, 2);
+  assert.deepEqual(snapshot.paper_links.map(link => answerOf(link.qid)).sort(), ["-x", "x"]);
+});
+
+test("删掉第一卷后导入变体题得到新 qid，旧流水保留且新题有 1 条流水", async () => {
+  const vault = await memoryVault();
+  const { paper } = await vault.store.importPaper("卷A", [identityQuestion("y = x", "x", "x")]);
+  const oldQid = vault.store.snapshot.questions[0].qid;
+  await vault.adapter.remove(paper.path);
+  await vault.store.removeDeletedPaper(paper.path, paper.id);
+  assert.equal(vault.store.snapshot.questions.length, 0);
+  await vault.store.importPaper("卷B", [identityQuestion("y = -x", "-x", "-x")]);
+  const snapshot = vault.store.snapshot;
+  assert.equal(snapshot.questions.length, 1);
+  const newQid = snapshot.questions[0].qid;
+  assert.notEqual(newQid, oldQid);
+  assert.equal(snapshot.attempts.length, 2);
+  const oldAttempts = snapshot.attempts.filter(a => a.qid === oldQid);
+  const newAttempts = snapshot.attempts.filter(a => a.qid === newQid);
+  assert.equal(oldAttempts.length, 1);
+  assert.equal(newAttempts.length, 1);
+});
+
+test("删卷后导入完全相同的题仍复用原 qid", async () => {
+  const vault = await memoryVault();
+  const { paper } = await vault.store.importPaper("卷A", [identityQuestion("y = x", "x", "x")]);
+  const oldQid = vault.store.snapshot.questions[0].qid;
+  await vault.adapter.remove(paper.path);
+  await vault.store.removeDeletedPaper(paper.path, paper.id);
+  assert.equal(vault.store.snapshot.questions.length, 0);
+  await vault.store.importPaper("卷B", [identityQuestion("y = x", "x", "x")]);
+  const snapshot = vault.store.snapshot;
+  assert.equal(snapshot.questions.length, 1);
+  assert.equal(snapshot.questions[0].qid, oldQid);
+});
+
+test("撤销导入后再导入相邻题，新题 qid 不出现在旧流水", async () => {
+  const { adapter, store, open } = await withOneMistake();
+  const first = await store.importPaper("撤销卷A", [identityQuestion("y = x", "x", "x")]);
+  assert.equal(first.added, 1);
+  const oldQid = store.snapshot.questions.find(q => q.stem === "y = x").qid;
+  const listed = await store.listImportUndos();
+  await store.undoImport(listed.at(-1));
+  const reopened = await open();
+  const second = await reopened.importPaper("撤销卷B", [identityQuestion("y = -x", "-x", "-x")]);
+  assert.equal(second.added, 1);
+  const newQid = reopened.snapshot.questions.find(q => q.stem === "y = -x").qid;
+  const oldFlowQids = reopened.snapshot.attempts.map(a => a.qid);
+  if (reopened.snapshot.questions.some(q => q.qid === oldQid)) {
+    assert.equal(oldFlowQids.includes(newQid), false);
+  }
+  assert.notEqual(newQid, oldQid);
+});
+
+const singleChoiceQuestion = (stem, answer, options, order) => ({
+  order,
+  type: "single_choice",
+  stem,
+  answer,
+  student_answer: "",
+  options,
+  tags: [],
+  explain: ""
+});
+
+test("题干相同、选项顺序不同的两题都入库且 qid 不同", async () => {
+  const { store } = await withOneMistake();
+  const before = store.snapshot.questions.length;
+  const result = await store.importPaper("同干异序卷", [
+    singleChoiceQuestion("下面哪个是问号", "A", ["？", "。"], 1),
+    singleChoiceQuestion("下面哪个是问号", "A", ["。", "？"], 2),
+  ]);
+  assert.equal(result.added, 2);
+  assert.equal(result.skipped, 0);
+  const qids = store.snapshot.questions.slice(before).map(q => q.qid);
+  assert.equal(new Set(qids).size, 2);
+});
+
+test("手写 Markdown 原卷经 importPaper 导入后两题都在", async () => {
+  const { adapter, store } = await withOneMistake();
+  const content = "## Q1 题\ny = x\n> **答案：** 1\n\n## Q2 题\ny = -x\n> **答案：** -1\n";
+  const path = "手写/卷.md";
+  await adapter.write(path, content);
+  const parsed = parseBatchInput(content);
+  const result = await store.importPaper("手写卷", parsed.items, path);
+  assert.equal(result.added, 2);
+  const stems = store.snapshot.questions.map(q => q.stem);
+  assert.ok(stems.includes("y = x"));
+  assert.ok(stems.includes("y = -x"));
+});

@@ -4,19 +4,28 @@ import { t } from "../i18n";
 import { stemKey } from "../utils";
 import { importLabels } from "./knowledge";
 import { gradeAnswer } from "./grading";
+import { questionKey } from "./question-identity";
 
 /** 预览和写盘都以题库既有标答优先，同一批次只处理首次出现的题干。 */
 export function planImport(questions: Question[], items: ParsedQuestion[], deletions: DeletedPaperRecord[] = []) {
-  const byStem = new Map(questions.map(question => [question.stem_key, question]));
+  const byStem = new Map<string, Question[]>();
+  for (const question of questions) {
+    const key = questionKey(question.stem, question.options);
+    const list = byStem.get(key) || [];
+    list.push(question);
+    byStem.set(key, list);
+  }
   const seen = new Set<string>();
   const warnings: string[] = [];
   const blocked: string[] = [];
   const deletedOrders = new Map<string, number[]>();
   const rows = items.map(item => {
     const key = stemKey(item.stem);
-    const existing = byStem.get(key);
-    const skipped = seen.has(key);
-    seen.add(key);
+    const qkey = questionKey(item.stem, item.options);
+    const candidates = byStem.get(qkey) || [];
+    const existing = candidates.find(question => question.stem_key === key) || candidates[0];
+    const skipped = seen.has(qkey);
+    seen.add(qkey);
     if (skipped) {
       warnings.push(t("第 {order} 题重复，已跳过", { order: item.order }));
     } else if (existing && (existing.answer !== item.answer || existing.type !== item.type ||
@@ -28,7 +37,7 @@ export function planImport(questions: Question[], items: ParsedQuestion[], delet
       }));
     }
     const deleted = !skipped && !existing
-      ? deletions.find(record => record.questions.some(question => question.stem_key === key))
+      ? deletions.find(record => record.questions.some(question => questionKey(question.stem, question.options) === qkey))
       : undefined;
     if (deleted) {
       deletedOrders.set(deleted.paper.title, [...deletedOrders.get(deleted.paper.title) ?? [], item.order]);
@@ -41,7 +50,7 @@ export function planImport(questions: Question[], items: ParsedQuestion[], delet
     }
     const result = !skipped && !needReview && item.student_answer ? gradeAnswer(existing ?? item, item.student_answer) : null;
     const { labels, causes } = importLabels(item.tags, result?.ok === false);
-    return { item, key, existing, skipped, result, labels, causes };
+    return { item, key, qkey, qid: "", existing, skipped, result, labels, causes };
   });
   for (const [title, orders] of deletedOrders) {
     warnings.push(t("第 {orders} 题在已删除的卷子「{title}」里。先到数据文件页的删除恢复找回这份卷子，可沿用原题号、知识点和复习进度", {

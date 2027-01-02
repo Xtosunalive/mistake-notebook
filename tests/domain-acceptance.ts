@@ -41,6 +41,7 @@ import { displayAnswer, generateNotebookMarkdown, generatePaperMarkdown, generat
 import { DEFAULT_REVIEW_CONFIG } from "../src/mistake-notebook/settings";
 import type { Attempt, Card, Knowledge, NotebookState, Paper, Question, RoundLog } from "../src/mistake-notebook/types";
 import { addDays, emptyState, hash16, joinPath, questionDisplayTitle, rebuildDailyLog, reconcileMissingPapers, safeFileName, stemKey, stripBom } from "../src/mistake-notebook/utils";
+import { questionKey } from "../src/mistake-notebook/domain/question-identity";
 import {
   analysisStats,
   notePreview,
@@ -1100,6 +1101,34 @@ test("手动已掌握：移出待复习并停排，不伪造作答历史", () =>
   assert.equal(card.schedule.last_attempt_at, before.last_attempt_at, "不伪造作答时间");
   assert.equal(card.schedule.total_planned_appearances, before.total_planned_appearances);
   assert.equal(liveStatus(card, today), "mastered");
+});
+
+test("questionKey 区分符号与选项，归一化等价的题相同", () => {
+  assert.notEqual(questionKey("y = x", []), questionKey("y = -x", []));
+  assert.notEqual(questionKey("a[0]", []), questionKey("a(0)", []));
+  assert.notEqual(questionKey("1 + 1 = ?", ["A. 2", "B. 3"]), questionKey("1 + 1 = ?", ["A. 2", "B. 4"]));
+  assert.notEqual(questionKey("1 + 1 = ?", ["A. 2", "B. 3"]), questionKey("1 + 1 = ?", ["A. 3", "B. 2"]));
+  assert.equal(questionKey("1. 题", []), questionKey("题", []));
+  assert.equal(questionKey("题", ["A. 甲", "B. 乙"]), questionKey("题", ["甲", "乙"]));
+  assert.equal(questionKey("f(x)", []), questionKey("f（x）", []));
+  assert.equal(questionKey("甲 乙", []), questionKey("甲乙", []));
+  assert.notEqual(questionKey("1 - x = 0", []), questionKey("x = 0", []));
+  assert.notEqual(questionKey("3.14 是圆周率吗", []), questionKey("14 是圆周率吗", []));
+  assert.notEqual(questionKey("1:2 等于多少", []), questionKey("2 等于多少", []));
+  assert.notEqual(questionKey("12、13 谁最大", []), questionKey("13 谁最大", []));
+  assert.notEqual(questionKey("12) 13 之间取值", []), questionKey("13 之间取值", []));
+  assert.notEqual(questionKey("题", ["12.", "13."]), questionKey("题", ["", ""]));
+  assert.notEqual(questionKey("", ["12.", "13."]), questionKey("", ["13.", "12."]));
+  assert.equal(questionKey(" 1. 题 ", []), questionKey("题", []));
+});
+
+test("planImport 对同批 y=x 与 y=-x 都接收且不跳过", () => {
+  const item = (order: number, stem: string, answer: string) => ({
+    order, stem, options: [] as string[], type: "fill_blank" as const, answer, student_answer: "", explain: "", tags: [] as string[],
+  });
+  const plan = planImport([], [item(1, "y = x", "x"), item(2, "y = -x", "-x")]);
+  assert.equal(plan.accepted.length, 2);
+  assert.equal(plan.skipped, 0);
 });
 
 test("同题复用标答和选项，本批重复行跳过判分", () => {
@@ -2214,6 +2243,20 @@ test("sanitizeGuideText 结合库内文件清单：删除库内路径/后缀路�
   assert.equal(runStem("见 [[知识点/数学/二次函数|函数笔记]]"), "见 函数笔记", "带别名的 wiki 链接应输出别名");
   assert.equal(runStem("见 [[私人/旧日记]]"), "见 旧日记", "悬空的路径 wiki 链接应只输出最后一段");
   assert.equal(runStem("矩阵 [[1/2, 3/4]]"), "矩阵 [[1/2, 3/4]]", "含逗号的 wiki 链接视为数学写法，保持原样");
+});
+
+test("questionKey 忽略末尾句号但保留问号", () => {
+  assert.notStrictEqual(questionKey("You know.", []), questionKey("You know?", []));
+  assert.strictEqual(questionKey("题。", []), questionKey("题", []));
+});
+
+test("planImport 优先匹配 stem_key 相同的旧题", () => {
+  const stemA = "１．题";
+  const stemB = "题";
+  const q1: Question = { qid: "q-old1", stem: stemA, stem_key: stemKey(stemA), options: [], type: "single_choice", answer: "甲", question_no: 1, title: "", explain: "", tags: [] };
+  const q2: Question = { qid: "q-old2", stem: stemB, stem_key: stemKey(stemB), options: [], type: "single_choice", answer: "乙", question_no: 1, title: "", explain: "", tags: [] };
+  const plan = planImport([q1, q2], [{ order: 1, stem: stemA, options: [], type: "single_choice", answer: "丙", student_answer: "", explain: "", tags: [] }]);
+  assert.strictEqual(plan.rows[0].existing?.answer, "甲");
 });
 
 console.log(`\nDomain acceptance passed: ${passed} tests`);

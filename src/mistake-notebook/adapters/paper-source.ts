@@ -2,6 +2,7 @@ import { App, TFile, getFrontMatterInfo, parseYaml } from "obsidian";
 import { parseBatchInput } from "../domain/parser";
 import { t } from "../i18n";
 import type { Paper, PaperLink, Question } from "../types";
+import { questionKey } from "../domain/question-identity";
 import { cleanFolder, stemKey, stripBom } from "../utils";
 
 export function draftId(path: string): string {
@@ -163,16 +164,20 @@ function matchesHeadingImportKey(paper: Paper, content: string): boolean {
   const parsed = parseBatchInput(content);
   if (parsed.format !== "MARKDOWN" || parsed.error || !parsed.items.length) return false;
   if (parsed.items.some(item => !item.answer.trim())) return false;
-  const keys = [...new Set(parsed.items.map(item => stemKey(item.stem)))];
-  return stemKey(`${paper.title}\n${keys.join("\n")}`) === paper.import_key;
+  const oldKeys = [...new Set(parsed.items.map(item => stemKey(item.stem)))];
+  const newItems = parsed.items.filter((item, index, all) =>
+    all.findIndex(other => questionKey(other.stem, other.options) === questionKey(item.stem, item.options)) === index);
+  const newKeys = newItems.map(item => stemKey(item.stem));
+  return stemKey(`${paper.title}\n${oldKeys.join("\n")}`) === paper.import_key
+    || stemKey(`${paper.title}\n${newKeys.join("\n")}`) === paper.import_key;
 }
 
 /** 删除恢复用：手写原卷与导入时不同时，统计还能找到几道题的题干，交给用户确认。 */
 export function editedOriginalMatch(paper: Paper, content: string, links: PaperLink[], questions: Question[]) {
   if (paper.markdown_contract === "structured" || !matchesOriginal(paper, content)) return null;
-  const stems = new Set(parseBatchInput(content).items.map(item => stemKey(item.stem)));
+  const stems = new Set(parseBatchInput(content).items.map(item => questionKey(item.stem, item.options)));
   const linked = links.flatMap(link => questions.find(question => question.qid === link.qid) ?? []);
-  return { matched: linked.filter(question => stems.has(question.stem_key)).length, total: linked.length };
+  return { matched: linked.filter(question => stems.has(questionKey(question.stem, question.options))).length, total: linked.length };
 }
 
 /** 解析试卷当前对应的原卷文件。登记路径直接候选，否则按元数据筛选并逐个复读核对。 */

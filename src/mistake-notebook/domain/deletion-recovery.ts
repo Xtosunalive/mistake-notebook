@@ -1,5 +1,6 @@
 import type { Card, NotebookState, Paper, PaperLink, Question } from "../types";
 import { t } from "../i18n";
+import { questionKey } from "./question-identity";
 import { hash16, stripBom } from "../utils";
 
 export const DELETION_REGISTRY_FORMAT_VERSION = 1;
@@ -205,7 +206,8 @@ export function planDeletedPaperRestore(
   if (pathOwner) messages.push(t("恢复路径已被「{title}」占用", { title: pathOwner.title }));
 
   const stemOwner = record.questions.filter(question => state.questions.some(item =>
-    item.qid !== question.qid && item.stem_key === question.stem_key));
+    item.qid !== question.qid && item.stem_key === question.stem_key
+    && questionKey(item.stem, item.options) === questionKey(question.stem, question.options)));
   if (stemOwner.length) messages.push(t("{count} 道题的题干指纹已被其他题目占用", { count: stemOwner.length }));
 
   const ids = new Set([...state.questions.map(item => item.qid), ...record.questions.map(item => item.qid)]);

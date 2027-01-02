@@ -2,6 +2,7 @@ import type { NotebookState, ParsedQuestion, Question } from "../types";
 import { t, uncategorizedTag } from "../i18n";
 import { stemKey } from "../utils";
 import { choiceKey, choiceOptions } from "./grading";
+import { questionKey } from "./question-identity";
 import { isCause, topicPath, topics } from "./knowledge";
 import { inferType } from "./parser";
 
@@ -37,7 +38,9 @@ export function editQuestion(state: NotebookState, previous: Question, input: Qu
   if (!current || JSON.stringify(current) !== JSON.stringify(previous)) throw new Error(t("题目已更新，请重新打开后编辑"));
   const { stem, options, type, answer, explain, tags } = prepareQuestion(input, current);
   const key = stemKey(stem);
-  if (state.questions.some(q => q !== current && q.stem_key === key)) throw new Error(t("题库已存在相同题干"));
+  const qkey = questionKey(stem, options);
+  if (qkey !== questionKey(previous.stem, previous.options) &&
+    state.questions.some(q => q !== current && questionKey(q.stem, q.options) === qkey)) throw new Error(t("题库已存在相同题干"));
   // title 是已生成原卷中的标题锚点，展示和判题使用更新后的 stem。
   const updated = { ...current, stem, stem_key: key, options, type, answer, explain, tags };
   return { ...state, questions: state.questions.map(q => q === current ? updated : q) };
