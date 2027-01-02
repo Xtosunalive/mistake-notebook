@@ -1,7 +1,7 @@
 import { App, Notice } from "obsidian";
 import type { MistakeNotebookStore } from "../adapters/store";
 import { readVerifiedFile, watchPracticeFiles } from "../adapters/practice-source";
-import { resolveOriginal } from "../adapters/paper-source";
+import { linkedQuestions, resolveOriginal } from "../adapters/paper-source";
 import { readPracticeAnswers } from "../adapters/markdown";
 import { practiceHeading, practiceRevision, practiceRows, type PracticeInspection, type PracticeAnswer } from "../domain/practice-package";
 import { PracticeDraft } from "../domain/practice-draft";
@@ -146,7 +146,8 @@ export class PracticeSession {
       };
       const paper = source();
       if (!paper || paper.id !== paperId) throw new Error(t("原题关联已失效，请核对来源"));
-      const { file } = await resolveOriginal(this.app, paper);
+      const snapshot = this.store.snapshot;
+      const { file } = await resolveOriginal(this.app, paper, linkedQuestions(paper.id, snapshot.paper_links, snapshot.questions));
       if (!current()) return;
       const latest = source();
       if (latest?.id !== paperId || latest.path !== paper.path || latest.import_key !== paper.import_key) {

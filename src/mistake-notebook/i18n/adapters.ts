@@ -333,6 +333,10 @@ export const ADAPTER_MESSAGES = {
     en: "Please refresh first to finish the previous save.",
     ko: "이전 저장을 완료하려면 먼저 새로고침해 주세요.",
   },
+  "原卷身份无法确认，内容与导入时不一致，请核对后再打开": {
+    en: "The identity of the original paper cannot be confirmed and its content no longer matches the import. Please verify it before opening.",
+    ko: "원본의 신원을 확인할 수 없고 내용이 가져오기 시점과 일치하지 않습니다. 확인 후 다시 열어 주세요.",
+  },
   "无法识别记录类型": {
     en: "Unrecognized log record type.",
     ko: "인식할 수 없는 기록 유형입니다.",
@@ -340,6 +344,14 @@ export const ADAPTER_MESSAGES = {
   "{path} 已被其他操作修改，请核对后恢复": {
     en: "{path} was modified by another operation. Please inspect before recovering.",
     ko: "{path} 파일이 다른 작업에 의해 수정되었습니다. 확인 후 복구해 주세요.",
+  },
+  "数据已被其他操作更新，请刷新后重试": {
+    en: "Data was updated by another operation. Please refresh and try again.",
+    ko: "데이터가 다른 작업에 의해 갱신되었습니다. 새로고침 후 다시 시도해 주세요.",
+  },
+  "保存日志中的文件操作与撤销登记不符，请核对后恢复": {
+    en: "File actions in the save log do not match the undo registry. Please inspect before recovering.",
+    ko: "저장 로그의 파일 작업이 가져오기 취소 등록과 일치하지 않습니다. 확인 후 복구해 주세요.",
   },
 
   // Store (store.ts)
@@ -476,10 +488,6 @@ export const ADAPTER_MESSAGES = {
   "题库或重练卷清单已变化，请重新预检": {
     en: "Question bank or practice paper list has changed. Please run preflight again.",
     ko: "문제 은행 또는 재연습 시험지 목록이 변경되었습니다. 다시 사전 검사해 주세요.",
-  },
-  "作答已保存，请刷新后重新导入以补齐轮次。{error}": {
-    en: "Attempts were saved. Refresh and re-import to complete round logs. {error}",
-    ko: "풀이 기록은 저장되었습니다. 라운드 기록을 보완하려면 새로고침 후 다시 가져오세요. {error}",
   },
   "待恢复的原卷不存在": {
     en: "Source paper to recover does not exist.",

@@ -33,6 +33,12 @@ export interface Question {
   tags: string[];
 }
 
+/** 主观题导入时的原题依据，评定和历史按它展示。 */
+export interface QuestionSnapshot extends Pick<Question, "type" | "stem" | "options" | "answer" | "explain" | "tags"> {
+  version: 1;
+  order: number;
+}
+
 export interface ParsedQuestion {
   order: number;
   type: QuestionType;
@@ -42,6 +48,7 @@ export interface ParsedQuestion {
   student_answer: string;
   explain: string;
   tags: string[];
+  type_unresolved?: boolean;
 }
 
 export interface Paper {
@@ -54,6 +61,8 @@ export interface Paper {
   markdown_contract?: "structured" | "heading";
   /** 标题 + 题目指纹，用于阻止同一批内容被重复导入 */
   import_key?: string;
+  /** 导入来源的问题行（含重复行），用于按行指纹核对原卷 */
+  source_basis?: { version: 1; rows: { order: number; key: string }[] };
 }
 
 export interface PaperLink {
@@ -102,6 +111,7 @@ export interface Attempt {
   due_after: string | null;
   /** 作答时的题目标签快照：题目删除后仍按最后已知标签计入历史统计。 */
   tags: string[];
+  basis?: QuestionSnapshot;
 }
 
 /** 主观题带原答导入时暂存的待评作答，人工评定后才计入作答记录。 */
@@ -112,6 +122,7 @@ export interface PendingReview {
   timestamp: string;
   student_answer: string;
   causes: string[];
+  basis?: QuestionSnapshot;
 }
 
 export interface PracticePackage {

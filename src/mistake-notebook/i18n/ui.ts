@@ -4,6 +4,12 @@ export const UI_MESSAGES = {
   "本地 Ollama": { en: "Local Ollama", ko: "로컬 Ollama" },
   "本地 LM Studio": { en: "Local LM Studio", ko: "로컬 LM Studio" },
   "云端接口": { en: "Cloud API", ko: "클라우드 API" },
+  "{path} 与导入时不一致。确认它就是这份原卷后再打开。": {
+    en: "{path} no longer matches the import. Confirm it is still this original paper before opening.",
+    ko: "{path}이(가) 가져오기 시점과 일치하지 않습니다. 이 원본이 맞는지 확인한 후 열어 주세요.",
+  },
+  "核对原卷": { en: "Verify original paper", ko: "원본 확인" },
+  "确认并打开": { en: "Confirm and open", ko: "확인 후 열기" },
   "支持云端 OpenAI 兼容接口（HTTPS）与本机小模型（Ollama / LM Studio，http://127.0.0.1 或 localhost）。": {
     en: "Supports cloud OpenAI-compatible APIs (HTTPS) and local small models (Ollama / LM Studio via http://127.0.0.1 or localhost).",
     ko: "클라우드 OpenAI 호환 API(HTTPS)와 로컬 소형 모델(Ollama / LM Studio, http://127.0.0.1 또는 localhost)을 지원합니다.",

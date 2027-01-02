@@ -5,14 +5,26 @@ const ANSWER_LINE_RE = /^>\s*\*\*(?:答案|Answer|정답)[：:]?\*\*[：:]?\s*(.
 const EXPLAIN_LINE_RE = /^>\s*\*\*(?:解析|Explanation|해설)[：:]?\*\*[：:]?\s*(.*)$/i;
 const NOTEBOOK_LINK_RE = /^(?:随卷错题本|Mistake Notebook|오답 노트)[：:]/i;
 
+function stemHasBlank(stem: string): boolean {
+  return /_{2,}|＿{2,}|\(\s*\)|（\s*）/.test(stem);
+}
+
 export function inferType(stem: string, options: string[], answer: string): QuestionType {
   if (options.length >= 2) return "single_choice";
   // 题干含填空横线时，即使答案是单个英文单词也优先视为填空；无横线的单词提示才判为拼写。
-  const hasBlank = /_{2,}|＿{2,}|\(\s*\)|（\s*）/.test(stem);
+  const hasBlank = stemHasBlank(stem);
   const trimmed = answer.trim();
   if (!hasBlank && (/[\r\n]/.test(trimmed) || trimmed.length > 40)) return "subjective";
   if (!hasBlank && /^[a-z]+$/i.test(trimmed)) return "spelling";
   return "fill_blank";
+}
+
+// 题型未显式给出、答案非空、题干没有空位且推断为填空时，标记为待确认题型。
+function markUnresolved(item: ParsedQuestion, explicit: boolean): ParsedQuestion {
+  if (!explicit && item.answer.trim() && !stemHasBlank(item.stem) && item.type === "fill_blank") {
+    return { ...item, type_unresolved: true };
+  }
+  return item;
 }
 
 function parseTags(value: unknown): string[] {
@@ -26,10 +38,12 @@ function parseOptions(value: unknown): string[] {
   return options.map((option) => String(option).trim()).filter(Boolean);
 }
 
+function isQuestionType(value: unknown): value is QuestionType {
+  return value === "single_choice" || value === "fill_blank" || value === "spelling" || value === "subjective";
+}
+
 function normalizeType(value: unknown, stem: string, options: string[], answer: string): QuestionType {
-  return value === "single_choice" || value === "fill_blank" || value === "spelling" || value === "subjective"
-    ? value
-    : inferType(stem, options, answer);
+  return isQuestionType(value) ? value : inferType(stem, options, answer);
 }
 
 function markdownTags(line: string): string[] {
@@ -99,7 +113,7 @@ function parseMarkdownInput(text: string): ParseResult {
     const stem = stemLines.join(" ").trim();
     if (!stem) warnings.push(t("Q{order} 缺少题干", { order: entry.order }));
     if (!answer) warnings.push(t("Q{order} 缺少标准答案", { order: entry.order }));
-    items.push({
+    items.push(markUnresolved({
       order: entry.order || index + 1,
       stem: stem || entry.title,
       options,
@@ -108,7 +122,7 @@ function parseMarkdownInput(text: string): ParseResult {
       student_answer: "",
       explain,
       tags,
-    });
+    }, false));
   });
   return { items, format: "MARKDOWN", error: null, warnings };
 }
@@ -139,7 +153,8 @@ export function parseBatchInput(raw: string): ParseResult {
         const options = parseOptions(value.options);
         const answer = String(value.answer ?? "").trim();
         if (!answer) warnings.push(t("第 {index} 项缺少标准答案", { index: index + 1 }));
-        items.push({
+        const explicit = isQuestionType(value.type);
+        items.push(markUnresolved({
           order: items.length + 1,
           stem,
           options,
@@ -148,7 +163,7 @@ export function parseBatchInput(raw: string): ParseResult {
           student_answer: String(value.student_answer ?? "").trim(),
           explain: String(value.explain ?? "").trim(),
           tags: parseTags(value.tags),
-        });
+        }, explicit));
       });
       return { items, format: "JSON", error: null, warnings };
     } catch (error) {
@@ -183,7 +198,7 @@ export function parseBatchInput(raw: string): ParseResult {
     }
     if (!answer) warnings.push(t("第 {line} 行缺少标准答案", { line: lineIndex + 1 }));
     const options = parseOptions(optionText);
-    items.push({
+    items.push(markUnresolved({
       order: items.length + 1,
       stem,
       options,
@@ -192,7 +207,7 @@ export function parseBatchInput(raw: string): ParseResult {
       student_answer: studentAnswer,
       explain,
       tags: parseTags(tagText),
-    });
+    }, false));
   });
   return { items, format: "PIPE", error: null, warnings };
 }

@@ -1,9 +1,9 @@
 import { App, TFile, getFrontMatterInfo, parseYaml } from "obsidian";
 import { parseBatchInput } from "../domain/parser";
 import { t } from "../i18n";
-import type { Paper, PaperLink, Question } from "../types";
+import type { Paper, PaperLink, ParsedQuestion, Question } from "../types";
 import { questionKey } from "../domain/question-identity";
-import { cleanFolder, stemKey, stripBom } from "../utils";
+import { cleanFolder, hash16, stemKey, stripBom } from "../utils";
 
 export function draftId(path: string): string {
   return "paper-" + stemKey("draft:" + path).slice(3);
@@ -15,7 +15,7 @@ export function isVaultMarkdown(path: string): boolean {
     && !/(^|\/)\.|[\u0000-\u001f\u007f:]/.test(path);
 }
 
-class IndexPendingError extends Error {}
+export class IndexPendingError extends Error {}
 
 /** 通过索引筛选候选文件，本批已核验的内容优先于暂缺或过期的索引。 */
 export function indexedMarkdown(
@@ -90,6 +90,37 @@ export function isPaperDraft(path: string, content: string): boolean {
     && !meta.source_hash && !meta.source_paper;
 }
 
+/** 来源行的题目指纹，不区分顺序，供已关联题目比对使用。 */
+export function sourceKey(item: { stem: string; options: string[] }): string {
+  return hash16(questionKey(item.stem, item.options));
+}
+
+/** 来源文件的问题行指纹，含重复行，用于稳定核对原卷。 */
+export function sourceRows(items: ParsedQuestion[]): { order: number; key: string }[] {
+  return items.map((item) => ({ order: item.order, key: sourceKey(item) }));
+}
+
+/** 本卷按 order 排序的关联题目，关联失效的题目直接丢弃。 */
+export function linkedQuestions(paperId: string, links: PaperLink[], questions: Question[]): Question[] {
+  return links
+    .filter(link => link.paper_id === paperId)
+    .sort((a, b) => a.order - b.order)
+    .flatMap(link => questions.find(question => question.qid === link.qid) ?? []);
+}
+
+/** 按来源行指纹核对原卷：优先比对导入时记录的逐行指纹，旧数据退回已关联题目的指纹序列。 */
+function matchesSource(paper: Paper, content: string, linked: Question[]): boolean {
+  const parsed = parseBatchInput(content);
+  if (parsed.error || !parsed.items.length) return false;
+  const rows = sourceRows(parsed.items);
+  if (paper.source_basis) {
+    return JSON.stringify(rows) === JSON.stringify(paper.source_basis.rows);
+  }
+  const dedup = (keys: string[]) => keys.filter((key, index, all) => all.indexOf(key) === index);
+  return JSON.stringify(dedup(rows.map(row => row.key)))
+    === JSON.stringify(dedup(linked.map(sourceKey)));
+}
+
 /** 原卷或随卷笔记离线移动后，即使旧位置被其他文件占用也按身份重新定位。 */
 export async function reconnectPapers(app: App, papers: Paper[]): Promise<Paper[]> {
   const missing = new Map<string, Paper>();
@@ -158,20 +189,6 @@ export function movedPath(path: string, from: string, to: string): string {
   return path;
 }
 
-/** 普通 Markdown 导入的 heading 原卷不反写卷头，按导入同口径核对题目内容指纹。 */
-function matchesHeadingImportKey(paper: Paper, content: string): boolean {
-  if (!paper.import_key) return false;
-  const parsed = parseBatchInput(content);
-  if (parsed.format !== "MARKDOWN" || parsed.error || !parsed.items.length) return false;
-  if (parsed.items.some(item => !item.answer.trim())) return false;
-  const oldKeys = [...new Set(parsed.items.map(item => stemKey(item.stem)))];
-  const newItems = parsed.items.filter((item, index, all) =>
-    all.findIndex(other => questionKey(other.stem, other.options) === questionKey(item.stem, item.options)) === index);
-  const newKeys = newItems.map(item => stemKey(item.stem));
-  return stemKey(`${paper.title}\n${oldKeys.join("\n")}`) === paper.import_key
-    || stemKey(`${paper.title}\n${newKeys.join("\n")}`) === paper.import_key;
-}
-
 /** 删除恢复用：手写原卷与导入时不同时，统计还能找到几道题的题干，交给用户确认。 */
 export function editedOriginalMatch(paper: Paper, content: string, links: PaperLink[], questions: Question[]) {
   if (paper.markdown_contract === "structured" || !matchesOriginal(paper, content)) return null;
@@ -180,17 +197,21 @@ export function editedOriginalMatch(paper: Paper, content: string, links: PaperL
   return { matched: linked.filter(question => stems.has(questionKey(question.stem, question.options))).length, total: linked.length };
 }
 
-/** 解析试卷当前对应的原卷文件。登记路径直接候选，否则按元数据筛选并逐个复读核对。 */
-export async function resolveOriginal(app: App, paper: Paper) {
+export interface OriginalMatch { file: TFile; content: string; verified: boolean }
+
+/** 解析试卷当前对应的原卷文件：身份核验通过的优先，登记路径上的手写卷按来源指纹标记可信度。 */
+export async function locateOriginal(app: App, paper: Paper, linked: Question[]): Promise<OriginalMatch> {
   const candidates = indexedMarkdown(app, (meta, path) =>
     path !== paper.nb_path && (path === paper.path || (meta.paper_id === paper.id && !meta.source_paper)), true);
   const verified: { file: TFile; path: string; content: string }[] = [];
+  let registered: { file: TFile; content: string } | null = null;
   for (const file of candidates) {
     const path = file.path;
     const content = await app.vault.read(file);
-    const headingAtPath = path === paper.path && paper.markdown_contract !== "structured"
-      && matchesOriginal(paper, content, false) && matchesHeadingImportKey(paper, content);
-    if (!headingAtPath && !matchesOriginal(paper, content, true)) continue;
+    const strict = matchesOriginal(paper, content, true);
+    const registeredCandidate = !strict && path === paper.path
+      && paper.markdown_contract !== "structured" && matchesOriginal(paper, content);
+    if (!strict && !registeredCandidate) continue;
     const meta = frontmatter(content);
     // 两种生成文件共享卷号和指纹。自定义原卷模板可能只保留原题标题或结构块。
     if (String(meta?.mistake_notebook_source) === "true" && !meta?.notebook
@@ -200,15 +221,29 @@ export async function resolveOriginal(app: App, paper: Paper) {
       if (String(meta.mistake_notebook_source) !== "true") continue;
       if (paper.import_key && meta.source_hash !== paper.import_key) continue;
     }
-    verified.push({ file, path, content });
+    if (strict) verified.push({ file, path, content });
+    else registered = { file, content };
   }
   if (verified.length > 1) {
     throw new Error(t("原卷存在多个同编号的文件，请核对后重试"));
   }
-  if (!verified.length) throw new Error(t("找不到身份匹配的原卷，请核对来源"));
-  const { file, path, content } = verified[0];
-  if (await app.vault.read(file) !== content || file.path !== path || app.vault.getAbstractFileByPath(path) !== file) {
-    throw new Error(t("原卷已变化，请重新打开"));
+  const pick = verified[0];
+  if (pick) {
+    if (await app.vault.read(pick.file) !== pick.content || pick.file.path !== pick.path
+      || app.vault.getAbstractFileByPath(pick.path) !== pick.file) {
+      throw new Error(t("原卷已变化，请重新打开"));
+    }
+    return { file: pick.file, content: pick.content, verified: true };
   }
-  return { file, content };
+  if (registered) {
+    return { file: registered.file, content: registered.content, verified: matchesSource(paper, registered.content, linked) };
+  }
+  throw new Error(t("找不到身份匹配的原卷，请核对来源"));
+}
+
+/** 打开原卷前强制身份核验，不通过直接拒绝。 */
+export async function resolveOriginal(app: App, paper: Paper, linked: Question[] = []): Promise<{ file: TFile; content: string }> {
+  const match = await locateOriginal(app, paper, linked);
+  if (!match.verified) throw new Error(t("原卷身份无法确认，内容与导入时不一致，请核对后再打开"));
+  return { file: match.file, content: match.content };
 }

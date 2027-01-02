@@ -1780,7 +1780,7 @@ test("完整备份往返、幂等预检、冲突不新增与过期提示", () =>
   const parsed = parseBackup(JSON.stringify(backup, null, 2));
   assert.deepEqual(parsed, backup);
 
-  const idempotent = planBackupImport({ state, packages: [], backup, files: Object.fromEntries(assets.map(item => [item.path, item.content])) });
+  const idempotent = planBackupImport({ state, packages: [], backup, files: Object.fromEntries(assets.map(item => [item.path, item.content])), deletionRecords: [], undoneImports: [] });
   assert.equal(idempotent.valid, true);
   assert.equal(isActionableBackupPlan(idempotent), false);
   assert.equal(idempotent.counts.papers.unchanged, 1);
@@ -1791,7 +1791,7 @@ test("完整备份往返、幂等预检、冲突不新增与过期提示", () =>
   const conflictState = structuredClone(state);
   conflictState.questions[0].answer = "was";
   const conflictFiles = Object.fromEntries(assets.map(item => [item.path, item.content]));
-  const conflict = planBackupImport({ state: conflictState, packages: [], backup, files: conflictFiles });
+  const conflict = planBackupImport({ state: conflictState, packages: [], backup, files: conflictFiles, deletionRecords: [], undoneImports: [] });
   assert.equal(conflict.counts.questions.conflicts, 1);
   assert.equal(conflict.counts.papers.added, 0);
   assert.equal(isActionableBackupPlan(conflict), false);
@@ -1799,7 +1799,7 @@ test("完整备份往返、幂等预检、冲突不新增与过期提示", () =>
 
   const staleAt = new Date(Date.now() - 91 * 86400000).toISOString();
   const staleBackup = { ...structuredClone(backup), exported_at: staleAt };
-  const stale = planBackupImport({ state: emptyState(), packages: [], backup: staleBackup, files: {} });
+  const stale = planBackupImport({ state: emptyState(), packages: [], backup: staleBackup, files: {}, deletionRecords: [], undoneImports: [] });
   assert.equal(stale.stale, true);
   assert.match(stale.messages[0], /91 天/);
   assert.equal(stale.selection.causes.includes("a1"), true);
@@ -1953,7 +1953,7 @@ test("导入撤销登记保留作答并按条回滚派生状态", () => {
     notebookAfter: `${paper.id}\n插件导入后的错题本`,
   });
   assert.equal(record.paper_links.length, 2);
-  assert.deepEqual(parseImportRegistry(serializeImportRegistryText([record])).records, [record]);
+  assert.deepEqual(parseImportRegistry(serializeImportRegistryText([record], [])).records, [record]);
 
   const sourceNow = "插件导入后的原卷";
   const notebookNow = `${paper.id}\n插件导入后的错题本`;
@@ -1982,7 +1982,7 @@ test("导入撤销登记保留作答并按条回滚派生状态", () => {
   const changedBoth = planImportUndo(after, { ...record, source_before: null }, { source: "人工修改原卷", notebook: "人工修改" });
   assert.equal(changedBoth.error, "原卷已被修改，已阻止撤销；随卷错题本已被修改，已阻止撤销");
   assert.equal(parseImportRegistry("broken").errors[0].includes("解析失败"), true);
-  const newer = serializeImportRegistryText([record]).replace('"format_version": 1', '"format_version": 2');
+  const newer = serializeImportRegistryText([record], []).replace('"format_version": 1', '"format_version": 2');
   assert.match(parseImportRegistry(newer).errors[0], /较新或无效/);
 });
 

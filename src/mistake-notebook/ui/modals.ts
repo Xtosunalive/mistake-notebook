@@ -296,8 +296,11 @@ export class QuestionHistoryModal extends AppModal {
           })),
           empty: "暂无作答记录",
         })}
+        ${attempts.map((attempt, index) => attempt.basis ? `
+        <div class="mn-annotation mn-history-basis"><div><span>${escapeHtml(t("第 {order} 次作答时的原题", { order: index + 1 }))}</span> ${renderRichText(attempt.basis.stem)}</div><div><span>${escapeHtml(t("参考答案"))}</span> ${escapeHtml(attempt.basis.answer)}</div><div><span>${escapeHtml(t("当时知识点"))}</span> ${escapeHtml(topics(attempt.basis.tags).join(t("、")) || t("未分类"))}</div></div>` : "").join("")}
       `,
     });
+    hydrateRichImages(this.contentEl, this.app);
     this.contentEl.querySelectorAll<HTMLElement>("[data-edit-cause]").forEach(button => {
       button.onclick = () => {
         this.close();

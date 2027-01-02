@@ -278,9 +278,9 @@ export const VIEW_MESSAGES = {
   "准备内容": { en: "Prepare", ko: "내용 준비" },
   "核对题目": { en: "Review", ko: "문제 확인" },
   "确认导入": { en: "Confirm", ko: "가져오기 확인" },
-  "题目字段 stem、options、answer、student_answer、explain、tags": {
-    en: "Fields: stem, options, answer, student_answer, explain, tags",
-    ko: "필드: stem, options, answer, student_answer, explain, tags",
+  "题目字段 stem、type、options、answer、student_answer、explain、tags": {
+    en: "Fields: stem, type, options, answer, student_answer, explain, tags",
+    ko: "필드: stem, type, options, answer, student_answer, explain, tags",
   },
   "题干 | 选项（; 分隔） | 标准答案 | 学生作答 | 解析 | 标签": {
     en: "Stem | Options (; separated) | Answer | Student answer | Explanation | Tags",
@@ -424,9 +424,17 @@ export const VIEW_MESSAGES = {
     en: "Refresh to complete pending-save.json before interpreting other differences.",
     ko: "다른 차이를 확인하기 전에 먼저 새로고침하여 pending-save.json을 완료하세요.",
   },
-  "重练卷：{packs} 份 / {items} 题；已提交 {recorded}，未提交 {pending}，失效 {invalid}。": {
-    en: "Practice packs: {packs} ({items} items); submitted {recorded}, pending {pending}, invalid {invalid}.",
-    ko: "재연습 시험지: {packs}개 / {items}문제; 제출 {recorded}, 미제출 {pending}, 무효 {invalid}.",
+  "重练卷：{packs} 份 / {items} 题；已提交 {recorded}，未提交 {pending}，失效 {invalid}，只读 {readOnly}。": {
+    en: "Redo packs: {packs} / {items} items; submitted {recorded}, pending {pending}, invalid {invalid}, read-only {readOnly}.",
+    ko: "재연습 시험지: {packs}개 / {items}문제; 제출 {recorded}, 미제출 {pending}, 무효 {invalid}, 읽기 전용 {readOnly}.",
+  },
+  "无可自动判分题": {
+    en: "No auto-gradable questions.",
+    ko: "자동 채점 가능한 문제가 없습니다.",
+  },
+  "已删除或撤销卷的历史作答": {
+    en: "Attempts from deleted or undone papers",
+    ko: "삭제되거나 취소된 시험지의 기록",
   },
   "知识点笔记：登记 {registered}，扫描 {scanned}，已关联 {linked}，冲突 {conflicts}。": {
     en: "Topic notes: registered {registered}, scanned {scanned}, linked {linked}, conflicts {conflicts}.",
@@ -555,6 +563,60 @@ export const VIEW_MESSAGES = {
   "待评题数": { en: "Pending grading", ko: "평가 대기 문제 수" },
   "待评作答 {current} / {total}": { en: "Answer to grade {current} / {total}", ko: "평가 대기 답안 {current} / {total}" },
   "稍后再评": { en: "Grade later", ko: "나중에 평가" },
+  "撤销保留记录": { en: "Undo kept records", ko: "보존 기록 복원" },
+  "备份删除登记数组无效": { en: "Invalid deletion registry array in backup", ko: "백업의 삭제 기록 배열이 잘못되었습니다" },
+  "备份撤销保留记录数组无效": { en: "Invalid kept-record array in backup", ko: "백업의 보존 기록 배열이 잘못되었습니다" },
+  "备份撤销保留记录无效": { en: "Invalid kept record in backup", ko: "백업의 보존 기록이 잘못되었습니다" },
+  "待评作答第 {index} 条的 {field} 无效": { en: "Pending review entry {index} has invalid {field}", ko: "평가 대상 {index}번 항목의 {field}이(가) 잘못되었습니다" },
+  "有 {count} 条待评缺少原题依据，已跳过": { en: "{count} pending entries lack source evidence and were skipped", ko: "원본 근거가 없는 평가 대상 {count}건을 건너뜀" },
+  "有 {count} 条待评找不到来源卷子或删除记录，已跳过": { en: "{count} pending entries have no source paper or deletion record and were skipped", ko: "출처 시험지나 삭제 기록을 찾지 못한 평가 대상 {count}건을 건너뜀" },
+  "「{title}」第 {orders} 题依赖本批题目，请先在删除恢复中恢复该卷": { en: "Questions {orders} of \"{title}\" depend on this batch; restore that paper in deletion recovery first", ko: "\"{title}\"의 {orders}번 문제가 이 일괄 항목에 의존합니다. 먼저 삭제 복원에서 해당 시험지를 복원하세요" },
+  "原题依据缺失，这条作答无法评定。撤销该批导入后可重新导入": {
+    en: "The original question snapshot is missing, so this answer cannot be graded. Undo that import batch and import again.",
+    ko: "원본 문제 정보가 없어 이 답안을 평가할 수 없습니다. 해당 가져오기를 취소한 후 다시 가져오세요.",
+  },
+  "题目在评定前已修改，请重新核对后评定": {
+    en: "The question was modified before grading. Please review it again and grade.",
+    ko: "평가 전에 문제가 수정되었습니다. 다시 확인한 후 평가하세요.",
+  },
+  "题目已修改，请对照原题核对后再评定": {
+    en: "The question has changed. Compare it with the original before grading.",
+    ko: "문제가 수정되었습니다. 원본 문제와 비교한 후 평가하세요.",
+  },
+  "题目已修改，按原题判错，复习状态不变": {
+    en: "The question has changed; marked wrong against the original. Review state unchanged.",
+    ko: "문제가 수정되었습니다. 원본 문제 기준으로 오답 처리하며 복습 상태는 유지됩니다.",
+  },
+  "请先在核对题目中选择题型": {
+    en: "Please choose a question type on the review step first",
+    ko: "먼저 문제 확인 단계에서 유형을 선택하세요",
+  },
+  "选择题型": { en: "Choose type", ko: "유형 선택" },
+  "待选题型": { en: "Type needed", ko: "유형 필요" },
+  "有 {count} 题需要选择题型后才能导入。": {
+    en: "{count} question(s) need a type selected before importing.",
+    ko: "{count}개 문제는 유형을 선택해야 가져올 수 있습니다.",
+  },
+  "第 {order} 次作答时的原题": {
+    en: "Original question at attempt {order}",
+    ko: "{order}번째 답안 당시의 원본 문제",
+  },
+  "当时知识点": { en: "Topics then", ko: "당시 개념" },
+  "现知识点": { en: "Current topics", ko: "현재 개념" },
+  "现解析": { en: "Current explanation", ko: "현재 해설" },
+  "题目导入后已修改，现题如下。本次评定只补历史记录，不调整复习计划。": {
+    en: "The question changed after import. The current version is below. This grading only fills history and does not change the review plan.",
+    ko: "가져오기 후 문제가 수정되었습니다. 현재 문제는 아래와 같습니다. 이 평가는 기록만 보완하며 복습 계획은 변경하지 않습니다.",
+  },
+  "已按原题核对": { en: "Checked against original", ko: "원본 문제로 확인됨" },
+  "现题干": { en: "Current stem", ko: "현재 문제" },
+  "现参考答案": { en: "Current answer", ko: "현재 정답" },
+  "现题型": { en: "Current type", ko: "현재 유형" },
+  "原题依据缺失": { en: "Original question missing", ko: "원본 문제 없음" },
+  "撤销该批导入后可重新导入。": {
+    en: "Undo that import batch to import again.",
+    ko: "해당 가져오기를 취소한 후 다시 가져올 수 있습니다.",
+  },
   "同时删除 {count} 条本次导入的待评作答。": {
     en: "Also delete {count} pending answer(s) imported with it.",
     ko: "이번 가져오기의 채점 대기 답안 {count}건도 함께 삭제합니다.",

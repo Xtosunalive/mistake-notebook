@@ -306,7 +306,7 @@ function applyKnowledgeChange(state: NotebookState, change: KnowledgeChange): No
 
 export function importPrompt(state: NotebookState, format: "text" | "json"): string {
   const structure = format === "json"
-    ? t("仅输出 JSON 数组。每题含 stem、options（字符串数组）、answer、student_answer、explain、tags（知识点路径数组）。")
+    ? t("仅输出 JSON 数组。每题含 stem、type（single_choice、fill_blank、spelling、subjective 之一）、options（字符串数组）、answer、student_answer、explain、tags（知识点路径数组）。")
     : t("每行一题，严格输出六列　题干 | 选项 | 标准答案 | 学生作答 | 解析 | 标签。选项用分号、标签用逗号分隔。字段内禁止使用竖线和换行，空列保留分隔符。");
   return [
     t("请将随后提供的英语试卷按原顺序整理成错题本导入格式。保留题干、空格、选项标号和原有作答。缺少的学生作答或无法确定的标准答案留空，勿编造。"),

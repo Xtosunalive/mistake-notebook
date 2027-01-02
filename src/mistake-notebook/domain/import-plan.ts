@@ -1,10 +1,19 @@
-import type { ParsedQuestion, Question } from "../types";
+import type { ParsedQuestion, Question, QuestionType } from "../types";
 import type { DeletedPaperRecord } from "./deletion-recovery";
 import { t } from "../i18n";
 import { stemKey } from "../utils";
 import { importLabels } from "./knowledge";
 import { canAutoGrade, gradeAnswer } from "./grading";
 import { questionKey } from "./question-identity";
+
+/** 把核对页选择的题型套回到待确认的题目上。 */
+export function applyTypeChoices(items: ParsedQuestion[], choices: ReadonlyMap<string, QuestionType>): ParsedQuestion[] {
+  return items.map(item => {
+    if (!item.type_unresolved) return item;
+    const choice = choices.get(questionKey(item.stem, item.options));
+    return choice ? { ...item, type: choice, type_unresolved: false } : item;
+  });
+}
 
 /** 预览和写盘都以题库既有标答优先，同一批次只处理首次出现的题干。 */
 export function planImport(questions: Question[], items: ParsedQuestion[], deletions: DeletedPaperRecord[] = []) {
@@ -45,14 +54,19 @@ export function planImport(questions: Question[], items: ParsedQuestion[], delet
     if (existing && (existing.type === "subjective") !== (item.type === "subjective")) {
       warnings.push(t("第 {order} 题的题型与题库不同，沿用题库题型", { order: item.order }));
     }
+    const unresolved = !skipped && !existing && Boolean(item.type_unresolved);
+    if (unresolved) {
+      const { labels, causes } = importLabels(item.tags, false);
+      return { item, key, qkey, qid: "", existing, skipped, result: null, labels, causes, pending: false, unresolved };
+    }
     const pending = !skipped && !canAutoGrade(existing ?? item) && originalAnswer.length > 0;
     if (pending) {
       const pendingLabels = importLabels(item.tags, true);
-      return { item, key, qkey, qid: "", existing, skipped, result: null, labels: pendingLabels.labels, causes: pendingLabels.causes, pending };
+      return { item, key, qkey, qid: "", existing, skipped, result: null, labels: pendingLabels.labels, causes: pendingLabels.causes, pending, unresolved: false };
     }
     const result = !skipped && originalAnswer ? gradeAnswer(existing ?? item, item.student_answer) : null;
     const { labels, causes } = importLabels(item.tags, result?.ok === false);
-    return { item, key, qkey, qid: "", existing, skipped, result, labels, causes, pending: false };
+    return { item, key, qkey, qid: "", existing, skipped, result, labels, causes, pending: false, unresolved: false };
   });
   for (const [title, orders] of deletedOrders) {
     warnings.push(t("第 {orders} 题在已删除的卷子「{title}」里。先到数据文件页的删除恢复找回这份卷子，可沿用原题号、知识点和复习进度", {
@@ -63,5 +77,6 @@ export function planImport(questions: Question[], items: ParsedQuestion[], delet
   const reused = accepted.filter(row => row.existing).length;
   const wrong = accepted.filter(row => row.result && !row.result.ok).length;
   const pending = accepted.filter(row => row.pending).length;
-  return { rows, accepted, warnings, reused, wrong, pending, added: accepted.length - reused, skipped: rows.length - accepted.length };
+  const unresolved = accepted.filter(row => row.unresolved).length;
+  return { rows, accepted, warnings, reused, wrong, pending, unresolved, added: accepted.length - reused, skipped: rows.length - accepted.length };
 }

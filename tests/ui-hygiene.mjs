@@ -877,7 +877,7 @@ test("导入撤销有显式入口、危险确认和审计保护", () => {
   assert.match(store, /generated_at: timestamp/, "撤销登记和文件渲染必须共用生成时间");
   assert.match(store, /async listImportUndos\(\)/, "缺少撤销列表");
   assert.match(store, /async undoImport\(record: ImportUndoRecord\)/, "缺少显式撤销入口");
-  assert.match(store, /planImportUndo\(this\.state, current, files\)/, "撤销前必须核对真身与文件");
+  assert.match(store, /planImportUndo\(this\.state, current, files, deletions\.records\)/, "撤销前必须核对真身与文件");
   assert.match(store, /records\.filter\(item => item\.import_id !== current\.import_id\)/, "撤销后应按条移除登记");
   assert.match(store, /isUndoingImportPath\(path: string\): boolean/, "撤销删文件必须登记临时路径");
   assert.match(main, /if \(this\.store\.isUndoingImportPath\(path\)\) return;/, "撤销删除不得误触发原卷清理确认");

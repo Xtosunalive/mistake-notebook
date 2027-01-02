@@ -620,7 +620,8 @@
 }
 
 .mn-root .mn-import-live-status,
-.mn-root .mn-import-notice {
+.mn-root .mn-import-notice,
+.mn-modal .mn-import-notice {
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
@@ -645,7 +646,8 @@
   font-style: normal;
 }
 
-.mn-root .mn-import-notice-warning {
+.mn-root .mn-import-notice-warning,
+.mn-modal .mn-import-notice-warning {
   color: var(--mn-danger);
   border-color: var(--mn-border-strong);
 }
