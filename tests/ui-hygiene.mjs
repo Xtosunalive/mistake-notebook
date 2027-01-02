@@ -1160,6 +1160,9 @@ test("完整备份独立入口覆盖导出、预检、幂等导回与危险确�
   assert.match(backupPanel, /isActionableBackupPlan\(this\.plan\)/, "无可新增数据时不能确认导回");
   assert.match(backupPanel, /ConfirmActionModal[\s\S]*导回备份/, "导回必须显式确认");
   assert.match(backupPanel, /不覆盖冲突/, "预检说明必须写明冲突不覆盖");
+  assert.match(backupPanel, /const confirmedPlan = this\.plan;[\s\S]*const raw = this\.raw;/, "确认回调要绑定触发时的预检计划与原文");
+  assert.match(backupPanel, /importRaw\(raw, confirmedPlan\)/, "确认导回必须传入绑定的原文与计划");
+  assert.match(backupPanel, /this\.plan = null;[\s\S]*await this\.previewRaw\(\);/, "导入失败要清除旧计划并重新预检展示最新差异");
   assert.match(backupPanel, /backup\.exported_at[\s\S]*counts\.assets/, "导出后要显示对象数量与时间");
   assert.match(css.get("backup.css"), /\.mn-backup-actions \{/, "备份面板样式应进独立文件");
   assert.match(css.get("index.css"), /@import "\.\/backup\.css";/, "备份样式要经 index.css 挂载");

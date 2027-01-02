@@ -13,7 +13,7 @@ import {
 } from "./transaction";
 import { rollbackCreatedFiles, writePracticeFiles, type CreatedMarkdown } from "./practice-files";
 import { inspectPracticeFiles, watchPracticeFiles } from "./practice-source";
-import { alignPracticeBackup, checkPracticeBackup } from "./practice-backup";
+import { alignPracticeBackup, checkPracticeBackup, restoreBackupAssets } from "./practice-backup";
 import {
   checkedAnswers,
   practiceRows,
@@ -192,6 +192,7 @@ export class MistakeNotebookStore {
   private currentSaveReceipt: SaveReceipt | null = null;
   private undoImportPaths = new Set<string>();
   private versions = new Map<string, string>();
+  private readonly backupImportEvidence = new WeakMap<BackupImportPlan, string>();
 
   constructor(app: App, getSettings: () => MistakeNotebookSettings, private notify: (message: string) => void = console.warn) {
     this.app = app;
@@ -826,7 +827,7 @@ export class MistakeNotebookStore {
           throw new Error(t("保存日志中的文件操作与撤销登记不符，请核对后恢复"));
         }
         for (const action of item.files ?? []) this.undoImportPaths.add(action.path);
-      });
+      }, (p) => restoreBackupAssets(this.app, this.dataFolder, p, (path, content) => this.writeMarkdown(path, content)));
     } finally {
       this.undoImportPaths.clear();
     }
@@ -867,7 +868,8 @@ export class MistakeNotebookStore {
   private async persist(
     next: NotebookState, qids: string[] = [], source?: PendingSave["source"], syncIds: string[] = [],
     trackWorkflow = true, extras?: PendingSave["extras"], beforeAppend?: () => Promise<void>,
-    files?: { importId: string; actions: FileAction[] },
+    files?: { importId?: string; actions: FileAction[] },
+    afterPublish?: () => Promise<void>,
   ): Promise<void> {
     const transaction = new VaultTransaction(this.app.vault.adapter, this.dataFolder, this.versions);
     const affected = new Set(qids);
@@ -890,6 +892,7 @@ export class MistakeNotebookStore {
       files: files?.actions,
       importId: files?.importId,
       beforePublish: beforeAppend,
+      afterPublish,
     });
     const publish = () => {
       this.state = next;
@@ -1130,10 +1133,12 @@ export class MistakeNotebookStore {
     if (plan.counts.practice_packages.conflicts || plan.counts.practice_packages.invalid) {
       throw new Error(t("重练卷文件或来源与当前题库冲突，请核对后重新导入"));
     }
+    this.backupImportEvidence.set(plan, JSON.stringify([raw, this.dataFolder, this.paperFolder, plan, files, packages, deletionRaw, importRaw, state]));
     return { backup, packages, state, files, plan, deletions, importReg, deletionRaw, importRaw };
   }
 
-  async importBackup(raw: string): Promise<BackupImportResult> {
+  async importBackup(raw: string, confirmed?: BackupImportPlan): Promise<BackupImportResult> {
+    // 携带确认计划时跳过 serialize 的自动 readState：由预检证据核对判断是否过期，避免过期确认引发额外写入。
     return this.serialize(async () => {
       const folder = this.dataFolder;
       const paperFolder = this.paperFolder;
@@ -1142,6 +1147,9 @@ export class MistakeNotebookStore {
       const readManifest = async () => await adapter.exists(manifest) ? await adapter.read(manifest) : "";
       const before = await readManifest();
       const { backup, packages, state, files, plan, deletions, importReg, deletionRaw, importRaw } = await this.prepareBackupImport(raw);
+      if (confirmed && this.backupImportEvidence.get(confirmed) !== this.backupImportEvidence.get(plan)) {
+        throw new Error(t("题库或重练卷清单已变化，请重新预检"));
+      }
       if (!plan.valid) throw new Error(plan.error || t("备份导回预检失败"));
       this.state = state;
       if (await this.app.vault.adapter.exists(this.path("pending-save.json"))) {
@@ -1209,14 +1217,30 @@ export class MistakeNotebookStore {
           throw new Error(t("题库或重练卷清单已变化，请重新预检"));
         }
       };
-      await assertCurrent();
-      try {
+      const prePublish = async () => {
+        if (JSON.stringify(await this.currentFiles(Object.keys(files))) !== JSON.stringify(files)) {
+          throw new Error(t("题库或重练卷清单已变化，请重新预检"));
+        }
+        if (await this.deletionRegistryRaw() !== deletionRaw || await this.importRegistryRaw() !== importRaw) {
+          throw new Error(t("题库或重练卷清单已变化，请重新预检"));
+        }
+        await assertCurrent();
+      };
+      const afterPublish = async () => {
         for (const { path, content } of createPaths) {
           created.push({ file: await this.writeMarkdown(path, content), path, text: content });
+        }
+        for (const { path, content } of createPaths) {
+          const text = await adapter.read(normalizePath(path)).catch(() => null);
+          if (text !== content) throw new Error(t("备份文件核验失败，写入期间已变化或无法读取：{path}", { path }));
         }
         if (backup.data.practice_packages.length) {
           await checkPracticeBackup(this.app, paperFolder, next, packages, backup, "written", created);
         }
+        await assertCurrent();
+      };
+      await prePublish();
+      try {
         const extras: Extra[] = [];
         if (packageRaw) extras.push({ name: "practice_packages", before: hash16(before), text: packageRaw });
         if (plan.deletionRecords.length) extras.push({
@@ -1233,10 +1257,16 @@ export class MistakeNotebookStore {
           before: hash16(importRaw),
           text: serializeImportRegistryText(importReg.records, [...importReg.undone, ...plan.undoneImports]),
         });
-        if (changed) {
-          await this.persist(next, [], undefined, [], true, extras.length ? extras : undefined, assertCurrent);
+        if (changed || createPaths.length) {
+          await this.persist(next, [], undefined, [], true, extras.length ? extras : undefined, prePublish, {
+            actions: createPaths.map(asset => ({
+              path: normalizePath(asset.path),
+              before: hash16(""),
+              content: asset.content,
+            })),
+          }, afterPublish);
           this.state = (await this.readTables()).state;
-        } else await assertCurrent();
+        } else await afterPublish();
       } catch (error) {
         if (await adapter.exists(joinPath(folder, "pending-save.json"))) throw error;
         return rollbackCreatedFiles(this.app.vault, created, error);
@@ -1248,7 +1278,7 @@ export class MistakeNotebookStore {
         invalid,
         assetsCreated: created.length,
       };
-    });
+    }, !confirmed);
   }
 
   private async finishSave(transaction: VaultTransaction, pending: PendingSave): Promise<void> {

@@ -1,15 +1,28 @@
 import type { App } from "obsidian";
 import type { CreatedMarkdown } from "./practice-files";
-import type { NotebookState, PracticePackage } from "../types";
+import type { KnowledgeNote, NotebookState, Paper, PracticePackage } from "../types";
 import type { BackupEnvelope } from "../domain/backup";
 import { checkPracticePackages, type PracticeInspection } from "../domain/practice-package";
 import { t } from "../i18n";
-import { isVaultMarkdown, looksLikePracticeFile } from "./paper-source";
+import { frontmatter, isVaultMarkdown, looksLikePracticeFile, matchesNotebook, matchesOriginal } from "./paper-source";
+import { stripBom } from "../utils";
+import type { PendingSave } from "./transaction";
 import { inspectPracticeContents, inspectPracticeFiles, isPracticePath, practiceDirectory } from "./practice-source";
 
 function registrationKey(pack: PracticePackage): string {
   const { studentPath: _student, answerPath: _answer, ...rest } = pack;
   return JSON.stringify(rest);
+}
+
+// 共享的卷匹配：路径须等于登记的原卷或笔记本路径，且内容稳定。
+function paperMatches(paper: Paper, path: string, content: string): boolean {
+  return (path === paper.path && matchesOriginal(paper, content))
+    || (paper.nb_path !== undefined && path === paper.nb_path && matchesNotebook(paper, content));
+}
+
+// 共享的笔记匹配：frontmatter 的 note_id/topic_id 须与登记一致（允许移动）。
+function noteMatches(note: KnowledgeNote, meta: Record<string, unknown>): boolean {
+  return meta.note_id === note.id && meta.topic_id === note.topic_id;
 }
 
 // 导入前仅对刚解析出的内存备份做路径对齐：若本库已有同 id 且登记一致的
@@ -73,6 +86,20 @@ export async function checkPracticeBackup(
         throw new Error(t("备份资产角色冲突，重练卷不能作为其他笔记导入"));
       }
       if (isPracticePath(asset.path, directory)) throw new Error(t("其他备份资产不能写入重练卷目录"));
+      if (asset.content !== null) {
+        const fail = (): never => { throw new Error(t("备份文件核验失败，写入期间已变化或无法读取：{path}", { path: asset.path })); };
+        if (!isVaultMarkdown(asset.path)) fail();
+        const meta = frontmatter(stripBom(asset.content));
+        const paper = backup.data.papers.find(p => p.id === asset.owner_id);
+        if (asset.role === "paper") {
+          if (!paper || asset.path !== paper.path || !matchesOriginal(paper, asset.content)) fail();
+        } else if (asset.role === "notebook") {
+          if (!paper || paper.nb_path === undefined || asset.path !== paper.nb_path || !matchesNotebook(paper, asset.content)) fail();
+        } else if (asset.role === "topic_note") {
+          const note = (backup.data.knowledge.notes ?? []).find(n => n.id === asset.owner_id);
+          if (!note || meta === null || !noteMatches(note, meta)) fail();
+        } else fail();
+      }
       continue;
     }
     const pack = owners.get(asset.owner_id);
@@ -121,4 +148,81 @@ export async function checkPracticeBackup(
     verified.set(path, current);
   }
   verify(await inspectPracticeFiles(app, paperFolder, restored, [...target.values()], overlay, verified));
+}
+
+/** v2 恢复：仅创建缺失文件，创建前显式检查存在，已存在须全文相同（可重放）。 */
+export async function restoreBackupAssets(app: App, folder: string, pending: PendingSave, create: (path: string, content: string) => Promise<unknown>): Promise<void> {
+  const fail = (path: string): never => { throw new Error(t("备份文件核验失败，写入期间已变化或无法读取：{path}", { path })); };
+  const metaOf = (c: string) => frontmatter(stripBom(c));
+  const expected = new Map<string, (c: string) => boolean>();
+  const lower = new Set<string>();
+  const register = (path: unknown, check: (c: string) => boolean) => {
+    if (typeof path !== "string" || !path) return;
+    const key = path.toLowerCase();
+    if (lower.has(key)) fail(path);
+    lower.add(key);
+    expected.set(path, check);
+  };
+  const read = async (path: string, fallback: unknown): Promise<unknown> => {
+    if (!(await app.vault.adapter.exists(path))) return fallback;
+    return JSON.parse(stripBom(await app.vault.adapter.read(path)));
+  };
+
+  // 纸卷：登记表取待写入文本或 papers.json（可缺）。
+  const papersRaw = typeof pending.writes.papers === "string" ? JSON.parse(stripBom(pending.writes.papers)) : await read(`${folder}/papers.json`, []);
+  for (const paper of papersRaw as Paper[]) {
+    register(paper.path, (c) => paperMatches(paper, paper.path, c));
+    if (paper.nb_path) register(paper.nb_path, (c) => paperMatches(paper, paper.nb_path as string, c));
+  }
+
+  // 知识笔记：knowledge.json 是 {notes?:[]}；同 id 只登记一次，按 note_id+topic_id 核对移动后的普通 md。
+  const knowledgeRaw = typeof pending.writes.knowledge === "string" ? JSON.parse(stripBom(pending.writes.knowledge)) : await read(`${folder}/knowledge.json`, {});
+  const knowledge = knowledgeRaw as { notes?: KnowledgeNote[] };
+  const byId = new Map<string, KnowledgeNote>();
+  for (const note of knowledge.notes ?? []) {
+    if (byId.has(note.id)) fail(note.preferred_path);
+    byId.set(note.id, note);
+  }
+  const checkNote = (c: string) => {
+    const meta = metaOf(c);
+    if (!(meta && typeof meta.note_id === "string")) return false;
+    const note = byId.get(meta.note_id);
+    return note !== undefined && noteMatches(note, meta);
+  };
+
+  // 重练包：登记表取 extras 或 practice_packages.json（可缺）；v1 无 practice_id，v2 要求准确 id，两者都核对 kind。
+  const packsText = pending.extras?.find((e) => e.name === "practice_packages")?.text;
+  const packs = (packsText != null ? JSON.parse(stripBom(packsText)) : await read(`${folder}/practice_packages.json`, [])) as PracticePackage[];
+  for (const pack of packs) {
+    const check = (kind: string) => (c: string) => {
+      const meta = metaOf(c);
+      if (meta?.kind !== kind) return false;
+      return (meta.schema === "mistake-notebook-practice-v1" && meta.practice_id === undefined) || (meta.schema === "mistake-notebook-practice-v2" && meta.practice_id === pack.id);
+    };
+    register(pack.studentPath, check("student_paper"));
+    register(pack.answerPath, check("answer_key"));
+  }
+
+  // 整体授权：先核实全部动作路径合法且被登记表认可，再开始任何写入。
+  const files = pending.files ?? [];
+  const seenFiles = new Set<string>();
+  for (const file of files) {
+    if (!isVaultMarkdown(file.path) || typeof file.content !== "string") fail(file.path);
+    const key = file.path.toLowerCase();
+    if (seenFiles.has(key)) fail(file.path);
+    seenFiles.add(key);
+    const check = expected.get(file.path) ?? checkNote;
+    if (!check(file.content)) fail(file.path);
+  }
+
+  // 逐一执行：已存在须全文相同（不覆盖），缺失才创建，最后复读确认。
+  for (const { path, content } of files) {
+    if (typeof content !== "string") fail(path);
+    if (await app.vault.adapter.exists(path)) {
+      if ((await app.vault.adapter.read(path)) !== content) fail(path);
+    } else {
+      await create(path, content);
+    }
+    if ((await app.vault.adapter.read(path)) !== content) fail(path);
+  }
 }
