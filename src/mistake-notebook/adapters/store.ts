@@ -42,7 +42,7 @@ import {
 } from "../domain/reconciliation";
 import type { ReviewSessionItem } from "../domain/review-queue";
 import { parseBatchInput } from "../domain/parser";
-import { draftId, IndexPendingError, isPaperDraft, indexedMarkdown, isVaultMarkdown, editedOriginalMatch, linkedQuestions, matchesNotebook, movedPath, reconnectPapers, looksLikePracticeFile, resolveOriginal, sourceKey, sourceRows } from "./paper-source";
+import { draftId, IndexPendingError, isPaperDraft, indexedMarkdown, isVaultMarkdown, editedOriginalMatch, legacySourceBasis, linkedQuestions, matchesNotebook, movedPath, reconnectPapers, looksLikePracticeFile, resolveOriginal, sourceKey, sourceRows } from "./paper-source";
 import { DEFAULT_REVIEW_CONFIG } from "../settings";
 import type {
   Attempt,
@@ -108,6 +108,7 @@ import {
   createImportUndoRecord,
   authorizesFileActions,
   parseImportRegistry,
+  matchesIgnoringUpdatedAt,
   planImportUndo,
   serializeImportRegistryText,
   type ImportRegistryParse,
@@ -481,6 +482,29 @@ export class MistakeNotebookStore {
     return await this.app.vault.adapter.exists(path) ? await this.app.vault.adapter.read(path) : "";
   }
 
+  // 撤销登记认可导入后文本，或题目未变的按当前状态重新渲染文本（忽略 updated_at）。
+  private async undoNotebookText(record: ImportUndoRecord, actual: string | null): Promise<string | null> {
+    if (actual === null) return null;
+    // 标签与导入后不一致（如新的作答记录带来的分类）时维持严格比对，不返回宽容结果
+    const tagsDiffer =
+      record.question_snapshot !== undefined &&
+      record.question_snapshot.some(snapshot => {
+        const current = this.state.questions.find(item => item.qid === snapshot.qid);
+        return !current || JSON.stringify(current.tags) !== JSON.stringify(snapshot.tags);
+      });
+    if (record.question_snapshot === undefined || tagsDiffer) {
+      // 旧登记没有题目快照，维持严格比对，不返回宽容结果，避免误删已编辑的题目
+      return actual;
+    }
+    const paper = this.state.papers.find(p => p.id === record.paper.id) ?? record.paper;
+    const template = await this.readTemplate(NOTEBOOK_TEMPLATE_FILE, defaultNotebookTemplate());
+    const rendered = generateNotebookMarkdown(this.state, paper, template);
+    // 题目快照已保证题目未被改动，文本与导入后或当前渲染一致即可回溯
+    if (matchesIgnoringUpdatedAt(actual, record.notebook_after)) return record.notebook_after;
+    if (matchesIgnoringUpdatedAt(actual, rendered)) return record.notebook_after;
+    return actual;
+  }
+
   async listImportUndos(): Promise<Array<ImportUndoRecord & { plan: ImportUndoPlan }>> {
     return this.serialize(async () => {
       const registry = await this.readImportRegistry();
@@ -490,7 +514,7 @@ export class MistakeNotebookStore {
         ...record,
         plan: planImportUndo(this.state, record, {
           source: await this.sourceText(record.source_path),
-          notebook: await this.sourceText(record.notebook_path),
+          notebook: await this.undoNotebookText(record, await this.sourceText(record.notebook_path)),
         }, deletions.records),
       })));
     });
@@ -507,9 +531,10 @@ export class MistakeNotebookStore {
       const current = registry.records.find(item => item.import_id === record.import_id
         && item.paper.id === record.paper.id && item.created_at === record.created_at);
       if (!current) throw new Error(t("导入登记已变化，请刷新后重新操作"));
+      const actualNotebook = await this.sourceText(record.notebook_path);
       const files = {
         source: await this.sourceText(record.source_path),
-        notebook: await this.sourceText(record.notebook_path),
+        notebook: await this.undoNotebookText(record, actualNotebook),
       };
       const deletions = await this.readDeletionRegistry();
       const plan = planImportUndo(this.state, current, files, deletions.records);
@@ -525,11 +550,21 @@ export class MistakeNotebookStore {
         this.undoImportPaths.add(current.source_path);
         actions.push({ path: current.source_path, before: hash16(files.source), content: null });
       }
-      if (plan.notebook.action === "remove" && files.notebook !== null) {
+      if (plan.notebook.action === "remove" && actualNotebook !== null) {
         this.undoImportPaths.add(current.notebook_path);
-        actions.push({ path: current.notebook_path, before: hash16(files.notebook), content: null });
+        actions.push({ path: current.notebook_path, before: hash16(current.notebook_after), content: null });
       }
+      let notebookRewritten = false;
       try {
+        // 笔记本归一化放在日志发布前，失败时可整体回滚。
+        if (plan.notebook.action === "remove" && actualNotebook !== null) {
+          const file = this.app.vault.getAbstractFileByPath(current.notebook_path);
+          if (file instanceof TFile && actualNotebook !== current.notebook_after) {
+            // 登记授权基于实际文本，时间戳等无关差异需先还原再删除。
+            await this.replaceUnchanged(file, actualNotebook, current.notebook_after);
+            notebookRewritten = true;
+          }
+        }
         await this.persist(next, current.affected_question_ids, undefined, [], true, [{
           name: "import_registry",
           before: hash16(raw),
@@ -549,6 +584,15 @@ export class MistakeNotebookStore {
           causes: Object.keys(current.after_causes).length,
           attempts_kept: current.after_attempts.length,
         };
+      } catch (err) {
+        // 日志未发布且已重写笔记本时，恢复原文本，避免半途状态。
+        if (notebookRewritten && actualNotebook !== null && !(await this.app.vault.adapter.exists(this.path("pending-save.json")))) {
+          const file = this.app.vault.getAbstractFileByPath(current.notebook_path);
+          if (file instanceof TFile) {
+            await this.replaceUnchanged(file, current.notebook_after, actualNotebook);
+          }
+        }
+        throw err;
       } finally {
         this.undoImportPaths.clear();
       }
@@ -722,6 +766,30 @@ export class MistakeNotebookStore {
     });
     const daily = rebuildDailyLog(normalizedAttempts);
     const dailyLogMigrated = JSON.stringify(daily) !== JSON.stringify(dailyFromLog);
+    // 旧手写卷缺 source_basis 时，从导入撤销登记表还原原文件逐行指纹（E1）
+    if (papers.some(p => p.markdown_contract !== "structured" && !p.source_basis)) {
+      let registry: { records?: { paper?: { id?: string }; source_before?: unknown }[] } = {};
+      try {
+        registry = await this.readImportRegistry();
+      } catch {
+        registry = {};
+      }
+      const records = Array.isArray(registry.records) ? registry.records : [];
+      for (const paper of papers) {
+        if (paper.markdown_contract === "structured" || paper.source_basis) continue;
+        const record = records.find(r => r.paper?.id === paper.id);
+        if (typeof record?.source_before !== "string") continue;
+        const parsed = parseBatchInput(record.source_before);
+        if (parsed.error || !parsed.items.length) continue;
+        // 仅当当前文件与 source_before 逐行一致时才回填，避免覆盖用户已同步修改的文件
+        const currentText = await this.sourceText(paper.path);
+        if (currentText === null) continue;
+        const current = parseBatchInput(currentText);
+        if (current.error) continue;
+        if (JSON.stringify(sourceRows(current.items)) !== JSON.stringify(sourceRows(parsed.items))) continue;
+        paper.source_basis = { version: 1, rows: sourceRows(parsed.items) };
+      }
+    }
     const state: NotebookState = {
       papers,
       knowledge: readKnowledge(rawKnowledge),
@@ -1154,7 +1222,11 @@ export class MistakeNotebookStore {
         if (plan.deletionRecords.length) extras.push({
           name: "deletion_registry",
           before: hash16(deletionRaw),
-          text: serializeDeletionRegistryText([...deletions.records, ...plan.deletionRecords]),
+          // 合并后的登记表保持最新删除记录在前。
+          text: serializeDeletionRegistryText(
+            [...deletions.records, ...plan.deletionRecords]
+              .sort((a, b) => b.deleted_at.localeCompare(a.deleted_at)),
+          ),
         });
         if (plan.undoneImports.length) extras.push({
           name: "import_registry",
@@ -1180,12 +1252,17 @@ export class MistakeNotebookStore {
   }
 
   private async finishSave(transaction: VaultTransaction, pending: PendingSave): Promise<void> {
+    // 同一毫秒可能有多个导入，待完成的记录一定是最后一条。
+    const last = parseImportRegistry(await this.importRegistryRaw()).records.at(-1);
+    const record = last && last.created_at === pending.generatedAt ? last : undefined;
     if (pending.source) {
       const { paperId, original } = pending.source;
       const paper = this.state.papers.find(item => item.id === paperId);
       if (!paper) throw new Error(t("待恢复的原卷不存在"));
       const template = await this.readTemplate(PAPER_TEMPLATE_FILE, defaultPaperTemplate());
-      const content = generatePaperMarkdown(this.state, paper, template, pending.generatedAt);
+      const content = record?.paper.id === paperId
+        ? record.source_after
+        : generatePaperMarkdown(this.state, paper, template, pending.generatedAt);
       const file = this.app.vault.getAbstractFileByPath(paper.path);
       if (original === null && !file) {
         await this.writeMarkdownWithTemplater(paper.path, content);
@@ -1203,7 +1280,7 @@ export class MistakeNotebookStore {
     }
     for (const id of pending.notebooks) {
       try {
-        await this.syncNotebook(id, pending.generatedAt);
+        await this.syncNotebook(id, pending.generatedAt, record?.paper.id === id ? record.notebook_after : undefined);
       } catch (error) {
         // 内容归属冲突需要人工核对，重放同一笔保存也不能授权覆盖。
         if (!(error instanceof NotebookIdentityError)) throw error;
@@ -1360,12 +1437,12 @@ export class MistakeNotebookStore {
     if (rendered !== null && rendered !== content) await this.replaceUnchanged(file, content, rendered);
   }
 
-  private async syncNotebook(paperId: string, updatedAt = nowIso()): Promise<void> {
+  private async syncNotebook(paperId: string, updatedAt = nowIso(), overrideAfter?: string): Promise<void> {
     const paper = this.state.papers.find(item => item.id === paperId);
     if (!paper) return;
     if (this.state.papers.some(item => item.path === paper.nb_path)) throw new Error(t("随卷笔记路径与原卷冲突"));
     const template = await this.readTemplate(NOTEBOOK_TEMPLATE_FILE, defaultNotebookTemplate());
-    const content = generateNotebookMarkdown(this.state, paper, template, updatedAt);
+    const content = overrideAfter ?? generateNotebookMarkdown(this.state, paper, template, updatedAt);
     if (!matchesNotebook(paper, content)) throw new NotebookIdentityError(t("随卷模板身份字段冲突，请核对 {path}", { path: paper.nb_path }));
     await this.writeMarkdownWithTemplater(paper.nb_path, content, paper);
   }
@@ -1377,7 +1454,9 @@ export class MistakeNotebookStore {
       const { file, content } = await resolveOriginal(this.app, paper, linkedQuestions(paper.id, this.state.paper_links, this.state.questions));
       return { path: file.path, body: content };
     }
-    const path = paper.nb_path;
+    // 笔记本可能被移动且无重命名事件，先尝试重新定位。
+    const [located] = await reconnectPapers(this.app, [paper]);
+    const path = located.nb_path;
     const body = await this.app.vault.adapter.read(path);
     if (!matchesNotebook(paper, body)) throw new Error(t("随卷笔记身份不符，已跳过同步：{path}", { path }));
     return { path, body };
@@ -1423,7 +1502,19 @@ export class MistakeNotebookStore {
   async saveQuestion(input: QuestionInput, previous?: Question): Promise<void> {
     return this.serialize(async () => {
       if (previous) {
-        await this.persist(editQuestion(this.state, previous, input), [previous.qid]);
+        // 编辑前为旧手写卷留存原文件来源行指纹（E2）
+        const state = this.state;
+        const papers = await Promise.all(state.papers.map(async (paper) => {
+          if (paper.markdown_contract === "structured" || paper.source_basis) return paper;
+          // 只保留已关联到当前题目的论文
+          const links = state.paper_links.filter(l => l.paper_id === paper.id && l.qid === previous.qid);
+          if (!links.length) return paper;
+          try {
+            const basis = legacySourceBasis(paper, await this.sourceText(paper.path), linkedQuestions(paper.id, state.paper_links, state.questions));
+            return basis ? { ...paper, source_basis: basis } : paper;
+          } catch { return paper; }
+        }));
+        await this.persist(editQuestion({ ...state, papers }, previous, input), [previous.qid]);
         return;
       }
       const item = prepareQuestion(input);
@@ -1459,6 +1550,8 @@ export class MistakeNotebookStore {
     const newDedupKeys = newKeys.filter((key, index, all) => all.indexOf(key) === index);
     const existingPaper = this.state.papers.find((entry) => {
       if (entry.title !== paperTitle) return false;
+      // 相同导入指纹视为重复，即使源文件文本后来被改过。
+      if (entry.import_key === importKey) return true;
       // 有来源行指纹的卷按整行序列比较，旧卷退回去重后的已关联题目指纹。
       const oldKeys = entry.source_basis
         ? entry.source_basis.rows.map(row => row.key)

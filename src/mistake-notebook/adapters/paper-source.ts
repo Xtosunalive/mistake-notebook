@@ -108,6 +108,14 @@ export function linkedQuestions(paperId: string, links: PaperLink[], questions: 
     .flatMap(link => questions.find(question => question.qid === link.qid) ?? []);
 }
 
+// 旧手写卷来源行指纹：仅当文件内容与原卷及已关联题目都吻合时返回，否则 undefined
+export function legacySourceBasis(paper: Paper, content: string, linked: Question[]): Paper["source_basis"] | undefined {
+  if (!matchesOriginal(paper, content) || !matchesSource(paper, content, linked)) return undefined;
+  const parsed = parseBatchInput(content);
+  if (parsed.error || !parsed.items.length) return undefined;
+  return { version: 1, rows: sourceRows(parsed.items) };
+}
+
 /** 按来源行指纹核对原卷：优先比对导入时记录的逐行指纹，旧数据退回已关联题目的指纹序列。 */
 function matchesSource(paper: Paper, content: string, linked: Question[]): boolean {
   const parsed = parseBatchInput(content);
