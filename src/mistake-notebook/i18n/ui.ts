@@ -188,6 +188,12 @@ export const UI_MESSAGES = {
   "按到期时间排序": { en: "Sorted by due date", ko: "만기일순" },
   "优先复习": { en: "Priority review", ko: "우선 복습" },
   "优先复习分类": { en: "Priority review groups", ko: "우선 복습 분류" },
+  "仍在复习且答错过的题": { en: "Questions still in review that were answered wrong", ko: "복습 중이며 틀린 적이 있는 문제" },
+  "待复习，规则：仍在复习且答错过的题": {
+    en: "Still reviewing: questions still in review that were answered wrong",
+    ko: "복습 대기, 규칙: 복습 중이며 틀린 적이 있는 문제",
+  },
+  "暂无仍在复习的错题": { en: "No wrong questions still in review", ko: "복습 중인 오답 문제가 없습니다" },
   "累计答错达到阈值的题": { en: "Questions with repeated wrong attempts", ko: "누적 오답이 기준치에 도달한 문제" },
   "累计答错，规则：累计答错达到阈值的题": {
     en: "Repeated misses: questions reaching the wrong-attempt threshold",

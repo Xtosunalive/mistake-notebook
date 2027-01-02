@@ -1205,7 +1205,8 @@ test("UI/UX 第三步：分析页口径联动与全列表自适应分页", () =>
   assert.match(analysisCards, /class="mn-weak-practice"[\s\S]*?练 \$\{count\} 题/, "薄弱行给无框练 N 题入口");
   assert.match(analysisCards, /selectedDay \|\| addDays\(today, 1 - days\)[\s\S]*?const end = selectedDay \|\| today/, "薄弱口径随近 7/30/90 或所选日期切换");
   assert.match(analysisCards, /data-clear-analysis-day/, "当日口径标签可清除");
-  assert.match(analysisCards, /data-priority-tab="leech" data-tip="累计答错达到阈值的题"[\s\S]*?累计答错[\s\S]*?data-priority-tab="returned" data-tip="巩固中且到期该复习的题"[\s\S]*?巩固到期/, "优先复习页签悬停说明规则");
+  assert.match(analysisCards, /data-priority-tab="active" data-tip="仍在复习且答错过的题"[\s\S]*?待复习[\s\S]*?data-priority-tab="leech" data-tip="累计答错达到阈值的题"[\s\S]*?累计答错[\s\S]*?data-priority-tab="returned" data-tip="巩固中且到期该复习的题"[\s\S]*?巩固到期/, "优先复习页签悬停说明规则");
+  assert.match(analysisCards, /private bucket: PriorityBucket = "active"/, "优先复习默认显示仍在复习的错题");
   assert.match(analysisCards, /analysisItem\)[\s\S]*?actions\.practice\(itemsForRows\(state, \[row\]\)\)/, "优先复习点题目直接进入该题作答");
   assert.doesNotMatch(analysisCards, /data-manage-topics|最近 5 次|mn-analysis-recent|练这题/, "分析页移除管理入口、最近 5 次明细与练这题按钮");
   assert.match(analysisChart, /export interface TrendPick[\s\S]*?pickable: boolean/, "折线图提供日期点选回调");

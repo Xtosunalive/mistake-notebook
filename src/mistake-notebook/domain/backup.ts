@@ -16,7 +16,8 @@ import type {
   RoundLog,
 } from "../types";
 import { t } from "../i18n";
-import { cleanFolder, stripBom } from "../utils";
+import { cleanFolder, dayKey, stripBom } from "../utils";
+import { applyCorrect, applyWrong, createWrongCard } from "./scheduler";
 import { questionKey } from "./question-identity";
 import { type DeletedPaperRecord, parseDeletionRegistry, serializeDeletionRegistryText } from "./deletion-recovery";
 import { isUndoneImport, type UndoneImport } from "./import-undo";
@@ -101,6 +102,8 @@ export interface BackupImportPlan {
   messages: string[];
   deletionRecords: DeletedPaperRecord[];
   undoneImports: UndoneImport[];
+  /** 来源被拒后仍有合法错答时，用留下的作答重算的复习卡。只替换本次新增的卡。 */
+  cardAdjustments?: Card[];
 }
 
 export interface BackupImportSelection {
@@ -181,6 +184,24 @@ function backupPath(value: unknown): string {
 
 function same(left: unknown, right: unknown): boolean {
   return JSON.stringify(left) === JSON.stringify(right);
+}
+
+/** 只用已经接纳的作答重放复习卡。正确作答在首错之前不建卡。 */
+function cardFromAcceptedAttempts(attempts: Attempt[], config: ReviewConfig): Card | null {
+  const ordered = [...attempts].sort((left, right) =>
+    left.timestamp.localeCompare(right.timestamp) || left.attempt_id.localeCompare(right.attempt_id));
+  let card: Card | null = null;
+  for (const attempt of ordered) {
+    const date = dayKey(attempt.timestamp);
+    if (!card) {
+      if (attempt.is_correct) continue;
+      card = createWrongCard(attempt.qid, attempt.student_answer, config, date, attempt.timestamp).card;
+      continue;
+    }
+    if (attempt.is_correct) applyCorrect(card, attempt.student_answer, config, date, attempt.timestamp);
+    else applyWrong(card, attempt.student_answer, config, date, attempt.timestamp);
+  }
+  return card;
 }
 
 function status(): BackupImportStatus {
@@ -573,10 +594,14 @@ export function planBackupImport(input: BackupImportInput): BackupImportPlan {
   // 卡片判定移到作答之后：与备份作答共用同一套判据。
   const currentCard = new Map(input.state.cards.map(item => [item.qid, item]));
   const cardWrongCounts = new Map<string, number>();
-  for (const attempt of [...input.state.attempts,
-    ...input.backup.data.attempts.filter(item => attemptOk.get(item.attempt_id) === true)]) {
+  const acceptedAttempts = [
+    ...input.state.attempts,
+    ...input.backup.data.attempts.filter(item => attemptOk.get(item.attempt_id) === true),
+  ];
+  for (const attempt of acceptedAttempts) {
     if (!attempt.is_correct) cardWrongCounts.set(attempt.qid, (cardWrongCounts.get(attempt.qid) || 0) + 1);
   }
+  const cardAdjustments: Card[] = [];
   // 卡片被拒绝时，仅当错答数恰等于 lapses 才有效；删除快照卡过滤共用同一判断。
   const cardUnsupported = (card: Card) => {
     const wrong = cardWrongCounts.get(card.qid) || 0;
@@ -590,7 +615,15 @@ export function planBackupImport(input: BackupImportInput): BackupImportPlan {
     }
     let value: Status = questionOk.get(card.qid) === true ? "added" : "invalid";
     if (value === "added" && conflictedQids.has(card.qid)) value = "conflicts";
-    if (value === "added" && rejectedQids.has(card.qid) && cardUnsupported(card)) value = "invalid";
+    if (value === "added" && rejectedQids.has(card.qid)) {
+      const wrong = cardWrongCounts.get(card.qid) || 0;
+      const aligned = wrong === 0 ? null : cardFromAcceptedAttempts(
+        acceptedAttempts.filter(item => item.qid === card.qid),
+        input.state.config,
+      );
+      if (!aligned) value = "invalid";
+      else if (!same(aligned, card)) cardAdjustments.push(aligned);
+    }
     bump(counts, "cards", value);
     if (value === "added") selection.cards.push(card.qid);
   }
@@ -767,6 +800,7 @@ export function planBackupImport(input: BackupImportInput): BackupImportPlan {
     messages,
     deletionRecords: recordsForPlan,
     undoneImports: addedUndoneImports,
+    cardAdjustments,
   };
 }
 
