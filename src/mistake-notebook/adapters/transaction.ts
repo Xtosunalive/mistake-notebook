@@ -48,6 +48,13 @@ function pendingExtras(pending: PendingSave): Extra[] {
   return pending.extras ?? [];
 }
 
+/** 导回创建：无 importId，文件均为原本不存在的 Markdown（before 为空串哈希、content 为字符串）。 */
+export function isBackupCreation(pending: PendingSave): boolean {
+  return pending.importId === undefined && pending.version === 2 && Array.isArray(pending.files)
+    && pending.files.length > 0
+    && pending.files.every(action => typeof action.content === "string" && action.before === hash16(""));
+}
+
 export type SaveStatus = "saved" | "recovering";
 
 export interface SaveReceipt {
@@ -154,9 +161,10 @@ export class VaultTransaction {
     before: NotebookState, after: NotebookState, options: {
       notebooks: string[]; source?: PendingSave["source"];
       extras?: Extra[]; files?: FileAction[]; importId?: string; beforePublish?: () => Promise<void>;
+      afterPublish?: () => Promise<void>;
     },
   ): Promise<PendingSave> {
-    const { notebooks, source, extras, files, importId, beforePublish } = options;
+    const { notebooks, source, extras, files, importId, beforePublish, afterPublish } = options;
     const pending: PendingSave = {
       version: 2,
       writes: {},
@@ -197,13 +205,31 @@ export class VaultTransaction {
           throw new Error(t("数据已被其他操作更新，请刷新后重试"));
         }
       }
+      const backup = isBackupCreation(pending);
       for (const action of files ?? []) {
+        if (backup) {
+          // 导回创建要求目标文件原本不存在；空文件同样哈希为空串，需显式排除。
+          if (await this.adapter.exists(action.path)) {
+            throw new Error(t("{path} 已被其他操作修改，请核对后恢复", { path: action.path }));
+          }
+          continue;
+        }
         if (action.before !== hash16(await this.readCurrent(action.path))) {
           throw new Error(t("数据已被其他操作更新，请刷新后重试"));
         }
       }
       if (await this.adapter.exists(this.journal)) throw new Error(t("请先刷新，完成上一次保存"));
       await this.adapter.rename(temporary, this.journal);
+      try {
+        // 正式日志发布后、首个追加前执行回调（Store 补建文件并校验），并再核验一次版本；此时尚未开始追加流水。
+        if (afterPublish) {
+          await afterPublish();
+          await this.verifyVersions();
+        }
+      } catch (error) {
+        await this.adapter.remove(this.journal).catch(() => undefined);
+        throw error;
+      }
     } catch (error) {
       await this.adapter.remove(temporary).catch(() => undefined);
       throw error;
@@ -289,7 +315,7 @@ export class VaultTransaction {
     }
   }
 
-  async recover(authorize?: (pending: PendingSave) => Promise<void>): Promise<PendingSave | null> {
+  async recover(authorize?: (pending: PendingSave) => Promise<void>, restoreAssets?: (pending: PendingSave) => Promise<void>): Promise<PendingSave | null> {
     if (!(await this.adapter.exists(this.journal))) {
       await this.clearOrphanedStash();
       return null;
@@ -304,10 +330,23 @@ export class VaultTransaction {
     for (const extra of pendingExtras(pending)) {
       if (!EXTRA_TABLES.includes(extra.name)) throw new Error(t("无法识别记录类型"));
     }
-    if (pending.files?.length) await authorize?.(pending);
+    const backup = isBackupCreation(pending);
+    if (backup) {
+      if (!restoreAssets) throw new Error(t("无法识别记录类型"));
+    } else if (pending.files?.length) {
+      if (!pending.importId || !authorize) throw new Error(t("无法识别记录类型"));
+      await authorize(pending);
+    }
     // 恢复前整体核对，全部通过后才开始写入，跳过已完成的步骤。
     for (const entry of appends) await this.checkAppend(entry);
     for (const [index, action] of (pending.files ?? []).entries()) {
+      if (backup) {
+        const current = await this.adapter.exists(action.path) ? await this.adapter.read(action.path) : null;
+        if (current !== null && current !== action.content) {
+          throw new Error(t("{path} 已被其他操作修改，请核对后恢复", { path: action.path }));
+        }
+        continue;
+      }
       await this.needsFileAction(action, this.stashPath(pending, index));
     }
     for (const key of tables) {
@@ -326,14 +365,25 @@ export class VaultTransaction {
         throw new Error(t("{path} 已被其他操作修改，请核对后恢复", { path }));
       }
     }
+    // 全部前态检查通过后才补建资产，绝不能走撤销路径。
+    if (backup && restoreAssets) await restoreAssets(pending);
     await this.writeTables(pending);
     return pending;
   }
 
   async writeTables(pending: PendingSave): Promise<void> {
     for (const entry of pendingAppends(pending)) await this.finishAppend(entry);
-    for (const [index, action] of (pending.files ?? []).entries()) {
-      await this.applyFileAction(action, this.stashPath(pending, index));
+    if (isBackupCreation(pending)) {
+      // 导回创建的文件由回调补建，此处仅验证存在且全文相同，不执行文件动作。
+      for (const action of pending.files ?? []) {
+        if (!(await this.adapter.exists(action.path)) || await this.adapter.read(action.path) !== action.content) {
+          throw new Error(t("{path} 已被其他操作修改，请核对后恢复", { path: action.path }));
+        }
+      }
+    } else {
+      for (const [index, action] of (pending.files ?? []).entries()) {
+        await this.applyFileAction(action, this.stashPath(pending, index));
+      }
     }
     for (const key of tables) {
       const text = pending.writes[key];
@@ -349,8 +399,10 @@ export class VaultTransaction {
 
   async clear(pending?: PendingSave): Promise<void> {
     await this.adapter.remove(this.journal);
-    for (const [index] of (pending?.files ?? []).entries()) {
-      await this.adapter.remove(this.stashPath(pending!, index)).catch(() => undefined);
+    if (pending && !isBackupCreation(pending)) {
+      for (const [index] of (pending.files ?? []).entries()) {
+        await this.adapter.remove(this.stashPath(pending, index)).catch(() => undefined);
+      }
     }
   }
 

@@ -20,6 +20,7 @@ import { cleanFolder, stripBom } from "../utils";
 import { questionKey } from "./question-identity";
 import { type DeletedPaperRecord, parseDeletionRegistry, serializeDeletionRegistryText } from "./deletion-recovery";
 import { isUndoneImport, type UndoneImport } from "./import-undo";
+import { buildRestorationSourceIndex } from "./reconciliation";
 
 export const BACKUP_KIND = "mistake-notebook-backup";
 export const BACKUP_FORMAT_VERSION = 2;
@@ -395,8 +396,6 @@ export function planBackupImport(input: BackupImportInput): BackupImportPlan {
     backupAssets.set(asset.path, asset);
     const value = assetStatus(input.files[asset.path], asset);
     assetPlan.set(asset.path, value);
-    if (value === "added") selection.assets.push(asset.path);
-    bump(counts, "assets", assetPlan.get(asset.path)!);
   }
 
   // 同一卷可能有多条删除记录，只保留最新的 deleted_at。
@@ -454,8 +453,8 @@ export function planBackupImport(input: BackupImportInput): BackupImportPlan {
       continue;
       continue;
     }
-    const paperAsset = assetStatusFor(backupAssets, assetPlan, "paper", paper.id);
-    const notebookAsset = assetStatusFor(backupAssets, assetPlan, "notebook", paper.id);
+    const paperAsset = assetStatusFor(backupAssets, assetPlan, "paper", paper.id, paper.path);
+    const notebookAsset = assetStatusFor(backupAssets, assetPlan, "notebook", paper.id, paper.nb_path);
     const ready = paperAsset !== "conflicts" && paperAsset !== "invalid"
       && notebookAsset !== "conflicts" && notebookAsset !== "invalid";
     const value = ready ? "added" : paperAsset === "conflicts" || notebookAsset === "conflicts" ? "conflicts" : "invalid";
@@ -508,47 +507,24 @@ export function planBackupImport(input: BackupImportInput): BackupImportPlan {
   // 冲突的作答及其题目先收集，供卡片与错因阶段使用。
   const conflictedAttemptIds = new Set<string>();
   const conflictedQids = new Set<string>();
-  for (const attempt of input.backup.data.attempts) {
-    const current = currentAttempt.get(attempt.attempt_id);
-    if (current && current.is_correct !== attempt.is_correct) {
-      conflictedAttemptIds.add(attempt.attempt_id);
-      conflictedQids.add(attempt.qid);
-    }
-  }
+  const rejectedQids = new Set<string>();
 
-  const currentCard = new Map(input.state.cards.map(item => [item.qid, item]));
-  for (const card of input.backup.data.cards) {
-    const current = currentCard.get(card.qid);
-    if (current) {
-      bump(counts, "cards", same(current, card) ? "unchanged" : "conflicts");
-      continue;
-    }
-    let value: Status = questionOk.get(card.qid) === true ? "added" : "invalid";
-    if (value === "added" && conflictedQids.has(card.qid)) value = "conflicts";
-    bump(counts, "cards", value);
-    if (value === "added") selection.cards.push(card.qid);
-  }
-
-  const registeredSources = new Set<string>();
-  for (const pack of input.backup.data.practice_packages) {
-    for (const item of pack.items) {
-      registeredSources.add(JSON.stringify([pack.id, item.paperId, item.qid]));
-      registeredSources.add(JSON.stringify([null, item.paperId, item.qid]));
-    }
-  }
+  const sourceIndex = buildRestorationSourceIndex({
+    // 已接纳的活跃卷题对：本库未变更的关联 + 备份中新增就绪的关联，统一 JSON 键。
+    activePairs: input.backup.data.paper_links.filter(link => validLinks.has(JSON.stringify([link.paper_id, link.qid]))),
+    deletionRecords: [...input.deletionRecords, ...addedDeletionRecords],
+    undoneImports: [...input.undoneImports, ...addedUndoneImports],
+    practicePackages: [...input.packages, ...input.backup.data.practice_packages],
+  });
   const removedSource = (paperId: string, qid: string) =>
-    !paperOk.has(paperId) && !currentPaper.has(paperId)
-    && ((!questionOk.has(qid) && !currentQuestion.has(qid)) || questionOk.get(qid) === true);
+    (!paperOk.has(paperId) && !currentPaper.has(paperId)
+      && ((!questionOk.has(qid) && !currentQuestion.has(qid)) || questionOk.get(qid) === true))
+    // 卷号被复用但没有当前关联时，必须有精确删除凭据才可视为旧来源。
+    || (sourceIndex.hasDeletedPair(paperId, qid) && !sourceIndex.hasActivePair(paperId, qid));
   const attemptOk = new Map<string, boolean>();
-  const deletedLink = (paperId: string, qid: string) =>
-    input.deletionRecords.some(record =>
-      record.paper_links.some(link => link.paper_id === paperId && link.qid === qid))
-    || addedDeletionRecords.some(record =>
-      record.paper_links.some(link => link.paper_id === paperId && link.qid === qid));
+  const deletedLink = (paperId: string, qid: string) => sourceIndex.hasDeletedPair(paperId, qid);
   // 只信任已通过校验的导回登记，被跳过的重复登记不作为依据。
-  const undoneListsAttempt = (paperId: string, attemptId: string) =>
-    input.undoneImports.some(item => item.paper_id === paperId && item.attempt_ids.includes(attemptId))
-    || addedUndoneImports.some(item => item.paper_id === paperId && item.attempt_ids.includes(attemptId));
+  const undoneListsAttempt = (paperId: string, attemptId: string) => sourceIndex.hasUndoneAttempt(paperId, attemptId);
   for (const attempt of input.backup.data.attempts) {
     const current = currentAttempt.get(attempt.attempt_id);
     if (current) {
@@ -556,20 +532,30 @@ export function planBackupImport(input: BackupImportInput): BackupImportPlan {
       const right = { ...attempt } as Record<string, unknown>;
       // 新备份行没有 tags 时，忽略当前行的 tags 再比较。
       if (!Array.isArray(attempt.tags)) { delete left.tags; delete right.tags; }
-      bump(counts, "attempts", same(left, right) ? "unchanged" : "conflicts");
+      const sameAttempt = same(left, right);
+      bump(counts, "attempts", sameAttempt ? "unchanged" : "conflicts");
+      if (!sameAttempt) {
+        conflictedAttemptIds.add(attempt.attempt_id);
+        conflictedQids.add(attempt.qid);
+      }
       continue;
     }
     const restoredOnly = removedSource(attempt.paper_id, attempt.qid)
-      && registeredSources.has(JSON.stringify([attempt.practice_id ?? null, attempt.paper_id, attempt.qid]));
-    // 撤销/删除登记的历史凭据与 active 独立，普通作答同样允许精确匹配
-    const recoveredOnly = !attempt.practice_id
-      && (deletedLink(attempt.paper_id, attempt.qid) || undoneListsAttempt(attempt.paper_id, attempt.attempt_id));
-    const ready = (questionOk.get(attempt.qid) === true && paperOk.get(attempt.paper_id) === true
-      && validLinks.has(JSON.stringify([attempt.paper_id, attempt.qid]))) || restoredOnly || recoveredOnly;
+      && sourceIndex.hasPracticeSource(attempt.practice_id ?? null, attempt.paper_id, attempt.qid);
+    // 撤销/删除/重练登记的历史凭据与 active 独立；重练登记也能解释已删卷的普通作答。
+    const recoveredOnly = deletedLink(attempt.paper_id, attempt.qid)
+      || undoneListsAttempt(attempt.paper_id, attempt.attempt_id);
+    // 指定了包卷的作答必须有对应精确包卷题登记。
+    const ready = ((questionOk.get(attempt.qid) === true && paperOk.get(attempt.paper_id) === true
+      && validLinks.has(JSON.stringify([attempt.paper_id, attempt.qid]))) || restoredOnly || recoveredOnly)
+      && (!attempt.practice_id
+        || sourceIndex.hasPracticeSource(attempt.practice_id, attempt.paper_id, attempt.qid));
     bump(counts, "attempts", ready ? "added" : "invalid");
     if (ready) {
       attemptOk.set(attempt.attempt_id, true);
       selection.attempts.push(attempt.attempt_id);
+    } else {
+      rejectedQids.add(attempt.qid);
     }
   }
 
@@ -584,13 +570,38 @@ export function planBackupImport(input: BackupImportInput): BackupImportPlan {
     messages.push(t("有 {count} 条作答找不到来源卷或删除记录，未导回，原备份文件仍保留这些记录", { count: unexplainedSource }));
   }
 
+  // 卡片判定移到作答之后：与备份作答共用同一套判据。
+  const currentCard = new Map(input.state.cards.map(item => [item.qid, item]));
+  const cardWrongCounts = new Map<string, number>();
+  for (const attempt of [...input.state.attempts,
+    ...input.backup.data.attempts.filter(item => attemptOk.get(item.attempt_id) === true)]) {
+    if (!attempt.is_correct) cardWrongCounts.set(attempt.qid, (cardWrongCounts.get(attempt.qid) || 0) + 1);
+  }
+  // 卡片被拒绝时，仅当错答数恰等于 lapses 才有效；删除快照卡过滤共用同一判断。
+  const cardUnsupported = (card: Card) => {
+    const wrong = cardWrongCounts.get(card.qid) || 0;
+    return wrong === 0 || wrong !== card.schedule.lapses;
+  };
+  for (const card of input.backup.data.cards) {
+    const current = currentCard.get(card.qid);
+    if (current) {
+      bump(counts, "cards", same(current, card) ? "unchanged" : "conflicts");
+      continue;
+    }
+    let value: Status = questionOk.get(card.qid) === true ? "added" : "invalid";
+    if (value === "added" && conflictedQids.has(card.qid)) value = "conflicts";
+    if (value === "added" && rejectedQids.has(card.qid) && cardUnsupported(card)) value = "invalid";
+    bump(counts, "cards", value);
+    if (value === "added") selection.cards.push(card.qid);
+  }
+
   const currentAttemptSet = new Set(currentAttempt.keys());
   const currentPaperIds = new Set(input.state.papers.map(item => item.id));
 
   // 已确认新增的删除记录去掉冲突题目的卡片。
   const recordsForPlan = addedDeletionRecords.map(record => ({
     ...record,
-    cards: record.cards.filter(card => !conflictedQids.has(card.qid)),
+    cards: record.cards.filter(card => !conflictedQids.has(card.qid) && (!rejectedQids.has(card.qid) || !cardUnsupported(card))),
   }));
 
   const currentPending = new Map(input.state.pending_reviews.map(item => [item.attempt_id, item]));
@@ -666,6 +677,34 @@ export function planBackupImport(input: BackupImportInput): BackupImportPlan {
     if (ready) selection.notes.push(note.id);
   }
 
+  const backupPaperById = new Map(input.backup.data.papers.map(p => [p.id, p]));
+  const backupNoteById = new Map((input.backup.data.knowledge.notes ?? []).map(n => [n.id, n]));
+  for (const asset of backupAssets.values()) {
+    let value = assetPlan.get(asset.path) ?? "invalid";
+    if (value === "added") {
+      if (asset.role === "paper" || asset.role === "notebook") {
+        const paper = backupPaperById.get(asset.owner_id);
+        const registered = asset.role === "paper" ? paper?.path : paper?.nb_path;
+        const pairOk = (["paper", "notebook"] as const).every(role => {
+          const status = assetStatusFor(backupAssets, assetPlan, role, asset.owner_id,
+            role === "paper" ? paper?.path : paper?.nb_path);
+          return status === "added" || status === "unchanged";
+        });
+        value = paperOk.get(asset.owner_id) === true && registered === asset.path && pairOk ? "added" : "invalid";
+      } else if (asset.role === "topic_note") {
+        const note = backupNoteById.get(asset.owner_id);
+        const known = !!note && (selection.notes.includes(note.id)
+          || (currentNote.get(note.id) !== undefined && same(currentNote.get(note.id), note)));
+        const noteStatus = assetStatusFor(backupAssets, assetPlan, "topic_note", asset.owner_id);
+        value = known && (noteStatus === "added" || noteStatus === "unchanged") ? "added" : "invalid";
+      } else {
+        value = "invalid";
+      }
+    }
+    bump(counts, "assets", value);
+    if (value === "added") selection.assets.push(asset.path);
+  }
+
   const currentCause = input.state.knowledge.causes;
   for (const [attemptId, causes] of Object.entries(input.backup.data.knowledge.causes)) {
     if (!Array.isArray(causes)) {
@@ -700,7 +739,8 @@ export function planBackupImport(input: BackupImportInput): BackupImportPlan {
     const statuses = pair.map(asset => assetStatus(input.files[asset.path], asset));
     const referencesReady = pack.items.every(item =>
       removedSource(item.paperId, item.qid)
-      || (questionOk.get(item.qid) === true && paperOk.get(item.paperId) === true));
+      || (questionOk.get(item.qid) === true && paperOk.get(item.paperId) === true
+        && sourceIndex.hasActivePair(item.paperId, item.qid)));
     let value: Status = current ? "unchanged" : "added";
     if ((current && !same(current, pack)) || statuses.includes("conflicts")) value = "conflicts";
     else if (!complete || (!historyOnly && (statuses.includes("invalid") || !referencesReady))) value = "invalid";
@@ -745,13 +785,13 @@ function assetStatusFor(
   assetPlan: Map<string, Status>,
   role: BackupAssetRole,
   ownerId: string,
+  path?: string,
 ): Status {
-  const paths = [...backupAssets.values()].filter(asset => asset.role === role && asset.owner_id === ownerId);
-  if (!paths.length) return "invalid";
-  const statuses = paths.map(asset => assetPlan.get(asset.path) ?? "invalid");
-  if (statuses.includes("conflicts")) return "conflicts";
-  if (statuses.includes("invalid")) return "invalid";
-  return statuses.includes("added") ? "added" : "unchanged";
+  const matches = [...backupAssets.values()].filter(asset => asset.role === role && asset.owner_id === ownerId);
+  if (matches.length !== 1) return "invalid";
+  const asset = matches[0];
+  if (path !== undefined && asset.path !== path) return "invalid";
+  return assetPlan.get(asset.path) ?? "invalid";
 }
 
 function linkKey(link: PaperLink): string {

@@ -1810,6 +1810,39 @@ test("完整备份往返、幂等预检、冲突不新增与过期提示", () =>
   assert.equal(isActionableBackupPlan(conflict), false);
   assert.deepEqual(conflict.selection.assets, []);
 
+  // S：作答被篡改指向另一个不存在的卷，随卷本缺失时拒绝作答且不接纳依赖的错因与错题卡。
+  const tampered = structuredClone(backup);
+  tampered.data.attempts[0].paper_id = "p_missing";
+  const rejected = planBackupImport({
+    state: emptyState(), packages: [], backup: tampered,
+    files: {}, deletionRecords: [], undoneImports: [],
+  });
+  assert.deepEqual(rejected.selection.attempts, []);
+  assert.equal(rejected.selection.causes.includes("a1"), false);
+  assert.deepEqual(rejected.selection.cards, []);
+
+  // R：预检目标原卷被另一份正文占用不能写，随卷本缺失时孤立随卷本不得写入。
+  const occupied = planBackupImport({
+    state: emptyState(), packages: [], backup,
+    files: { "papers/备份卷.md": "被占用的原卷" },
+    deletionRecords: [], undoneImports: [],
+  });
+  assert.equal(occupied.counts.papers.conflicts, 1);
+  assert.deepEqual(occupied.selection.assets, []);
+
+  // F：伪造随卷本所有者指向其他卷时，该资产被拒，卷不新增，资产无接纳。
+  const forged = structuredClone(backup);
+  forged.assets = forged.assets.map(item =>
+    item.role === "notebook" ? { ...item, owner_id: "p_other" } : item,
+  );
+  const orphan = planBackupImport({
+    state: emptyState(), packages: [], backup: forged,
+    files: {}, deletionRecords: [], undoneImports: [],
+  });
+  assert.equal(orphan.counts.papers.added, 0);
+  assert.equal(orphan.counts.assets.added, 0);
+  assert.deepEqual(orphan.selection.assets, []);
+
   const staleAt = new Date(Date.now() - 91 * 86400000).toISOString();
   const staleBackup = { ...structuredClone(backup), exported_at: staleAt };
   const stale = planBackupImport({ state: emptyState(), packages: [], backup: staleBackup, files: {}, deletionRecords: [], undoneImports: [] });

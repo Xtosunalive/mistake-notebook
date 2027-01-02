@@ -84,6 +84,42 @@ function duplicates<T>(rows: T[], key: (row: T) => string): string[] {
   return [...counts].filter(([, count]) => count > 1).map(([value]) => value);
 }
 
+export interface RestorationSourceIndexInput {
+  activePairs: ReadonlyArray<{ paper_id: string; qid: string }>;
+  deletionRecords?: readonly DeletedPaperRecord[];
+  undoneImports?: readonly UndoneImport[];
+  practicePackages?: readonly PracticePackage[];
+}
+
+// 只读来源索引：统一活跃卷题对、删除、撤销与重练登记的判定口径，
+// 供对账与备份恢复共用，避免两边各自维护一套判据。
+export function buildRestorationSourceIndex(input: RestorationSourceIndexInput) {
+  const pairKey = (paperId: string, qid: string) => JSON.stringify([paperId, qid]);
+  const activePairs = new Set(input.activePairs.map(link => pairKey(link.paper_id, link.qid)));
+  const deletedPairs = new Set(
+    (input.deletionRecords ?? []).flatMap(record =>
+      record.paper_links.map(link => pairKey(link.paper_id, link.qid))),
+  );
+  const undoneAttempts = new Set(
+    (input.undoneImports ?? []).flatMap(entry =>
+      entry.attempt_ids.map(id => pairKey(entry.paper_id, id))),
+  );
+  const practiceSources = new Set<string>();
+  for (const pack of input.practicePackages ?? []) {
+    for (const item of pack.items) {
+      practiceSources.add(JSON.stringify([pack.id, item.paperId, item.qid]));
+      practiceSources.add(JSON.stringify([null, item.paperId, item.qid]));
+    }
+  }
+  return {
+    hasActivePair: (paperId: string, qid: string) => activePairs.has(pairKey(paperId, qid)),
+    hasDeletedPair: (paperId: string, qid: string) => deletedPairs.has(pairKey(paperId, qid)),
+    hasUndoneAttempt: (paperId: string, attemptId: string) => undoneAttempts.has(pairKey(paperId, attemptId)),
+    hasPracticeSource: (practiceId: string | null, paperId: string, qid: string) =>
+      practiceSources.has(JSON.stringify([practiceId, paperId, qid])),
+  };
+}
+
 export function reconcileNotebookState(input: ReconciliationInput): ReconciliationReport {
   const { state } = input;
   const questionsById = new Map(state.questions.map(question => [question.qid, question]));
@@ -101,18 +137,12 @@ export function reconcileNotebookState(input: ReconciliationInput): Reconciliati
   const deletionRecords = input.deletionRecords ?? [];
   const undoneImports = input.undoneImports ?? [];
   const undoneAttemptIds = new Set<string>();
-  const historyLinkKeys = new Set(deletionRecords.flatMap(record => record.paper_links.map(link => `${link.paper_id}\u0000${link.qid}`)));
-  const undoneAttemptKeys = new Set(
-    undoneImports.flatMap(entry => entry.attempt_ids.map(id => `${entry.paper_id}\u0000${id}`)),
-  );
-  const linkKeys = new Set(validLinks.map(link => `${link.paper_id}\u0000${link.qid}`));
-  const practiceKeys = new Set<string>();
-  for (const pack of input.practicePackages) {
-    for (const item of pack.items) {
-      practiceKeys.add(JSON.stringify([pack.id, item.paperId, item.qid]));
-      practiceKeys.add(JSON.stringify([null, item.paperId, item.qid]));
-    }
-  }
+  const sourceIndex = buildRestorationSourceIndex({
+    activePairs: validLinks,
+    deletionRecords,
+    undoneImports,
+    practicePackages: input.practicePackages,
+  });
   const validAttemptIds = new Set<string>();
   const historyAttempts: typeof state.attempts = [];
   const orphanAttempts: typeof state.attempts = [];
@@ -122,18 +152,17 @@ export function reconcileNotebookState(input: ReconciliationInput): Reconciliati
       continue;
     }
     validAttemptIds.add(attempt.attempt_id);
-    const linkKey = `${attempt.paper_id}\u0000${attempt.qid}`;
-    const wasUndone = undoneAttemptKeys.has(`${attempt.paper_id}\u0000${attempt.attempt_id}`);
+    const wasUndone = sourceIndex.hasUndoneAttempt(attempt.paper_id, attempt.attempt_id);
     if (wasUndone) {
       undoneAttemptIds.add(attempt.attempt_id);
     }
-    const practiceOk = practiceKeys.has(JSON.stringify([attempt.practice_id ?? null, attempt.paper_id, attempt.qid]));
+    const practiceOk = sourceIndex.hasPracticeSource(attempt.practice_id ?? null, attempt.paper_id, attempt.qid);
     if (attempt.practice_id && !practiceOk) {
       orphanAttempts.push(attempt);
       continue;
     }
-    if (linkKeys.has(linkKey)) continue;
-    if (historyLinkKeys.has(linkKey) || wasUndone || practiceOk) {
+    if (sourceIndex.hasActivePair(attempt.paper_id, attempt.qid)) continue;
+    if (sourceIndex.hasDeletedPair(attempt.paper_id, attempt.qid) || wasUndone || practiceOk) {
       historyAttempts.push(attempt);
     } else {
       orphanAttempts.push(attempt);
@@ -164,7 +193,7 @@ export function reconcileNotebookState(input: ReconciliationInput): Reconciliati
   // 撤销导入的作答不算错；但备份恢复后卡片会重新包含它们，此时按含有效链接的口径也接受。
   const wrongCounts = countWrong(state.attempts.filter(attempt => !undoneAttemptIds.has(attempt.attempt_id)));
   const wrongCountsWithLinks = countWrong(state.attempts.filter(attempt =>
-    !undoneAttemptIds.has(attempt.attempt_id) || linkKeys.has(`${attempt.paper_id}\u0000${attempt.qid}`)));
+    !undoneAttemptIds.has(attempt.attempt_id) || sourceIndex.hasActivePair(attempt.paper_id, attempt.qid)));
   const scheduleMismatches = state.cards.filter(card =>
     !matches(wrongCounts, card) && !matches(wrongCountsWithLinks, card));
   const expectedDaily = rebuildDailyLog(state.attempts);

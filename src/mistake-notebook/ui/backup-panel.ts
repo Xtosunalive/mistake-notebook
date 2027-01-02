@@ -225,6 +225,8 @@ export class BackupPanel {
 
   private confirmImport(): void {
     if (this.busy || !this.plan || !isActionableBackupPlan(this.plan)) return;
+    const confirmedPlan = this.plan;
+    const raw = this.raw;
     const totals = this.safeTotals(this.plan);
     new ConfirmActionModal(
       this.app,
@@ -236,7 +238,7 @@ export class BackupPanel {
       }),
       "导回备份",
       async () => {
-        await this.importRaw();
+        await this.importRaw(raw, confirmedPlan);
       },
       true,
     ).open();
@@ -250,12 +252,12 @@ export class BackupPanel {
     };
   }
 
-  private async importRaw(): Promise<void> {
-    if (this.busy || !this.raw) return;
+  private async importRaw(raw: string, confirmed: BackupImportPlan): Promise<void> {
+    if (this.busy || !raw || confirmed !== this.plan || raw !== this.raw) return;
     this.busy = "import";
     this.sync();
     try {
-      this.importResult = await this.store.importBackup(this.raw);
+      this.importResult = await this.store.importBackup(raw, confirmed);
       this.clearImport();
       new Notice(t("已导回备份：{added} 条数据，{assets} 个资产", {
         added: this.importResult.added,
@@ -266,6 +268,11 @@ export class BackupPanel {
       const message = error instanceof Error ? error.message : String(error);
       this.error = message;
       new Notice(t("备份导回失败：{error}", { error: message }), 9000);
+      // 预检证据过期或导入失败：清除旧可执行计划，保留原输入并重新预检展示最新差异，不自动导入。
+      this.plan = null;
+      this.busy = null;
+      await this.previewRaw();
+      if (!this.error) this.error = message;
     } finally {
       this.busy = null;
       this.sync();

@@ -4708,6 +4708,70 @@ test("R13z: 撤销导入后在同一路径重新导入相同草稿必须成功�
   assert.equal(store.snapshot.papers.length, 0);
 });
 
+async function runR15P(mode, share, missing) {
+  const v = await memoryVault();
+  if (share) await v.store.importPaper("乙", [{ ...question, student_answer: "" }]);
+  const draft = await v.store.createPaperDraft("甲");
+  const { paper } = await v.store.importPaper("甲", [question], draft.path, await v.adapter.read(draft.path));
+  const qid = v.store.snapshot.questions[0].qid;
+  const facts = [structuredClone(v.store.snapshot.attempts[0])];
+  const pack = await v.store.createPracticePackage("甲", [{ qid, paperId: paper.id }], v.store.dataFolder);
+  await submitPractice(v.store, pack, [{ qid, answer: "am" }], v.store.dataFolder);
+  facts.push(structuredClone(v.store.snapshot.attempts.at(-1)));
+  const nb = v.store.snapshot.papers.find(p => p.id === paper.id).nb_path;
+  await v.adapter.remove(draft.path);
+  await v.store.removeDeletedPaper(draft.path, paper.id, "2.12.0");
+  await v.adapter.remove(nb);
+  const reQ = mode === "none" ? null
+    : mode === "same-wrong" ? { ...question, student_answer: "is" }
+    : { ...question, stem: "He ___ there.", answer: "is", student_answer: mode === "other-wrong" ? "are" : "" };
+  if (reQ) {
+    const draft2 = await v.store.createPaperDraft("甲");
+    const re = await v.store.importPaper("甲", [reQ], draft2.path, await v.adapter.read(draft2.path));
+    assert.equal(re.paper.id, paper.id);
+    if (reQ.student_answer !== "") facts.push(structuredClone(v.store.snapshot.attempts.at(-1)));
+  }
+  if (missing) await v.adapter.remove(pack.studentPath);
+  const src = await v.open();
+  assert.deepEqual(src.snapshot.attempts, facts);
+  const refs = src.snapshot.attempts.filter(a => a.practice_id).map(a => [a.practice_id, a.qid]);
+  assert.deepEqual(refs, [[pack.id, qid]]);
+  const report = await src.reconcile();
+  assert.equal(report.practice.recorded, 1);
+  let backup = await src.createBackup("2.12.0");
+  assert.deepEqual(backup.data.attempts, facts);
+  const paperIds = backup.data.papers.map(p => p.id);
+  for (let round = 0; round < 2; round++) {
+    const target = await memoryVault();
+    const raw = JSON.stringify(backup);
+    const plan = await target.store.previewBackupImport(raw);
+    assert.equal(plan.valid, true, plan.error);
+    assert.deepEqual(plan.selection.attempts, facts.map(a => a.attempt_id));
+    await target.store.importBackup(raw);
+    const reopened = await target.open();
+    assert.deepEqual(reopened.snapshot.attempts, facts);
+    const rr = await reopened.reconcile();
+    assert.deepEqual(rr.issues, report.issues);
+    assert.equal(rr.practice.recorded, 1);
+    const again = await reopened.importBackup(raw);
+    assert.equal(again.added, 0);
+    assert.equal(again.assetsCreated, 0);
+    const prevAssets = structuredClone(backup.assets);
+    backup = await reopened.createBackup("2.12.0");
+    assert.deepEqual(backup.assets, prevAssets);
+  }
+  assert.deepEqual(backup.data.attempts, facts);
+  assert.deepEqual(backup.data.papers.map(p => p.id), paperIds);
+}
+for (const mode of ["none", "same-wrong", "other-wrong", "other-blank"]) {
+  for (const share of [false, true]) {
+    for (const missing of [false, true]) {
+      test(`R15P: 重练删除后重导 mode=${mode} share=${share} missing=${missing} 经共享与两轮空库迁移保持一致`, async () => {
+        await runR15P(mode, share, missing);
+      });
+    }
+  }
+}
 test("R14L: 时钟回拨后新增正确作答仍阻止撤销", async () => {
   const vault = await memoryVault();
   const { paper } = await vault.store.importPaper("甲", [{ ...question, student_answer: "" }]);
@@ -4819,6 +4883,54 @@ test("d R14J1 备份中找不到来源的作答预检提示且不导回", async 
   assert.equal(again.added, 0);
   assert.equal(again.assetsCreated, 0);
   assert.equal(target.store.snapshot.attempts.length, 1);
+});
+
+test("R15S 挂错卷的错答整体拒收，错因错挂不影响合法数据", async () => {
+  const vault = await memoryVault();
+  await vault.store.importPaper("卷一", [{ ...question, tags: ["语法", "错因/审题"] }]);
+  await vault.store.importPaper("卷二", [{ ...question, stem: "You ___ there.", answer: "are", student_answer: "" }]);
+  assert.equal(vault.store.snapshot.attempts.length, 1);
+  assert.equal(vault.store.snapshot.cards.length, 1);
+  assert.equal(Object.keys(vault.store.snapshot.knowledge.causes).length, 1);
+  const good = await vault.store.createBackup("2.12.0");
+
+  const ctrl = await memoryVault();
+  const ctrlRes = await ctrl.store.importBackup(JSON.stringify(good));
+  assert.ok(ctrlRes.added > 0);
+  assert.deepEqual(ctrl.store.snapshot.cards, good.data.cards);
+
+  const bad = structuredClone(good);
+  bad.data.attempts[0].paper_id = bad.data.papers.find(p => p.id !== bad.data.attempts[0].paper_id).id;
+  const target = await memoryVault();
+  const plan = await target.store.previewBackupImport(JSON.stringify(bad));
+  assert.equal(plan.counts.attempts.invalid, 1);
+  assert.equal(plan.counts.cards.invalid, 1);
+  assert.equal(plan.counts.causes.invalid, 1);
+  assert.equal(plan.counts.cards.added, 0);
+  assert.equal(plan.counts.causes.added, 0);
+  await target.store.importBackup(JSON.stringify(bad));
+  const reopened = await target.open();
+  assert.equal(reopened.snapshot.attempts.length, 0);
+  assert.equal(reopened.snapshot.cards.length, 0);
+  assert.equal(Object.keys(reopened.snapshot.knowledge.causes).length, 0);
+  assert.deepEqual(reopened.snapshot.daily_log, {});
+  assert.equal((await reopened.reconcile()).issues.filter(i => i.key === "schedule_mismatches").length, 0);
+
+  const again = await reopened.importBackup(JSON.stringify(good));
+  assert.equal(reopened.snapshot.cards.length, 1);
+  assert.ok(again.added > 0);
+
+  const variant = structuredClone(good);
+  const orig = variant.data.attempts[0];
+  variant.data.attempts.push({ ...orig, attempt_id: orig.attempt_id + "-x", paper_id: variant.data.papers.find(p => p.id !== orig.paper_id).id });
+  const vTarget = await memoryVault();
+  const vPlan = await vTarget.store.previewBackupImport(JSON.stringify(variant));
+  assert.equal(vPlan.counts.attempts.invalid, 1);
+  await vTarget.store.importBackup(JSON.stringify(variant));
+  assert.equal(vTarget.store.snapshot.attempts.length, 1);
+  assert.equal(vTarget.store.snapshot.cards.length, 1);
+  const vReopen = await vTarget.open();
+  assert.deepEqual((await vReopen.reconcile()).issues, []);
 });
 
 test("d R14J2 挂错卷的作答不被认作合法历史", async () => {
@@ -4940,6 +5052,178 @@ test("R14N: 同路径重导空白卷允许撤销，后续新增作答则阻断",
 
   const reopened = await v.open();
   assert.equal(reopened.snapshot.attempts.length, 2);
+});
+
+test("R15R: 空目标库预检通过后外部笔记占位，导入必须拒绝且文件不变", async () => {
+  const src = await withOneMistake();
+  const backup = await src.store.createBackup();
+  const raw = JSON.stringify(backup);
+  const target = await memoryVault();
+  const plan = await target.store.previewBackupImport(raw);
+  assert.equal(plan.valid, true);
+  await target.adapter.write(src.paper.path, "# 外部笔记");
+  const copy = new Map(target.files);
+  await assert.rejects(() => target.store.importBackup(raw, plan));
+  assert.deepEqual(new Map(target.files), copy);
+});
+
+test("R15Q: 预检通过后篡改备份正文使计划失效，导入必须拒绝且零md残留", async () => {
+  const src = await withOneMistake();
+  const backup = await src.store.createBackup();
+  const raw = JSON.stringify(backup);
+  const target = await memoryVault();
+  const plan = await target.store.previewBackupImport(raw);
+  backup.assets[0].content += "x";
+  await assert.rejects(() => target.store.importBackup(JSON.stringify(backup), plan));
+  assert.equal([...target.files.keys()].filter(p => p.endsWith(".md")).length, 0);
+});
+
+test("R15R2: 篡改随卷本/原卷/登记路径后导回必须拒绝且不写任何md", async () => {
+  const src = await withOneMistake();
+  const backup = await src.store.createBackup();
+  const paperAsset = backup.assets.find(a => a.role === "paper");
+  const volAsset = backup.assets.find(a => a.role === "notebook");
+  assert.ok(paperAsset && volAsset);
+  const cases = [];
+  {
+    const b = structuredClone(backup);
+    b.assets.find(a => a.role === "notebook").content = "# 普通笔记";
+    cases.push(b);
+  }
+  {
+    const b = structuredClone(backup);
+    b.assets.find(a => a.role === "paper").content = volAsset.content;
+    cases.push(b);
+  }
+  {
+    const b = structuredClone(backup);
+    b.data.papers[0].nb_path = ".obsidian/other.md";
+    b.assets.find(a => a.role === "notebook").path = b.data.papers[0].nb_path;
+    cases.push(b);
+  }
+  for (const mut of cases) {
+    const target = await memoryVault();
+    const before = target.store.snapshot;
+    await assert.rejects(target.store.importBackup(JSON.stringify(mut)));
+    assert.equal([...target.files.keys()].filter(p => p.endsWith(".md")).length, 0);
+    assert.deepEqual(target.store.snapshot, before);
+  }
+});
+
+test("R15Q2: 日志改名后快照可重放一致，篡改日志登记路径必须拒绝零残留", async () => {
+  const src = await withOneMistake();
+  const qid = src.store.snapshot.questions[0].qid;
+  await src.store.createTopicNote("语法", "# 语法");
+  await src.store.createPracticePackage("卷一", [{ qid, paperId: src.paper.id }], src.store.dataFolder);
+  await src.store.completeRound();
+  const backup = await src.store.createBackup();
+  assert.equal(backup.assets.length, 5);
+  assert.ok(backup.assets.every(a => a.content));
+  const raw = JSON.stringify(backup);
+  const target = await memoryVault();
+  const journal = journalFile(target.store);
+  let snapshot = null;
+  const rename = target.adapter.rename.bind(target.adapter);
+  target.adapter.rename = async (from, to) => {
+    const r = await rename(from, to);
+    if (to === journal) snapshot = new Map(target.files);
+    return r;
+  };
+  await target.store.importBackup(raw);
+  assert.ok(snapshot);
+  const replay = await memoryVault();
+  replay.files.clear();
+  for (const [k, v] of snapshot) replay.files.set(k, v);
+  const s1 = await replay.open();
+  assert.ok(s1);
+  const s2 = await replay.open();
+  assert.ok(s2);
+  const again = await s2.createBackup("2.12.0");
+  assert.deepEqual(again.data, backup.data);
+  assert.deepEqual(again.assets, backup.assets);
+  const evil = await memoryVault();
+  evil.files.clear();
+  for (const [k, v] of snapshot) evil.files.set(k, v);
+  const tampered = JSON.parse(evil.files.get(journal));
+  tampered.files[0].path = "外部.md";
+  evil.files.set(journal, JSON.stringify(tampered));
+  await assert.rejects(evil.open());
+  assert.equal([...evil.files.keys()].filter(p => p.endsWith(".md")).length, 0);
+  assert.ok(evil.files.has(journal));
+});
+
+test("R15Q: 写journalTmp之前抛错无残留md", async () => {
+  const src = await withOneMistake();
+  const backup = await src.store.createBackup();
+  const raw = JSON.stringify(backup);
+  const target = await memoryVault();
+  const original = target.adapter.write.bind(target.adapter);
+  const tmpPath = journalTmp(target.store);
+  target.adapter.write = async (path, text) => {
+    if (path === tmpPath) throw new Error("写入中断");
+    return original(path, text);
+  };
+  await assert.rejects(() => target.store.importBackup(raw));
+  assert.ok(![...target.files.keys()].some(p => p.endsWith(".md")));
+});
+
+test("R15Q: 步骤快照可独立还原为一致状态并拒绝外部占位", async () => {
+  const src = await withOneMistake();
+  const backup = await src.store.createBackup();
+  const raw = JSON.stringify(backup);
+  const target = await memoryVault();
+  const snapshots = [];
+  for (const name of [...mutatingNames, "mkdir"]) {
+    const original = target.adapter[name].bind(target.adapter);
+    target.adapter[name] = async (...args) => {
+      snapshots.push(new Map(target.files));
+      const result = await original(...args);
+      snapshots.push(new Map(target.files));
+      return result;
+    };
+  }
+  const plan = await target.store.previewBackupImport(raw);
+  await target.store.importBackup(raw, plan);
+  const empty = await memoryVault();
+  const restore = async snap => {
+    const ctx = await memoryVault();
+    ctx.files.clear();
+    for (const [k, v] of snap) ctx.files.set(k, v);
+    return ctx;
+  };
+  for (const image of snapshots) {
+    const ctx = await restore(image);
+    let previous;
+    for (let i = 0; i < 2; i++) {
+      const store = await ctx.open();
+      const expected = store.snapshot.papers.length ? src.store.snapshot : empty.store.snapshot;
+      assert.deepEqual(store.snapshot.papers, expected.papers);
+      assert.deepEqual(store.snapshot.questions, expected.questions);
+      assert.deepEqual(store.snapshot.cards, expected.cards);
+      assert.deepEqual(store.snapshot.paper_links, expected.paper_links);
+      assert.deepEqual(store.snapshot.attempts, expected.attempts);
+      assert.deepEqual(store.snapshot.daily_log, expected.daily_log);
+      const md = new Map([...ctx.files].filter(([p]) => p.endsWith(".md")));
+      assert.deepEqual(
+        md,
+        store.snapshot.papers.length
+          ? new Map(backup.assets.map(a => [a.path, a.content]))
+          : new Map(),
+      );
+      assert.ok(!ctx.files.has(journalFile(store)));
+      if (previous) assert.deepEqual(store.snapshot, previous);
+      previous = store.snapshot;
+    }
+  }
+  const snap = snapshots.find(
+    s => s.has(journalFile(target.store)) && ![...s.keys()].some(p => p.endsWith(".md")),
+  );
+  assert.ok(snap, "缺少含正式journalFile且无md的快照");
+  const ctx = await restore(snap);
+  await ctx.adapter.write(src.paper.path, "外部占位");
+  await assert.rejects(() => ctx.open());
+  assert.equal(ctx.files.get(src.paper.path), "外部占位");
+  assert.ok(ctx.files.has(journalFile(ctx.store)));
 });
 
 test("R14O: 同路径同日重导两批，先导入的 record 失效后阻断撤销", async () => {
