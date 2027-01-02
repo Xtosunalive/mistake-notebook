@@ -3,25 +3,49 @@ import { t, type MessageKey } from "../i18n";
 import type { NotebookState } from "../types";
 import { hash16, stripBom } from "../utils";
 
-const tables = ["questions", "paper_links", "cards", "papers", "config", "daily_log", "knowledge", "pending_reviews"] as const;
+export const tables = ["questions", "paper_links", "cards", "papers", "config", "daily_log", "knowledge", "pending_reviews"] as const;
 type Table = typeof tables[number];
 const EXTRA_TABLES = ["practice_packages", "deletion_registry", "import_registry"] as const;
 type ExtraTable = typeof EXTRA_TABLES[number];
+export const STREAMS = ["attempts", "rounds"] as const;
+type Stream = typeof STREAMS[number];
+
 interface Append {
-  name: "attempts" | "rounds";
+  name: Stream;
   offset: number;
   prefixHash: string;
   text: string;
 }
 
+export interface FileAction { path: string; before: string; content: string | null }
+
+export type Extra = { name: ExtraTable; before: string; text: string; generated_at?: string };
+
 export interface PendingSave {
+  version?: 2;
   writes: Partial<Record<Table, string>>;
   before: Partial<Record<Table, string>>;
+  /** 旧日志（无 version）字段 */
   append?: Append;
+  extra?: Extra;
+  /** version 2 日志字段 */
+  appends?: Append[];
+  extras?: Extra[];
+  files?: FileAction[];
+  importId?: string;
   notebooks: string[];
   source?: { paperId: string; original: string | null };
-  extra?: { name: ExtraTable; before: string; text: string; generated_at?: string };
   generatedAt?: string;
+}
+
+function pendingAppends(pending: PendingSave): Append[] {
+  if (pending.version === undefined) return pending.append ? [pending.append] : [];
+  return pending.appends ?? [];
+}
+
+function pendingExtras(pending: PendingSave): Extra[] {
+  if (pending.version === undefined) return pending.extra ? [pending.extra] : [];
+  return pending.extras ?? [];
 }
 
 export type SaveStatus = "saved" | "recovering";
@@ -29,8 +53,7 @@ export type SaveStatus = "saved" | "recovering";
 export interface SaveReceipt {
   status: SaveStatus;
   changedTables: string[];
-  appendName?: "attempts" | "rounds";
-  appendedRecords: number;
+  appends: { name: Stream; count: number }[];
   notebooks: number;
   source: boolean;
 }
@@ -51,16 +74,17 @@ const EXTRA_TABLE_LABELS: Record<ExtraTable, MessageKey> = {
   import_registry: "导入撤销登记",
 };
 
+function countLines(text: string): number {
+  return text.split(/\r\n?|\n/).filter(line => line.trim()).length;
+}
+
 export function saveReceipt(pending: PendingSave, status: SaveStatus): SaveReceipt {
   const changedTables = Object.keys(pending.writes).map(key => t(TABLE_LABELS[key as Table]));
-  if (pending.extra) changedTables.push(t(EXTRA_TABLE_LABELS[pending.extra.name]));
+  for (const extra of pendingExtras(pending)) changedTables.push(t(EXTRA_TABLE_LABELS[extra.name]));
   return {
     status,
     changedTables,
-    appendName: pending.append?.name,
-    appendedRecords: pending.append
-      ? pending.append.text.split(/\r\n?|\n/).filter(line => line.trim()).length
-      : 0,
+    appends: pendingAppends(pending).map(entry => ({ name: entry.name, count: countLines(entry.text) })),
     notebooks: pending.notebooks.length,
     source: Boolean(pending.source),
   };
@@ -69,8 +93,10 @@ export function saveReceipt(pending: PendingSave, status: SaveStatus): SaveRecei
 export function describeSaveReceipt(receipt: SaveReceipt): string {
   const parts: string[] = [];
   if (receipt.changedTables.length) parts.push(t("写入 {tables}", { tables: receipt.changedTables.join(t("、")) }));
-  if (receipt.appendName === "attempts") parts.push(t("追加 {count} 条作答", { count: receipt.appendedRecords }));
-  if (receipt.appendName === "rounds") parts.push(t("追加 {count} 条轮次", { count: receipt.appendedRecords }));
+  for (const entry of receipt.appends) {
+    if (entry.name === "attempts") parts.push(t("追加 {count} 条作答", { count: entry.count }));
+    if (entry.name === "rounds") parts.push(t("追加 {count} 条轮次", { count: entry.count }));
+  }
   if (receipt.notebooks) parts.push(t("同步 {count} 篇随卷错题本", { count: receipt.notebooks }));
   if (receipt.source) parts.push(t("同步原卷"));
   return parts.length ? parts.join(t("；")) : t("写入登记数据");
@@ -101,23 +127,47 @@ export async function writeAtomic(adapter: DataAdapter, path: string, text: stri
 /** JSON 和笔记均可重放。流水先追加，恢复时只补未写完的后缀。 */
 export class VaultTransaction {
   private readonly journal: string;
+  private readonly stashFolder: string;
+  private readonly versions: Map<string, string>;
   private appendComplete = false;
 
-  constructor(private adapter: DataAdapter, private folder: string) {
+  constructor(private adapter: DataAdapter, private folder: string, versions: Map<string, string>) {
     this.journal = folder + "/pending-save.json";
+    this.stashFolder = folder + "/pending-stash";
+    this.versions = versions;
+  }
+
+  private async readCurrent(path: string): Promise<string> {
+    return await this.adapter.exists(path) ? await this.adapter.read(path) : "";
+  }
+
+  private async verifyVersions(): Promise<void> {
+    for (const [name, hash] of this.versions) {
+      const path = this.folder + "/" + name + "." + (STREAMS.includes(name as Stream) ? "jsonl" : "json");
+      if (hash16(await this.readCurrent(path)) !== hash) {
+        throw new Error(t("数据已被其他操作更新，请刷新后重试"));
+      }
+    }
   }
 
   async prepare(
-    before: NotebookState, after: NotebookState, notebooks: string[], source?: PendingSave["source"],
-    extra?: PendingSave["extra"], beforeAppend?: () => Promise<void>,
+    before: NotebookState, after: NotebookState, options: {
+      notebooks: string[]; source?: PendingSave["source"];
+      extras?: Extra[]; files?: FileAction[]; importId?: string; beforePublish?: () => Promise<void>;
+    },
   ): Promise<PendingSave> {
+    const { notebooks, source, extras, files, importId, beforePublish } = options;
     const pending: PendingSave = {
+      version: 2,
       writes: {},
       before: {},
       notebooks,
       source,
-      extra,
-      generatedAt: extra?.generated_at,
+      appends: [],
+      extras,
+      files,
+      importId,
+      generatedAt: extras?.find(entry => entry.generated_at)?.generated_at,
     };
     for (const key of tables) {
       if (before[key] === after[key]) continue;
@@ -126,25 +176,48 @@ export class VaultTransaction {
       pending.writes[key] = text + "\n";
       pending.before[key] = hash16(await this.adapter.read(this.folder + "/" + key + ".json"));
     }
-    for (const name of ["attempts", "rounds"] as const) {
+    const appends: Append[] = [];
+    for (const name of STREAMS) {
       const rows = after[name].slice(before[name].length);
       if (!rows.length) continue;
       const raw = await this.adapter.read(this.folder + "/" + name + ".jsonl");
       const separator = stripBom(raw) && !/[\r\n]$/.test(raw) ? "\n" : "";
       const text = separator + rows.map(row => JSON.stringify(row)).join("\n") + "\n";
-      pending.append = { name, offset: raw.length, prefixHash: hash16(raw), text };
+      appends.push({ name, offset: raw.length, prefixHash: hash16(raw), text });
     }
+    pending.appends = appends;
     if (await this.adapter.exists(this.journal)) throw new Error(t("请先刷新，完成上一次保存"));
-    await writeAtomic(this.adapter, this.journal, JSON.stringify(pending), beforeAppend);
-    if (pending.append) {
-      const { name, offset, text } = pending.append;
-      const path = this.folder + "/" + name + ".jsonl";
+    const temporary = this.journal + ".tmp";
+    try {
+      await this.adapter.write(temporary, JSON.stringify(pending));
+      if (beforePublish) await beforePublish();
+      await this.verifyVersions();
+      for (const extra of pendingExtras(pending)) {
+        if (extra.before !== hash16(await this.readCurrent(this.folder + "/" + extra.name + ".json"))) {
+          throw new Error(t("数据已被其他操作更新，请刷新后重试"));
+        }
+      }
+      for (const action of files ?? []) {
+        if (action.before !== hash16(await this.readCurrent(action.path))) {
+          throw new Error(t("数据已被其他操作更新，请刷新后重试"));
+        }
+      }
+      if (await this.adapter.exists(this.journal)) throw new Error(t("请先刷新，完成上一次保存"));
+      await this.adapter.rename(temporary, this.journal);
+    } catch (error) {
+      await this.adapter.remove(temporary).catch(() => undefined);
+      throw error;
+    }
+    const first = pendingAppends(pending)[0];
+    if (first) {
+      const path = this.folder + "/" + first.name + ".jsonl";
       try {
-        await this.adapter.append(path, text);
+        await this.adapter.append(path, first.text);
         this.appendComplete = true;
+        this.versions.set(first.name, hash16(await this.adapter.read(path)));
       } catch (error) {
         // 一旦开始写入就保留原流水 ID，按已写长度补齐后缀。
-        if ((await this.adapter.read(path)).length === offset) {
+        if ((await this.adapter.read(path)).length === first.offset) {
           await this.clear();
           throw error;
         }
@@ -153,34 +226,88 @@ export class VaultTransaction {
     return pending;
   }
 
+  private async checkAppend(entry: Append): Promise<void> {
+    const path = this.folder + "/" + entry.name + ".jsonl";
+    const raw = await this.readCurrent(path);
+    if (raw.length < entry.offset || hash16(raw.slice(0, entry.offset)) !== entry.prefixHash
+      || !entry.text.startsWith(raw.slice(entry.offset))) {
+      throw new Error(t("{path} 已被其他操作修改，请核对后恢复", { path }));
+    }
+  }
+
   private async finishAppend(entry: Append): Promise<void> {
-    if (entry.name !== "attempts" && entry.name !== "rounds") throw new Error(t("无法识别记录类型"));
+    await this.checkAppend(entry);
     const path = this.folder + "/" + entry.name + ".jsonl";
     const raw = await this.adapter.read(path);
     const suffix = raw.slice(entry.offset);
-    if (raw.length < entry.offset || hash16(raw.slice(0, entry.offset)) !== entry.prefixHash || !entry.text.startsWith(suffix)) {
-      throw new Error(t("{path} 已被其他操作修改，请核对后恢复", { path }));
-    }
     if (suffix.length < entry.text.length) await this.adapter.append(path, entry.text.slice(suffix.length));
     this.appendComplete = true;
+    this.versions.set(entry.name, hash16(raw.slice(0, entry.offset) + entry.text));
   }
 
-  async recover(): Promise<PendingSave | null> {
+  private stashPath(pending: PendingSave, index: number): string {
+    return `${this.stashFolder}/${pending.importId}-${index}.md`;
+  }
+
+  private async needsFileAction(action: FileAction, stash: string): Promise<boolean> {
+    if (action.content === null) {
+      // 该移除已执行过时保留现状，避免覆盖用户稍后的修改。
+      if (await this.adapter.exists(stash)) return false;
+      if (!(await this.adapter.exists(action.path))) return false;
+      if (hash16(await this.adapter.read(action.path)) !== action.before) {
+        throw new Error(t("{path} 已被其他操作修改，请核对后恢复", { path: action.path }));
+      }
+      return true;
+    }
+    const current = await this.adapter.exists(action.path) ? await this.adapter.read(action.path) : null;
+    if (current === action.content) return false;
+    if (current === null || hash16(current) !== action.before) {
+      throw new Error(t("{path} 已被其他操作修改，请核对后恢复", { path: action.path }));
+    }
+    return true;
+  }
+
+  private async applyFileAction(action: FileAction, stash: string): Promise<void> {
+    if (!(await this.needsFileAction(action, stash))) return;
+    if (action.content === null) {
+      if (!(await this.adapter.exists(this.stashFolder))) await this.adapter.mkdir(this.stashFolder);
+      await this.adapter.rename(action.path, stash);
+      return;
+    }
+    await writeAtomic(this.adapter, action.path, action.content);
+  }
+
+  async recover(authorize?: (pending: PendingSave) => Promise<void>): Promise<PendingSave | null> {
     if (!(await this.adapter.exists(this.journal))) return null;
     const pending: PendingSave = JSON.parse(stripBom(await this.adapter.read(this.journal)));
-    // 恢复前逐表核对，跳过已完成的步骤，避免回滚同步工具或用户稍后的修改。
+    if (pending.version !== undefined && pending.version !== 2) throw new Error(t("无法识别记录类型"));
+    if (pending.files && pending.version !== 2) throw new Error(t("无法识别记录类型"));
+    const appends = pendingAppends(pending);
+    for (const entry of appends) {
+      if (!STREAMS.includes(entry.name)) throw new Error(t("无法识别记录类型"));
+    }
+    for (const extra of pendingExtras(pending)) {
+      if (!EXTRA_TABLES.includes(extra.name)) throw new Error(t("无法识别记录类型"));
+    }
+    if (pending.files?.length) await authorize?.(pending);
+    // 恢复前整体核对，全部通过后才开始写入，跳过已完成的步骤。
+    for (const entry of appends) await this.checkAppend(entry);
+    for (const [index, action] of (pending.files ?? []).entries()) {
+      await this.needsFileAction(action, this.stashPath(pending, index));
+    }
     for (const key of tables) {
       const text = pending.writes[key];
       if (text === undefined) continue;
       const path = this.folder + "/" + key + ".json";
       const current = await this.adapter.read(path);
-      if (current === text) delete pending.writes[key];
-      else if (hash16(current) !== pending.before[key]) throw new Error(t("{path} 已被其他操作修改，请核对后恢复", { path }));
+      if (current !== text && hash16(current) !== pending.before[key]) {
+        throw new Error(t("{path} 已被其他操作修改，请核对后恢复", { path }));
+      }
     }
-    if (pending.extra) {
-      const path = this.folder + "/" + pending.extra.name + ".json";
-      const current = await this.adapter.exists(path) ? await this.adapter.read(path) : "";
-      if (current !== pending.extra.text && hash16(current) !== pending.extra.before) {
+    for (const extra of pendingExtras(pending)) {
+      const path = this.folder + "/" + extra.name + ".json";
+      const current = await this.readCurrent(path);
+      if (current !== extra.text && hash16(current) !== extra.before) {
         throw new Error(t("{path} 已被其他操作修改，请核对后恢复", { path }));
       }
     }
@@ -189,16 +316,27 @@ export class VaultTransaction {
   }
 
   async writeTables(pending: PendingSave): Promise<void> {
-    if (pending.append && !this.appendComplete) await this.finishAppend(pending.append);
+    for (const entry of pendingAppends(pending)) await this.finishAppend(entry);
+    for (const [index, action] of (pending.files ?? []).entries()) {
+      await this.applyFileAction(action, this.stashPath(pending, index));
+    }
     for (const key of tables) {
       const text = pending.writes[key];
-      if (text !== undefined) await writeAtomic(this.adapter, this.folder + "/" + key + ".json", text);
+      if (text !== undefined) {
+        await writeAtomic(this.adapter, this.folder + "/" + key + ".json", text);
+        this.versions.set(key, hash16(text));
+      }
     }
-    if (pending.extra) await writeAtomic(this.adapter, this.folder + "/" + pending.extra.name + ".json", pending.extra.text);
+    for (const extra of pendingExtras(pending)) {
+      await writeAtomic(this.adapter, this.folder + "/" + extra.name + ".json", extra.text);
+    }
   }
 
-  clear(): Promise<void> {
-    return this.adapter.remove(this.journal);
+  async clear(pending?: PendingSave): Promise<void> {
+    await this.adapter.remove(this.journal);
+    for (const [index] of (pending?.files ?? []).entries()) {
+      await this.adapter.remove(this.stashPath(pending!, index)).catch(() => undefined);
+    }
   }
 
   get appendCommitted(): boolean {

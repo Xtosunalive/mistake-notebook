@@ -4,6 +4,9 @@ import {
   describeSaveReceipt,
   saveReceipt,
   writeAtomic,
+  STREAMS,
+  tables,
+  type FileAction,
   type PendingSave,
   type SaveReceipt,
 } from "./transaction";
@@ -101,6 +104,7 @@ import { questionKey } from "../domain/question-identity";
 import {
   applyImportUndo,
   createImportUndoRecord,
+  authorizesFileActions,
   parseImportRegistry,
   planImportUndo,
   serializeImportRegistryText,
@@ -184,6 +188,7 @@ export class MistakeNotebookStore {
   private loadedFolder = "";
   private currentSaveReceipt: SaveReceipt | null = null;
   private undoImportPaths = new Set<string>();
+  private versions = new Map<string, string>();
 
   constructor(app: App, getSettings: () => MistakeNotebookSettings, private notify: (message: string) => void = console.warn) {
     this.app = app;
@@ -406,14 +411,17 @@ export class MistakeNotebookStore {
     return normalizePath(joinPath(this.dataFolder, fileName));
   }
 
-  private serialize<T>(operation: () => Promise<T>, requireLoaded = true): Promise<T> {
+  private serialize<T>(operation: () => Promise<T>, requireLoaded = true, reuseLoaded = false): Promise<T> {
     const folder = this.dataFolder;
     const adapter = this.app.vault.adapter;
     const queue = MistakeNotebookStore.queues.get(adapter) ?? Promise.resolve();
     const run = queue.then(async () => {
       if (folder !== this.dataFolder) throw new Error(t("数据目录已切换，请刷新后重试"));
-      if (requireLoaded && (this.loadedFolder !== this.dataFolder || await this.app.vault.adapter.exists(this.path("pending-save.json")))) {
-        await this.readState();
+      if (requireLoaded) {
+        // 复用已加载状态仅限只读报告：目录未切换且无残留待保存记录时跳过重读。
+        if (!reuseLoaded || this.loadedFolder !== this.dataFolder || await adapter.exists(this.path("pending-save.json"))) {
+          await this.readState();
+        }
       }
       return operation();
     });
@@ -489,7 +497,9 @@ export class MistakeNotebookStore {
     papers: number; questions: number; paper_links: number; cards: number; causes: number; attempts_kept: number;
   }> {
     return this.serialize(async () => {
-      const registry = await this.readImportRegistry();
+      // 登记解析必须和指纹基于同一份原始文本，避免读到中间状态。
+      const raw = await this.importRegistryRaw();
+      const registry = parseImportRegistry(raw);
       if (registry.errors.length) throw new Error(t("导入撤销登记无法读取：{error}", { error: registry.errors.join(t("；")) }));
       const current = registry.records.find(item => item.import_id === record.import_id
         && item.paper.id === record.paper.id && item.created_at === record.created_at);
@@ -501,36 +511,27 @@ export class MistakeNotebookStore {
       const plan = planImportUndo(this.state, current, files);
       if (!plan.valid) throw new Error(plan.error);
       const next = applyImportUndo(this.state, current, plan);
-      const raw = await this.importRegistryRaw();
       const records = registry.records.filter(item => item.import_id !== current.import_id);
       const undoAt = nowIso();
-      const adapter = this.app.vault.adapter;
-      const rollback: Array<() => Promise<void>> = [];
-      if (plan.source.action === "restore" || plan.source.action === "remove") this.undoImportPaths.add(current.source_path);
-      if (plan.notebook.action === "remove") this.undoImportPaths.add(current.notebook_path);
+      const actions: FileAction[] = [];
+      if (plan.source.action === "restore") {
+        this.undoImportPaths.add(current.source_path);
+        actions.push({ path: current.source_path, before: hash16(files.source ?? ""), content: current.source_before ?? "" });
+      } else if (plan.source.action === "remove" && files.source !== null) {
+        this.undoImportPaths.add(current.source_path);
+        actions.push({ path: current.source_path, before: hash16(files.source), content: null });
+      }
+      if (plan.notebook.action === "remove" && files.notebook !== null) {
+        this.undoImportPaths.add(current.notebook_path);
+        actions.push({ path: current.notebook_path, before: hash16(files.notebook), content: null });
+      }
       try {
-        if (plan.source.action === "restore") {
-          const previous = files.source ?? "";
-          await writeAtomic(adapter, current.source_path, current.source_before ?? "");
-          rollback.push(() => writeAtomic(adapter, current.source_path, previous));
-        } else if (plan.source.action === "remove") {
-          if (await adapter.exists(current.source_path)) {
-            const previous = files.source ?? "";
-            await adapter.remove(current.source_path);
-            rollback.push(() => writeAtomic(adapter, current.source_path, previous));
-          }
-        }
-        if (plan.notebook.action === "remove" && await adapter.exists(current.notebook_path)) {
-          const previous = files.notebook ?? "";
-          await adapter.remove(current.notebook_path);
-          rollback.push(() => writeAtomic(adapter, current.notebook_path, previous));
-        }
-        await this.persist(next, current.affected_question_ids, undefined, [], true, {
+        await this.persist(next, current.affected_question_ids, undefined, [], true, [{
           name: "import_registry",
           before: hash16(raw),
           text: serializeImportRegistryText(records),
           generated_at: undoAt,
-        });
+        }], undefined, { importId: current.import_id, actions });
         return {
           papers: 1,
           questions: record.new_question_ids.filter(qid => !next.paper_links.some(link => link.qid === qid)).length,
@@ -539,9 +540,6 @@ export class MistakeNotebookStore {
           causes: Object.keys(current.after_causes).length,
           attempts_kept: current.after_attempts.length,
         };
-      } catch (error) {
-        for (const restore of rollback.reverse()) await restore().catch(() => undefined);
-        throw error;
       } finally {
         this.undoImportPaths.clear();
       }
@@ -641,7 +639,18 @@ export class MistakeNotebookStore {
     return this.serialize(() => this.readState(), false);
   }
 
+  /** 记录各表与流水原始文本的指纹，保存时用于并发冲突检测。 */
+  private async recordVersions(): Promise<void> {
+    const adapter = this.app.vault.adapter;
+    const names = [...tables, ...STREAMS];
+    await Promise.all(names.map(async (name) => {
+      const path = this.path(`${name}.${(STREAMS as readonly string[]).includes(name) ? "jsonl" : "json"}`);
+      this.versions.set(name, hash16(await adapter.exists(path) ? await adapter.read(path) : ""));
+    }));
+  }
+
   private async readTables() {
+    await this.recordVersions();
     const [questions, paperLinks, cards, papers, config, dailyLog, attempts, rounds, rawKnowledge, pendingReviews] = await Promise.all([
       this.readJson<Question[]>(this.path("questions.json"), []),
       this.readJson<NotebookState["paper_links"]>(this.path("paper_links.json"), []),
@@ -727,18 +736,47 @@ export class MistakeNotebookStore {
 
   private async readState(): Promise<NotebookState> {
     this.loadedFolder = "";
-    const transaction = new VaultTransaction(this.app.vault.adapter, this.dataFolder);
-    const pending = await transaction.recover();
+    const previousVersions = new Map(this.versions);
+    const transaction = new VaultTransaction(this.app.vault.adapter, this.dataFolder, this.versions);
+    let pending: PendingSave | null;
+    try {
+      pending = await transaction.recover(async (item) => {
+        const raw = await this.importRegistryRaw();
+        const extra = (item.extras ?? []).find(entry => entry.name === "import_registry");
+        if (extra && raw === extra.text) return;
+        const parsed = parseImportRegistry(raw);
+        if (!authorizesFileActions(parsed.records, item.importId, item.files ?? [])) {
+          throw new Error(t("保存日志中的文件操作与撤销登记不符，请核对后恢复"));
+        }
+        for (const action of item.files ?? []) this.undoImportPaths.add(action.path);
+      });
+    } finally {
+      this.undoImportPaths.clear();
+    }
     await this.ensureStorage();
     const { state, questionsMigrated, dailyLogMigrated, rawKnowledge } = await this.readTables();
+    if (previousVersions.size) {
+      for (const [name, hash] of this.versions) {
+        if (previousVersions.get(name) !== hash) {
+          this.workflowRevision += 1;
+          break;
+        }
+      }
+    }
     if (questionsMigrated) {
-      await writeAtomic(this.app.vault.adapter, this.path("questions.json"), JSON.stringify(state.questions, null, 2) + "\n");
+      const text = JSON.stringify(state.questions, null, 2) + "\n";
+      await writeAtomic(this.app.vault.adapter, this.path("questions.json"), text);
+      this.versions.set("questions", hash16(text));
     }
     if (dailyLogMigrated) {
-      await writeAtomic(this.app.vault.adapter, this.path("daily_log.json"), JSON.stringify(state.daily_log, null, 2) + "\n");
+      const text = JSON.stringify(state.daily_log, null, 2) + "\n";
+      await writeAtomic(this.app.vault.adapter, this.path("daily_log.json"), text);
+      this.versions.set("daily_log", hash16(text));
     }
     if (JSON.stringify(rawKnowledge) !== JSON.stringify(state.knowledge)) {
-      await writeAtomic(this.app.vault.adapter, this.path("knowledge.json"), JSON.stringify(state.knowledge, null, 2) + "\n");
+      const text = JSON.stringify(state.knowledge, null, 2) + "\n";
+      await writeAtomic(this.app.vault.adapter, this.path("knowledge.json"), text);
+      this.versions.set("knowledge", hash16(text));
     }
     this.state = state;
     if (pending) await this.finishSave(transaction, pending);
@@ -751,9 +789,10 @@ export class MistakeNotebookStore {
   /** 流水已追加后，后续写入失败只重放保存步骤，不能让调用者再次判分。 */
   private async persist(
     next: NotebookState, qids: string[] = [], source?: PendingSave["source"], syncIds: string[] = [],
-    trackWorkflow = true, extra?: PendingSave["extra"], beforeAppend?: () => Promise<void>,
+    trackWorkflow = true, extras?: PendingSave["extras"], beforeAppend?: () => Promise<void>,
+    files?: { importId: string; actions: FileAction[] },
   ): Promise<void> {
-    const transaction = new VaultTransaction(this.app.vault.adapter, this.dataFolder);
+    const transaction = new VaultTransaction(this.app.vault.adapter, this.dataFolder, this.versions);
     const affected = new Set(qids);
     const notebooks = new Set(syncIds);
     if (affected.size) {
@@ -763,9 +802,18 @@ export class MistakeNotebookStore {
     }
     // 旧库首次编辑目录或记录错因时才建立新表，之后和题目一起参与中断恢复。
     if (next.knowledge !== this.state.knowledge && !(await this.app.vault.adapter.exists(this.path("knowledge.json")))) {
-      await writeAtomic(this.app.vault.adapter, this.path("knowledge.json"), JSON.stringify(this.state.knowledge) + "\n");
+      const text = JSON.stringify(this.state.knowledge) + "\n";
+      await writeAtomic(this.app.vault.adapter, this.path("knowledge.json"), text);
+      this.versions.set("knowledge", hash16(text));
     }
-    const pending = await transaction.prepare(this.state, next, [...notebooks], source, extra, beforeAppend);
+    const pending = await transaction.prepare(this.state, next, {
+      notebooks: [...notebooks],
+      source,
+      extras,
+      files: files?.actions,
+      importId: files?.importId,
+      beforePublish: beforeAppend,
+    });
     const publish = () => {
       this.state = next;
       if (trackWorkflow) this.workflowRevision += 1;
@@ -776,7 +824,7 @@ export class MistakeNotebookStore {
       await this.finishSave(transaction, pending);
       this.currentSaveReceipt = saveReceipt(pending, "saved");
     } catch (error) {
-      const committed = !pending.append || transaction.appendCommitted;
+      const committed = (!(pending.appends?.length) && !pending.append) || transaction.appendCommitted;
       this.currentSaveReceipt = saveReceipt(pending, "recovering");
       if (!committed) {
         throw new Error(t("尚未确认入账，请刷新后核对作答记录：{error}", { error: String(error) }));
@@ -843,7 +891,8 @@ export class MistakeNotebookStore {
         pendingSave: await this.app.vault.adapter.exists(this.path("pending-save.json")),
         generatedAt: nowIso(),
       });
-    });
+    // 第三个参数：只读报告复用已加载状态。
+    }, true, true);
   }
 
   private async readBackupAsset(path: string, role: BackupAssetRole, ownerId: string): Promise<BackupAsset> {
@@ -996,7 +1045,6 @@ export class MistakeNotebookStore {
       const addedPackages = backup.data.practice_packages.filter(item => plan.selection.practice_packages.includes(item.id));
       const addedPendingReviews = backup.data.pending_reviews.filter(item => plan.selection.pending_reviews.includes(item.attempt_id));
 
-      const separateRounds = addedAttempts.length > 0 && addedRounds.length > 0;
       const rounds = [...this.state.rounds, ...structuredClone(addedRounds)];
       const next: NotebookState = {
         ...this.state,
@@ -1011,7 +1059,7 @@ export class MistakeNotebookStore {
           notes: [...(this.state.knowledge.notes ?? []), ...structuredClone(addedNotes)],
         },
         attempts: [...this.state.attempts, ...structuredClone(addedAttempts)],
-        rounds: separateRounds ? this.state.rounds : rounds,
+        rounds,
         daily_log: {},
         config: this.state.config,
         pending_reviews: [...this.state.pending_reviews, ...structuredClone(addedPendingReviews)],
@@ -1045,22 +1093,13 @@ export class MistakeNotebookStore {
           await checkPracticeBackup(this.app, paperFolder, next, packages, backup, "written", created);
         }
         if (changed) {
-          await this.persist(next, [], undefined, [], true, packageRaw ? {
+          await this.persist(next, [], undefined, [], true, packageRaw ? [{
             name: "practice_packages", before: hash16(before), text: packageRaw,
-          } : undefined, assertCurrent);
+          }] : undefined, assertCurrent);
         } else await assertCurrent();
       } catch (error) {
         if (await adapter.exists(joinPath(folder, "pending-save.json"))) throw error;
         return rollbackCreatedFiles(this.app.vault, created, error);
-      }
-      // 每笔事务仅有一个追加目标。作答与登记入账后，再按原轮次 ID 补齐轮次。
-      if (separateRounds) {
-        try {
-          await this.persist({ ...next, rounds }, [], undefined, [], true, undefined,
-            () => assertCurrent(next, packageRaw ?? before));
-        } catch (error) {
-          throw new Error(t("作答已保存，请刷新后重新导入以补齐轮次。{error}", { error: error.message }));
-        }
       }
       return {
         added: changed,
@@ -1103,7 +1142,7 @@ export class MistakeNotebookStore {
         this.notify(error.message);
       }
     }
-    await transaction.clear();
+    await transaction.clear(pending);
   }
 
   async renamePaperPath(from: string, to: string): Promise<boolean> {
@@ -1143,20 +1182,20 @@ export class MistakeNotebookStore {
       const deletedAt = nowIso();
       const record = createDeletedPaperRecord(this.state, paperId, deletedAt, sourceVersion);
       if (!record) return;
-      const registry = await this.readDeletionRegistry();
+      const raw = await this.deletionRegistryRaw();
+      const registry = parseDeletionRegistry(raw);
       if (registry.errors.length) throw new Error(t("删除恢复登记无法更新：{error}", { error: registry.errors.join(t("；")) }));
       const next = structuredClone(this.state);
       const result = reconcileMissingPapers(next, id => id !== paperId);
       if (result.removedPaperIds.length) {
         next.daily_log = rebuildDailyLog(next.attempts);
-        const raw = await this.deletionRegistryRaw();
         // 同一卷子更早的登记可能还保留着复习进度，一并留下。
         const records = [record, ...registry.records];
-        await this.persist(next, [], undefined, [], true, {
+        await this.persist(next, [], undefined, [], true, [{
           name: "deletion_registry",
           before: hash16(raw),
           text: serializeDeletionRegistryText(records),
-        });
+        }]);
       }
     });
   }
@@ -1165,20 +1204,20 @@ export class MistakeNotebookStore {
     paper: number; questions: number; paper_links: number; cards: number; unchanged: number; replacedCards: number;
   }> {
     return this.serialize(async () => {
-      const registry = await this.readDeletionRegistry();
+      const raw = await this.deletionRegistryRaw();
+      const registry = parseDeletionRegistry(raw);
       if (registry.errors.length) throw new Error(t("删除恢复登记无法读取：{error}", { error: registry.errors.join(t("；")) }));
       const current = registry.records.find(item => item.paper.id === record.paper.id && item.deleted_at === record.deleted_at);
       if (!current || current.restored_at) throw new Error(t("删除登记已变化，请刷新后重新操作"));
       if (expectedFolder !== this.dataFolder) throw new Error(t("删除登记已变化，请刷新后重新操作"));
       const plan = await this.planRestore(current);
       const restored = applyDeletedPaperRestore(this.state, current, plan, nowIso(), choice);
-      const raw = await this.deletionRegistryRaw();
       const records = registry.records.flatMap(item => item === current ? restored.leftover ?? [] : item);
-      await this.persist(restored.next, [], undefined, [], true, {
+      await this.persist(restored.next, [], undefined, [], true, [{
         name: "deletion_registry",
         before: hash16(raw),
         text: serializeDeletionRegistryText(records),
-      });
+      }]);
       const unchanged = plan.paper.unchanged + plan.questions.unchanged
         + plan.paper_links.unchanged + plan.cards.unchanged;
       return {
@@ -1498,16 +1537,20 @@ export class MistakeNotebookStore {
       notebookAfter: generateNotebookMarkdown(next, paper, notebookTemplate, timestamp),
     });
     const importRegistryRaw = await this.importRegistryRaw();
-    const importRecords = [...importRegistry.records, importRecord];
+    const parsedRegistry = parseImportRegistry(importRegistryRaw);
+    if (parsedRegistry.errors.length) {
+      throw new Error(t("导入撤销登记无法更新：{error}", { error: parsedRegistry.errors.join(t("；")) }));
+    }
+    const importRecords = [...parsedRegistry.records, importRecord];
     if (normalizedSourcePath && await this.app.vault.adapter.read(normalizedSourcePath) !== raw) {
       throw new Error(t("原卷已修改，请重新读取并检查后导入"));
     }
-    await this.persist(next, qids, !normalizedSourcePath || generated ? { paperId, original: raw } : undefined, [], true, {
+    await this.persist(next, qids, !normalizedSourcePath || generated ? { paperId, original: raw } : undefined, [], true, [{
       name: "import_registry",
       before: hash16(importRegistryRaw),
       text: serializeImportRegistryText(importRecords),
       generated_at: timestamp,
-    });
+    }]);
     return { paper, added, reused, wrong, attempts: newAttempts.length, pending, skipped };
   }
 
@@ -2066,8 +2109,6 @@ export class MistakeNotebookStore {
   /** 人工评定待评作答，评完计入 attempts 并按原作答时间归档。 */
   async gradePending(attemptId: string, isCorrect: boolean): Promise<void> {
     await this.serialize(async () => {
-      // 进入队列后先重读状态，另一个窗口可能已评定或新增待评。
-      this.state = (await this.readTables()).state;
       const pending = openPendingReviews(this.state).find(item => item.attempt_id === attemptId);
       if (!pending) throw new Error(t("这条作答已评过或已失效，请刷新"));
       const paper = this.state.papers.find(entry => entry.id === pending.paper_id)!;

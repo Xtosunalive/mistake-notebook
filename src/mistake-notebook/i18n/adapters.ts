@@ -341,6 +341,14 @@ export const ADAPTER_MESSAGES = {
     en: "{path} was modified by another operation. Please inspect before recovering.",
     ko: "{path} 파일이 다른 작업에 의해 수정되었습니다. 확인 후 복구해 주세요.",
   },
+  "数据已被其他操作更新，请刷新后重试": {
+    en: "Data was updated by another operation. Please refresh and try again.",
+    ko: "데이터가 다른 작업에 의해 갱신되었습니다. 새로고침 후 다시 시도해 주세요.",
+  },
+  "保存日志中的文件操作与撤销登记不符，请核对后恢复": {
+    en: "File actions in the save log do not match the undo registry. Please inspect before recovering.",
+    ko: "저장 로그의 파일 작업이 가져오기 취소 등록과 일치하지 않습니다. 확인 후 복구해 주세요.",
+  },
 
   // Store (store.ts)
   "知识点笔记保护已阻止本次变更：{detail}": {
@@ -476,10 +484,6 @@ export const ADAPTER_MESSAGES = {
   "题库或重练卷清单已变化，请重新预检": {
     en: "Question bank or practice paper list has changed. Please run preflight again.",
     ko: "문제 은행 또는 재연습 시험지 목록이 변경되었습니다. 다시 사전 검사해 주세요.",
-  },
-  "作答已保存，请刷新后重新导入以补齐轮次。{error}": {
-    en: "Attempts were saved. Refresh and re-import to complete round logs. {error}",
-    ko: "풀이 기록은 저장되었습니다. 라운드 기록을 보완하려면 새로고침 후 다시 가져오세요. {error}",
   },
   "待恢复的原卷不存在": {
     en: "Source paper to recover does not exist.",

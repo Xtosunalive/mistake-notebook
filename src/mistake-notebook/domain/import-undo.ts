@@ -1,6 +1,6 @@
 import type { Attempt, Card, NotebookState, Paper, PaperLink } from "../types";
 import { t } from "../i18n";
-import { stripBom } from "../utils";
+import { hash16, stripBom } from "../utils";
 
 export const IMPORT_REGISTRY_FORMAT_VERSION = 1;
 
@@ -85,13 +85,16 @@ function isPaperLink(value: unknown): value is PaperLink {
     && nonEmptyString(value.local_block_id);
 }
 
+function isTimestamp(value: unknown): boolean {
+  return value === null || value === undefined || typeof value === "string";
+}
+
 function isCard(value: unknown): value is Card {
   if (!isRecord(value)) return false;
   return nonEmptyString(value.qid) && nonEmptyString(value.status) && typeof value.in_notebook === "boolean"
     && typeof value.is_leech === "boolean" && typeof value.last_student_answer === "string"
-    && isRecord(value.schedule) && (value.cleared_at === null || value.cleared_at === undefined)
-    && (value.mastered_at === null || value.mastered_at === undefined)
-    && (value.archived_at === null || value.archived_at === undefined);
+    && isRecord(value.schedule) && isTimestamp(value.cleared_at)
+    && isTimestamp(value.mastered_at) && isTimestamp(value.archived_at);
 }
 
 function isAttempt(value: unknown): value is Attempt {
@@ -195,6 +198,25 @@ export function parseImportRegistry(raw: string): ImportRegistryParse {
 export function serializeImportRegistryText(records: ImportUndoRecord[]): string {
   const registry: ImportRegistry = { format_version: IMPORT_REGISTRY_FORMAT_VERSION, records };
   return JSON.stringify(registry, null, 2) + "\n";
+}
+
+/** 保存日志中的文件操作必须能被对应登记记录解释，否则拒绝自动恢复。 */
+export function authorizesFileActions(
+  records: ImportUndoRecord[], importId: string | undefined,
+  actions: { path: string; before: string; content: string | null }[],
+): boolean {
+  const record = records.find(item => item.import_id === importId);
+  if (!record) return false;
+  return actions.every((action) => {
+    if (action.path === record.source_path) {
+      return action.before === hash16(record.source_after)
+        && (action.content === null ? record.source_before === null : action.content === record.source_before);
+    }
+    if (action.path === record.notebook_path) {
+      return action.content === null && action.before === hash16(record.notebook_after);
+    }
+    return false;
+  });
 }
 
 function filePlan(
