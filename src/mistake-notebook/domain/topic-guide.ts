@@ -2,14 +2,15 @@ import type { NotebookState, Question } from "../types";
 import { questionInTopic } from "./knowledge-learning";
 
 // 常见文档扩展名，用于判断链接地址
-const linkExt = "(?:png|jpe?g|gif|svg|webp|bmp|md|pdf|txt|mp[34]|html?|docx?|xlsx?|pptx|csv|canvas)";
+const linkExt = "(?:png|jpe?g|gif|svg|webp|bmp|md|pdf|txt|tex|mp[34]|html?|docx?|xlsx?|pptx|csv|canvas|zip|rar|7z|tar|t?gz|wav|flac|ogg|avi|mkv|mov|webm|json|xml|ya?ml|toml|ini|log|db|sqlite|js|jsx|ts|tsx|py|ipynb|sh|css|sql)";
 
 /** 链接地址带协议（协议名至少 2 个字符）或以常见文件扩展名结尾；允许 <...> 包裹、引号或括号标题、#锚点。 */
 function isLinkAddress(target: string): boolean {
   const address = target.trim()
     .replace(/\s+(?:"[^"]*"|'[^']*'|\([^()]*\))$/, "")
     .replace(/^<(.*)>$/s, "$1")
-    .replace(/#[^#]*$/, "");
+    .replace(/#[^#]*$/, "")
+    .replace(/\?[^\s#]*$/, "");
   return /^[A-Za-z][A-Za-z0-9+.-]+:\S/.test(address) || new RegExp(`\\.${linkExt}$`, "i").test(address);
 }
 
@@ -24,24 +25,34 @@ function sanitizeGuideText(input: string): string {
     // 图片与嵌入资源
     .replace(/!\[\[[^\]]*\]\]/g, "")
     .replace(/!\[[^\]]*\]\((?:[^()]|\([^()]*\))*\)/g, "")
-    .replace(/<(?:img|audio|video|source|embed|iframe|object|link)\b[^>]*\b(?:src|href|data)\s*=[^>]*>/gi, "")
+    .replace(/<(?:img|audio|video|source|embed|iframe|object|link)\b[^>]*\b(?:srcset|src|href|data)\s*=[^>]*>/gi, "")
+    // 紧跟字母数字、指向文件的别名双链也按双链处理
+    .replace(/(?<=[A-Za-z0-9_])\[\[([^[\]|]*)\|([^[\]]*)\]\]/g, (whole: string, target: string, alias: string) =>
+      (target.includes("/") || target.toLowerCase().endsWith(".md")) && alias.trim() !== "" ? alias.trim() : whole
+    )
     // 双链保留别名或文件名；含逗号的是数学写法，紧跟标识符的是下标（如 x[[1]]）
     .replace(/(?<![A-Za-z0-9_])\[\[([^[\]]*)\]\]/g, (whole: string, inner: string) => {
       const [target, alias] = inner.split("|");
       if (alias?.trim()) return alias.trim();
       if (target.includes(",")) return whole;
+      if (/^[\d\s()+.,\-*/^]+$/.test(target)) return whole;
       return (target.split("/").pop() ?? "").replace(/(.)#.*$/, "$1").replace(/\.md$/i, "");
     })
     // 链接地址带协议或扩展名时只保留链接文字
     .replace(/<a\s[^>]*?href\s*=\s*["']([^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi,
       (whole: string, href: string, label: string) => (isLinkAddress(href) ? label : whole))
     .replace(/\[((?:[^[\]]|\[[^[\]]*\])*)\]\(((?:[^()]|\([^()]*\))*)\)/g,
-      (whole: string, label: string, target: string) => (isLinkAddress(target) ? label : whole))
+      (whole: string, label: string, target: string, offset: number, text: string) => {
+        const previous = offset > 0 ? text[offset - 1] : "";
+        if (/[A-Za-z0-9_\]]/.test(previous) && !/^[A-Za-z][A-Za-z0-9+.-]+:/.test(target)) return whole;
+        return isLinkAddress(target) ? label : whole;
+      })
     // 引用式链接定义行
     .replace(/^\[[^\]\n]+\]:[ \t]*(<[^>\n]*>|[^\s<]+)(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?[ \t\r]*$/gm,
       (whole: string, target: string) => (isLinkAddress(target) ? "" : whole))
     // 正文里的裸网址（Obsidian 会自动识别为链接）
-    .replace(/<?\b(?:[A-Za-z][\w+.-]*:\/\/|mailto:)(?:\[[^\]\s]*\]|[^\s<>"'`()（）[\]，。、；！？“”‘’])[^\s<>"'`()（）[\]，。、；！？“”‘’]*>?/g, "")
+    .replace(/<(?:[A-Za-z][\w+.-]*:\/\/|mailto:)[^<>\s]*>/g, "")
+    .replace(/<?\b(?:[A-Za-z][\w+.-]*:\/\/|mailto:)(?:\[[^\]\s]*\]|[^\s<>"'`()（）[\]，。、；！？：“”‘’《》「」])[^\s<>"'`()（）[\]，。、；！？：“”‘’《》「」]*>?/g, "")
     .replace(/\[(?:独立勾错|独立勾对|勾错|勾对)\]/g, "");
   return cleaned.replace(/\u0000(\d+)\u0000/g, (_whole: string, index: string) => codeBlocks[Number(index)]);
 }
@@ -119,9 +130,10 @@ export function appendGuideToNote(existing: string, guide: string, date: string,
       continue;
     }
     if (outerFence || !headingPattern.test(line)) continue;
-    const rest = lines.slice(i + 1).join("\n").trimStart();
-    // 讲解后紧跟换行（哪怕正下方是用户批注）即视为已存在；但讲解只是旧章节某行的部分前缀时仍追加
-    if ([raw, body].some(text => rest.trimEnd() === text || rest.startsWith(text + "\n"))) return existing;
+    // 比较两侧都忽略行尾空格（含行尾两个空格的 Markdown 换行）；但讲解只是旧章节某行的部分前缀时仍追加
+    const norm = (text: string) => text.replace(/[ \t]+(?=\n|$)/g, "");
+    const restN = norm(lines.slice(i + 1).join("\n").trimStart());
+    if ([raw, body].some(text => { const t = norm(text); return restN === t || restN.startsWith(t + "\n"); })) return existing;
   }
   return `${existing}${existing ? "\n\n" : ""}## ${heading}（${date}）\n\n${body}\n`;
 }

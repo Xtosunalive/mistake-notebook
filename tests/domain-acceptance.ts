@@ -2010,4 +2010,34 @@ test("appendGuideToNote 讲解正下方紧跟批注视为已存在；旧章节�
   assert.ok(again.includes("（2027-03-04）"));
 });
 
+test("AI 讲解请求：常见扩展名补全、查询串与锚点、数字下标、srcset、全角标点网址", () => {
+  const cases: [string, string][] = [
+    ["见 [题](a.zip)", "见 题"],
+    ["听 [曲](a.flac) 看 [片](b.mkv) 读 [数](c.json)", "听 曲 看 片 读 数"],
+    ["见 [题](a.pdf?v=1)", "见 题"],
+    ["见 [题](a.pdf?v=1#p)", "见 题"],
+    ["读 [书](a.tex)", "读 书"],
+    ["funcs[i](x.py)", "funcs[i](x.py)"],
+    ["A[[a.md|注]]", "A注"],
+    ['<img srcset="a.png">', ""],
+    ["print([[1]])", "print([[1]])"],
+    ["金额 $5 见 [图](a.png) 与 $10", "金额 $5 见 图 与 $10"],
+    ["https://a.test：求导", "：求导"],
+    ["见 https://a.test《书》与 https://b.test「注」。", "见 《书》与 「注」。"],
+    ["<https://x/a(b)/c>", ""],
+  ];
+  for (const [stem, expected] of cases) {
+    assert.equal(guideStem(stem), expected, stem);
+  }
+});
+
+test("appendGuideToNote 行尾两个空格的 Markdown 换行后接批注仍判已存在", () => {
+  const base = "# 语法";
+  const merged = appendGuideToNote(base, "1. 要点", "2027-05-01");
+  const withHardBreak = merged + "  \n用户批注\n";
+  assert.equal(appendGuideToNote(withHardBreak, "1. 要点", "2027-05-02"), withHardBreak, "行尾双空格换行后的批注不应导致重复追加");
+  const withBlank = merged + "  \n\n用户批注\n";
+  assert.equal(appendGuideToNote(withBlank, "1. 要点", "2027-05-03"), withBlank, "行尾双空格换行后隔空行接批注也不应重复追加");
+});
+
 console.log(`\nDomain acceptance passed: ${passed} tests`);
