@@ -270,7 +270,8 @@
   min-width: 0;
 }
 
-.mn-root .mn-text-answer {
+.mn-root .mn-text-answer,
+.mn-modal .mn-text-answer {
   box-sizing: border-box;
   width: 100%;
   min-height: 44px;
@@ -282,7 +283,8 @@
   font-size: var(--mn-font-sm);
 }
 
-.mn-root .mn-text-answer:disabled {
+.mn-root .mn-text-answer:disabled,
+.mn-modal .mn-text-answer:disabled {
   color: var(--mn-text);
   background: var(--mn-surface-alt);
   opacity: 0.8;

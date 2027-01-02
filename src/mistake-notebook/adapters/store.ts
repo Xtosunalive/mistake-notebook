@@ -48,6 +48,7 @@ import type {
   MistakeNotebookSettings,
   NotebookState,
   Paper,
+  PendingReview,
   PracticePackage,
   ParsedQuestion,
   Question,
@@ -95,6 +96,7 @@ import { planKnowledgeChangeNotes, type NoteConflict } from "../domain/knowledge
 import { appendGuideToNote } from "../domain/topic-guide";
 import { editQuestion, prepareQuestion, type QuestionInput } from "../domain/question-edit";
 import { planImport } from "../domain/import-plan";
+import { gradePendingReview, openPendingReviews } from "../domain/pending-review";
 import { questionKey } from "../domain/question-identity";
 import {
   applyImportUndo,
@@ -142,7 +144,7 @@ import {
 import { t } from "../i18n";
 import { canRenderWithTemplater, hasTemplaterTag, renderWithTemplater } from "../../utils/templater";
 
-const ARRAY_FILES = ["questions", "paper_links", "cards", "papers"] as const;
+const ARRAY_FILES = ["questions", "paper_links", "cards", "papers", "pending_reviews"] as const;
 
 export type TopicNoteState = "ready" | "external" | "missing" | "missing_registered" | "unclaimed" | "conflict" | "error";
 
@@ -640,7 +642,7 @@ export class MistakeNotebookStore {
   }
 
   private async readTables() {
-    const [questions, paperLinks, cards, papers, config, dailyLog, attempts, rounds, rawKnowledge] = await Promise.all([
+    const [questions, paperLinks, cards, papers, config, dailyLog, attempts, rounds, rawKnowledge, pendingReviews] = await Promise.all([
       this.readJson<Question[]>(this.path("questions.json"), []),
       this.readJson<NotebookState["paper_links"]>(this.path("paper_links.json"), []),
       this.readJson<Card[]>(this.path("cards.json"), []),
@@ -650,6 +652,7 @@ export class MistakeNotebookStore {
       this.readJsonLines<Attempt>(this.path("attempts.jsonl")),
       this.readJsonLines<RoundLog>(this.path("rounds.jsonl")),
       this.readJson<NotebookState["knowledge"]>(this.path("knowledge.json"), { paths: [], causes: {} }),
+      this.readJson<PendingReview[]>(this.path("pending_reviews.json"), []),
     ]);
     const dailyFromLog = Object.fromEntries(
       Object.entries(dailyLog).map(([date, record]) => [date, normalizeDailyRecord(record)]),
@@ -708,6 +711,7 @@ export class MistakeNotebookStore {
       paper_links: paperLinks,
       cards: cards.map((card) => ({ ...card, archived_at: card.archived_at ?? null })),
       attempts: normalizedAttempts,
+      pending_reviews: pendingReviews,
       daily_log: daily,
       config: {
         wrong_delay_days: clampInt(config.wrong_delay_days, 0, 365, DEFAULT_REVIEW_CONFIG.wrong_delay_days),
@@ -990,6 +994,7 @@ export class MistakeNotebookStore {
       const addedCauses = Object.fromEntries(Object.entries(backup.data.knowledge.causes)
         .filter(([key]) => plan.selection.causes.includes(key)));
       const addedPackages = backup.data.practice_packages.filter(item => plan.selection.practice_packages.includes(item.id));
+      const addedPendingReviews = backup.data.pending_reviews.filter(item => plan.selection.pending_reviews.includes(item.attempt_id));
 
       const separateRounds = addedAttempts.length > 0 && addedRounds.length > 0;
       const rounds = [...this.state.rounds, ...structuredClone(addedRounds)];
@@ -1009,7 +1014,10 @@ export class MistakeNotebookStore {
         rounds: separateRounds ? this.state.rounds : rounds,
         daily_log: {},
         config: this.state.config,
+        pending_reviews: [...this.state.pending_reviews, ...structuredClone(addedPendingReviews)],
       };
+      const importedEvaluatedIds = new Set(next.attempts.map(item => item.attempt_id));
+      next.pending_reviews = next.pending_reviews.filter(item => !importedEvaluatedIds.has(item.attempt_id));
       next.daily_log = rebuildDailyLog(next.attempts);
       const packageManifest = [...packages, ...structuredClone(addedPackages)];
       const packageRaw = addedPackages.length
@@ -1017,7 +1025,7 @@ export class MistakeNotebookStore {
         : undefined;
       const changed = addedPapers.length + addedQuestions.length + addedLinks.length + addedCards.length
         + addedAttempts.length + addedRounds.length + addedTopics.length + addedNotes.length
-        + Object.keys(addedCauses).length + addedPackages.length;
+        + Object.keys(addedCauses).length + addedPackages.length + addedPendingReviews.length;
       const conflicts = Object.values(plan.counts).reduce((total, item) => total + item.conflicts, 0);
       const invalid = Object.values(plan.counts).reduce((total, item) => total + item.invalid, 0);
       const created: CreatedMarkdown[] = [];
@@ -1330,8 +1338,7 @@ export class MistakeNotebookStore {
     const date = todayString();
     const timestamp = nowIso();
     const paperTitle = safeFileName(title.trim() || `${t("新建卷")}-${date}`);
-    const { accepted, skipped, wrong, added, reused, blocked } = planImport(this.state.questions, items);
-    if (blocked.length) throw new Error(t("存在需人工核对的题目（主观原答或题型冲突），请返回预览核对后再导入"));
+    const { accepted, skipped, wrong, added, reused, pending } = planImport(this.state.questions, items);
     const importKey = stemKey(`${paperTitle}\n${accepted.map(row => row.key).join("\n")}`);
     const existingPaper = this.state.papers.find((entry) => entry.import_key === importKey);
     if (existingPaper) throw new Error(t("「{title}」已导入过。如需再次导入，请先修改标题或内容", { title: existingPaper.title }));
@@ -1385,14 +1392,16 @@ export class MistakeNotebookStore {
       paper_links: [...this.state.paper_links],
       cards: structuredClone(this.state.cards),
       daily_log: { ...this.state.daily_log },
+      pending_reviews: [...this.state.pending_reviews],
     };
     const importRegistry = await this.readImportRegistry();
     if (importRegistry.errors.length) throw new Error(t("导入撤销登记无法更新：{error}", { error: importRegistry.errors.join(t("；")) }));
     const newAttempts: Attempt[] = [];
+    const pendingReviews: PendingReview[] = [];
     const importedCauses: Record<string, string[]> = {};
     const deletionRecords = (await this.readDeletionRegistry()).records;
     for (const row of accepted) {
-      const { item, key, qkey, existing, result, labels, causes } = row;
+      const { item, key, qkey, existing, result, labels, causes, pending } = row;
       let question = existing;
       if (!question) {
         question = {
@@ -1420,9 +1429,24 @@ export class MistakeNotebookStore {
           local_block_id: localBlockId,
         });
       }
+      if (pending) {
+        const attemptId = makeId("att");
+        const record = {
+          attempt_id: attemptId,
+          qid: question.qid,
+          paper_id: paper.id,
+          timestamp,
+          student_answer: item.student_answer,
+          causes: [...causes],
+        };
+        next.pending_reviews.push(record);
+        pendingReviews.push(record);
+        continue;
+      }
       if (!result) continue;
       let dueAfter: string | null = null;
       let actionTaken = t("首作答对；不收录错题本");
+      const attemptId = makeId("att");
       if (!result.ok) {
         const transition = schedulePractice(next.cards, question.qid, false, item.student_answer, next.config, date, timestamp);
         dueAfter = transition.dueAfter;
@@ -1432,8 +1456,6 @@ export class MistakeNotebookStore {
         dueAfter = existing?.schedule.due_date ?? null;
         if (existing) actionTaken = t("首作答对；保留该题既有复习状态");
       }
-
-      const attemptId = makeId("att");
       if (causes.length) importedCauses[attemptId] = causes;
       newAttempts.push({
         attempt_id: attemptId,
@@ -1466,6 +1488,7 @@ export class MistakeNotebookStore {
       newQuestionIds,
       affectedQuestionIds: acceptedQids,
       attempts: newAttempts,
+      pendingIds: pendingReviews.map(item => item.attempt_id),
       sourcePath: normalizedSourcePath || paper.path,
       sourceBefore: raw,
       sourceAfter: generatePaperMarkdown(next, paper, paperTemplate, timestamp),
@@ -1485,7 +1508,7 @@ export class MistakeNotebookStore {
       text: serializeImportRegistryText(importRecords),
       generated_at: timestamp,
     });
-    return { paper, added, reused, wrong, attempts: newAttempts.length, skipped };
+    return { paper, added, reused, wrong, attempts: newAttempts.length, pending, skipped };
   }
 
   async updateKnowledge(change: KnowledgeChange, active?: () => boolean): Promise<void> {
@@ -2037,6 +2060,22 @@ export class MistakeNotebookStore {
       const attempt = this.recordPractice(next, { question, paper, link }, isCorrect, studentAnswer, judgeMode, nowIso());
       await this.persist(next, [qid]);
       return attempt;
+    });
+  }
+
+  /** 人工评定待评作答，评完计入 attempts 并按原作答时间归档。 */
+  async gradePending(attemptId: string, isCorrect: boolean): Promise<void> {
+    await this.serialize(async () => {
+      // 进入队列后先重读状态，另一个窗口可能已评定或新增待评。
+      this.state = (await this.readTables()).state;
+      const pending = openPendingReviews(this.state).find(item => item.attempt_id === attemptId);
+      if (!pending) throw new Error(t("这条作答已评过或已失效，请刷新"));
+      const paper = this.state.papers.find(entry => entry.id === pending.paper_id)!;
+      const link = this.state.paper_links.find(entry => entry.paper_id === pending.paper_id && entry.qid === pending.qid)!;
+      const question = this.state.questions.find(entry => entry.qid === pending.qid)!;
+      const sourceRef = `${paper.path}#${questionHeading(link.order, question)}`;
+      const next = gradePendingReview(this.state, attemptId, isCorrect, sourceRef, todayString());
+      await this.persist(next, [pending.qid]);
     });
   }
 

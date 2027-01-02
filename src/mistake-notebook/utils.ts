@@ -215,6 +215,7 @@ export function emptyState(): NotebookState {
     paper_links: [],
     cards: [],
     attempts: [],
+    pending_reviews: [],
     daily_log: {},
     config: { ...DEFAULT_REVIEW_CONFIG },
     rounds: [],

@@ -13,6 +13,8 @@ import {
 } from "./ui/components";
 import { Preferences } from "./ui/preferences";
 import { ConfirmActionModal, PaperPicker, QuestionDetailModal, QuestionHistoryModal } from "./ui/modals";
+import { PendingReviewModal } from "./ui/pending-review";
+import { openPendingReviews } from "./domain/pending-review";
 import { openRestoreReview } from "./ui/restore-review";
 import { TopicManager } from "./ui/topic-manager";
 import { TopicEditor, annotationRow } from "./ui/topic-editor";
@@ -352,7 +354,7 @@ export class MistakeNotebookView extends ItemView {
   private dataFingerprint = "";
 
   private async dataFolderFingerprint(): Promise<string> {
-    const names = ["questions.json", "knowledge.json", "paper_links.json", "cards.json", "papers.json", "config.json", "daily_log.json", "attempts.jsonl", "rounds.jsonl", "deletion_registry.json", "import_registry.json"];
+    const names = ["questions.json", "knowledge.json", "paper_links.json", "cards.json", "papers.json", "config.json", "daily_log.json", "attempts.jsonl", "rounds.jsonl", "deletion_registry.json", "import_registry.json", "pending_reviews.json"];
     const parts = await Promise.all(
       names.map(async (name) => {
         try {
@@ -1212,17 +1214,13 @@ export class MistakeNotebookView extends ItemView {
     const attemptId = submitted && !result ? this.reviewSession.attemptId : undefined;
     const annotation = annotationRow(question, this.state.knowledge, attemptId, submitted);
     const recordedId = this.reviewSession.attemptId;
-    const attempts = this.state.attempts;
+    const attempts = attemptsForQuestion(this.state.attempts, question.qid);
     const recordedIndex = submitted && recordedId ? attempts.findIndex(attempt => attempt.attempt_id === recordedId) : -1;
     const previous = this.reviewSession.previousAnswer;
-    let previousManual: boolean | undefined;
-    if (previous?.startsWith("[")) {
-      for (let i = recordedIndex - 1; i >= 0; i--) {
-        if (attempts[i].qid !== question.qid) continue;
-        previousManual = attempts[i].student_answer === previous && attempts[i].judge_mode === "manual_mark";
-        break;
-      }
-    }
+    const earlier = recordedIndex > 0 ? attempts[recordedIndex - 1] : undefined;
+    const previousManual = earlier && previous?.startsWith("[")
+      ? earlier.student_answer === previous && earlier.judge_mode === "manual_mark"
+      : undefined;
     const cardHtml = renderAnswerCard({
       question,
       groupName: this.reviewGroup,
@@ -1506,6 +1504,7 @@ export class MistakeNotebookView extends ItemView {
     const hasUnclassified = queueQuestions.some(question => !topics(question.tags).length);
     if (this.bankTag !== "all" && this.bankTag !== UNCLASSIFIED && !tagList.includes(this.bankTag)) this.bankTag = "all";
     if (this.bankTag === UNCLASSIFIED && !hasUnclassified) this.bankTag = "all";
+    const pendingCount = openPendingReviews(this.state).length;
     const paused = this.pausedSession;
     const pausedSummary = paused ? sessionSummary(paused) : null;
     const resumeCard = paused && pausedSummary
@@ -1521,6 +1520,7 @@ export class MistakeNotebookView extends ItemView {
 
     this.bodyEl.innerHTML = `
       <div class="mn-home">
+        ${pendingCount ? actionButton({ label: t("待评 {count} 题", { count: pendingCount }), variant: "subtle", className: "mn-pending-entry", attrs: "data-home-pending" }) : ""}
         ${resumeCard}
         <div class="mn-filter-bar">
           <div class="mn-text-seg" role="group" aria-label="${escapeHtml(t("按状态筛选"))}">
@@ -1547,6 +1547,7 @@ export class MistakeNotebookView extends ItemView {
         })}
       </div>
     `;
+    this.bindOne("[data-home-pending]", "click", () => this.openPendingReviewModal());
     this.bindOne("[data-home-resume]", "click", () => this.resumeReviewSession());
     this.bindOne("[data-home-discard]", "click", () => this.confirmDiscardPausedSession());
     this.bind("[data-bank-tab]", "click", (element) => {
@@ -1747,6 +1748,15 @@ export class MistakeNotebookView extends ItemView {
     new QuestionHistoryModal(this.app, this.state, qid,
       (paperId, questionId) => this.jumpFromCard(paperId, questionId),
       attemptId => this.editTopics(qid, attemptId)).open();
+  }
+
+  private openPendingReviewModal(): void {
+    new PendingReviewModal(
+      this.app,
+      () => this.state,
+      (attemptId, isCorrect) => this.run(async () => { await this.store.gradePending(attemptId, isCorrect); }, "throw"),
+      qid => this.openHistory(qid),
+    ).open();
   }
 
   private async setCardArchived(qid: string, archived: boolean): Promise<void> {
@@ -2037,7 +2047,7 @@ export class MistakeNotebookView extends ItemView {
           { key: "result", label: TABLE_LABELS.result, width: "92px" },
           { key: "pool", label: TABLE_LABELS.pool, width: "104px" },
         ],
-        rows: rows.map(({ item, existing, result, skipped, labels }) => ({
+        rows: rows.map(({ item, existing, result, skipped, pending, labels }) => ({
           order: String(item.order),
           type: `<span class="mn-pill">${typeLabel(existing?.type ?? item.type)}</span>`,
           stem: escapeHtml(item.stem),
@@ -2045,7 +2055,7 @@ export class MistakeNotebookView extends ItemView {
           topics: skipped ? "—" : escapeHtml(topics(existing?.tags ?? labels).join(enumSep()) || t("未分类")),
           answer: escapeHtml(existing?.answer || item.answer || "—"),
           responded: escapeHtml(item.student_answer || "—"),
-          result: skipped ? "—" : !result ? `<span class="mn-pill">${t("未作答")}</span>` : resultStatus(result.ok),
+          result: skipped ? "—" : pending ? `<span class="mn-pill">${t("待评")}</span>` : !result ? `<span class="mn-pill">${t("未作答")}</span>` : resultStatus(result.ok),
           pool: skipped ? t("重复，跳过") : existing ? `<span class="mn-pill" title="${escapeHtml(t("沿用题库中的答案和复习记录"))}">${t("使用已有题目")}</span>` : `<span class="mn-pill">${t("新增")}</span>`,
         })),
         empty: t("暂无可导入的题目"),
@@ -2060,7 +2070,7 @@ export class MistakeNotebookView extends ItemView {
     const classified = plan.accepted.filter(row => topics(row.existing?.tags ?? row.labels).length).length;
     const missing = plan.accepted.length - classified;
     const coverage = missing ? `<p class="mn-topic-hint">${t("{count} 题未分类，可在题库补充知识点。", { count: missing })}</p>` : "";
-    const warnings = [...parsed.warnings, ...plan.warnings, ...plan.blocked];
+    const warnings = [...parsed.warnings, ...plan.warnings];
     const warningHtml = warnings.length ? '<div class="mn-import-notice">' + escapeHtml(warnings.join(semiSep())) + "</div>" : "";
     const missingAnswerCount = parsed.items.filter((item) => !item.answer.trim()).length;
     const hasValidItems = parsed.items.length > 0 && !parsed.error;
@@ -2075,7 +2085,7 @@ export class MistakeNotebookView extends ItemView {
     const stepper = stepLabels.map((label, index) => {
       const step = index + 1;
       const state = step === this.importStep ? "is-current" : step < this.importStep ? "is-complete" : "";
-      const disabled = (step > 1 && !hasValidItems) || (step === 3 && (missingAnswerCount > 0 || plan.blocked.length > 0));
+      const disabled = (step > 1 && !hasValidItems) || (step === 3 && missingAnswerCount > 0);
       return `<button class="mn-import-step ${state}" type="button" data-import-step="${step}" ${disabled ? "disabled" : ""}><span>${step}</span><strong>${label}</strong></button>`;
     }).join('<span class="mn-import-step-divider" aria-hidden="true"></span>');
     const isJsonFormat = this.importFormat === "json";
@@ -2109,7 +2119,7 @@ export class MistakeNotebookView extends ItemView {
       <div id="mn-import-preview">${this.importPreviewHtml(plan.rows)}</div>
       ${warningHtml}
       ${missingAnswerCount ? `<div class="mn-import-notice mn-import-notice-warning">${t("有 {count} 题缺少标准答案，补齐后才能导入。", { count: missingAnswerCount })}</div>` : ""}
-      <div class="mn-import-actions">${actionButton({ label: t("返回修改"), variant: "subtle", attrs: 'id="mn-import-edit"' })}${actionButton({ label: t("下一步"), variant: "primary", attrs: `id="mn-import-confirm"${missingAnswerCount || plan.blocked.length ? " disabled" : ""}` })}</div>
+      <div class="mn-import-actions">${actionButton({ label: t("返回修改"), variant: "subtle", attrs: 'id="mn-import-edit"' })}${actionButton({ label: t("下一步"), variant: "primary", attrs: `id="mn-import-confirm"${missingAnswerCount ? " disabled" : ""}` })}</div>
     `;
     const confirmContent = `
       ${coverage}
@@ -2119,10 +2129,11 @@ export class MistakeNotebookView extends ItemView {
           <div><span>${t("导入题数")}</span><strong>${plan.accepted.length}</strong></div>
           <div><span>${t("新增题目")}</span><strong>${plan.added}</strong></div>
           <div><span>${t("答错题数")}</span><strong>${plan.wrong}</strong></div>
+          ${plan.pending > 0 ? `<div><span>${t("待评题数")}</span><strong>${plan.pending}</strong></div>` : ""}
         </div>
       </div>
       ${warningHtml}
-      <div class="mn-import-actions">${actionButton({ label: t("上一步"), variant: "subtle", attrs: 'id="mn-import-review"' })}${actionButton({ label: t("导入卷子"), variant: "primary", attrs: `id="mn-import-commit"${!hasValidItems || missingAnswerCount || plan.blocked.length ? " disabled" : ""}` })}</div>
+      <div class="mn-import-actions">${actionButton({ label: t("上一步"), variant: "subtle", attrs: 'id="mn-import-review"' })}${actionButton({ label: t("导入卷子"), variant: "primary", attrs: `id="mn-import-commit"${!hasValidItems || missingAnswerCount ? " disabled" : ""}` })}</div>
     `;
     const stepContent = this.importStep === 1 ? prepareContent : this.importStep === 2 ? previewContent : confirmContent;
     const importControls = this.importStep === 1 ? `
@@ -2234,6 +2245,7 @@ export class MistakeNotebookView extends ItemView {
           t("新增 {count} 题", { count: result.added }),
           ...(result.reused ? [t("已有 {count} 题", { count: result.reused })] : []),
           ...(result.skipped ? [t("跳过 {count} 道重复题", { count: result.skipped })] : []),
+          ...(result.pending ? [t("待评 {count} 题", { count: result.pending })] : []),
         ].join(listSep());
         new Notice(t("导入完成：{details}；可在导入页撤销登记，作答历史保留", { details }));
       }));
@@ -2245,7 +2257,7 @@ export class MistakeNotebookView extends ItemView {
       new ConfirmActionModal(
         this.app,
         t("撤销「{title}」导入？", { title: record.paper.title }),
-        t("将移除 {links} 条关联、{questions} 道新增题，回退 {cards} 条复习计划和 {causes} 条错因。保留 {attempts} 条作答；作答历史只增不覆写。不覆盖导入后已变化的文件。", { links: plan.links, questions: plan.questions, cards: plan.cards, causes: plan.causes, attempts: plan.attempts_kept }),
+        t("将移除 {links} 条关联、{questions} 道新增题，回退 {cards} 条复习计划和 {causes} 条错因。保留 {attempts} 条作答；作答历史只增不覆写。不覆盖导入后已变化的文件。", { links: plan.links, questions: plan.questions, cards: plan.cards, causes: plan.causes, attempts: plan.attempts_kept }) + (record.pending_ids?.length ? " " + t("同时删除 {count} 条本次导入的待评作答。", { count: record.pending_ids.length }) : ""),
         t("撤销导入"),
         () => this.store.undoImport(record).then(async () => {
           this.importUndo = null;
@@ -2703,7 +2715,7 @@ export class MistakeNotebookView extends ItemView {
       new ConfirmActionModal(
         this.app,
         t("撤销「{title}」导入？", { title: record.paper.title }),
-        t("将移除 {links} 条关联、{questions} 道新增题，回退 {cards} 条复习计划和 {causes} 条错因。保留 {attempts} 条作答；作答历史只增不覆写。不覆盖导入后已变化的文件。", { links: plan.links, questions: plan.questions, cards: plan.cards, causes: plan.causes, attempts: plan.attempts_kept }),
+        t("将移除 {links} 条关联、{questions} 道新增题，回退 {cards} 条复习计划和 {causes} 条错因。保留 {attempts} 条作答；作答历史只增不覆写。不覆盖导入后已变化的文件。", { links: plan.links, questions: plan.questions, cards: plan.cards, causes: plan.causes, attempts: plan.attempts_kept }) + (record.pending_ids?.length ? " " + t("同时删除 {count} 条本次导入的待评作答。", { count: record.pending_ids.length }) : ""),
         t("撤销导入"),
         () => this.store.undoImport(record).then(async (result) => {
           new Notice(t("已撤销 {papers} 份卷子、{links} 条关联、{questions} 道新增题；保留 {attempts} 条作答", { papers: result.papers, links: result.paper_links, questions: result.questions, attempts: result.attempts_kept }));
