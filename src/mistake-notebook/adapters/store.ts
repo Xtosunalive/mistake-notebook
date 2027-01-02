@@ -20,6 +20,7 @@ import {
   practiceRevision,
   checkPracticePackages,
   practiceEntries,
+  planPracticeRemoval,
   type PracticeAnswer,
   type PracticeInspection,
 } from "../domain/practice-package";
@@ -311,6 +312,40 @@ export class MistakeNotebookStore {
     } finally {
       this.creatingPractice = false;
     }
+  }
+
+  async removePracticePackage(practiceId: string): Promise<void> {
+    return this.serialize(async () => {
+      const inspections = await this.readPracticeInspections(true);
+      const packages = await this.readPracticePackages();
+      const current = inspections.find(item => item.pack.id === practiceId);
+      const plan = planPracticeRemoval(inspections, packages, practiceId, this.practiceProtectedPaths());
+      const latest = await this.readPracticeInspections(false);
+      const latestPlan = planPracticeRemoval(latest, await this.readPracticePackages(), practiceId, this.practiceProtectedPaths());
+      if (latest.find(item => item.pack.id === practiceId)?.status !== current?.status
+        || latestPlan.removeFiles.join("\n") !== plan.removeFiles.join("\n")) {
+        throw new Error(t("重练卷清单已变化，请刷新后重试"));
+      }
+      if (current?.status === "available") {
+        const [studentPath, answerPath] = plan.removeFiles;
+        const studentFile = this.app.vault.getAbstractFileByPath(studentPath);
+        const answerFile = this.app.vault.getAbstractFileByPath(answerPath);
+        if (!(studentFile instanceof TFile) || !(answerFile instanceof TFile)) {
+          throw new Error(t("重练卷文件已变化，请重新读取并确认"));
+        }
+        const student = await this.app.vault.read(studentFile);
+        const answer = await this.app.vault.read(answerFile);
+        if (student !== current.student || answer !== current.answer) throw new Error(t("重练卷文件已变化，请重新读取并确认"));
+        await this.app.vault.delete(studentFile);
+        await this.app.vault.delete(answerFile);
+      }
+      const rest = (await this.readPracticePackages()).filter(item => item.id !== practiceId);
+      await writeAtomic(this.app.vault.adapter, this.path("practice_packages.json"), JSON.stringify(rest, null, 2) + "\n");
+    });
+  }
+
+  private practiceProtectedPaths(): string[] {
+    return this.state.papers.flatMap(paper => [paper.path, paper.nb_path]);
   }
 
   async submitPracticeAnswers(pack: PracticePackage, answers: PracticeAnswer[], folder: string, sourceRevision: string): Promise<void> {

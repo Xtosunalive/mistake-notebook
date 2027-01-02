@@ -5262,3 +5262,66 @@ test("R14O: 同路径同日重导两批，先导入的 record 失效后阻断撤
   await assert.rejects(v.store.undoImport(old));
   assert.deepEqual(new Map(v.files), before);
 });
+
+test("删除重练卷只去掉这份登记，历史和别的文件不动", async () => {
+  const gone = await practiceFixture();
+  await submitPractice(gone.store, gone.pack, gone.marks, gone.store.dataFolder);
+  const history = gone.files.get(gone.store.path("attempts.jsonl"));
+  const questions = structuredClone(gone.store.snapshot.questions);
+  const cards = structuredClone(gone.store.snapshot.cards);
+  const papers = structuredClone(gone.store.snapshot.papers);
+  const attempts = structuredClone(gone.store.snapshot.attempts);
+  const paperPath = papers[0].path;
+  const paperText = gone.files.get(paperPath);
+  const notebook = papers[0].nb_path;
+  const notebookText = gone.files.get(notebook);
+  gone.files.delete(gone.pack.studentPath);
+  gone.files.delete(gone.pack.answerPath);
+  gone.files.set("papers/普通.md", "# 普通笔记\n");
+  assert.equal((await gone.store.inspectPracticePackages())[0].status, "missing");
+  await gone.store.removePracticePackage(gone.pack.id);
+  assert.deepEqual(await gone.store.inspectPracticePackages(), []);
+  assert.equal(gone.files.get(gone.store.path("attempts.jsonl")), history);
+  assert.deepEqual(gone.store.snapshot.questions, questions);
+  assert.deepEqual(gone.store.snapshot.cards, cards);
+  assert.deepEqual(gone.store.snapshot.papers, papers);
+  assert.deepEqual(gone.store.snapshot.attempts, attempts);
+  assert.equal(gone.files.get(paperPath), paperText);
+  assert.equal(gone.files.get(notebook), notebookText);
+  assert.equal(gone.files.get("papers/普通.md"), "# 普通笔记\n");
+
+  const live = await practiceFixture();
+  await submitPractice(live.store, live.pack, live.marks, live.store.dataFolder);
+  const other = await live.store.createPracticePackage("另一卷", live.pack.items, live.store.dataFolder);
+  const keptStudent = live.files.get(other.studentPath);
+  const keptAnswer = live.files.get(other.answerPath);
+  const liveHistory = live.files.get(live.store.path("attempts.jsonl"));
+  const liveQuestions = structuredClone(live.store.snapshot.questions);
+  const liveAttempts = structuredClone(live.store.snapshot.attempts);
+  await live.store.removePracticePackage(live.pack.id);
+  assert.equal(live.files.has(live.pack.studentPath), false);
+  assert.equal(live.files.has(live.pack.answerPath), false);
+  assert.equal(live.files.get(other.studentPath), keptStudent);
+  assert.equal(live.files.get(other.answerPath), keptAnswer);
+  assert.equal(live.files.get(live.store.path("attempts.jsonl")), liveHistory);
+  assert.deepEqual(live.store.snapshot.questions, liveQuestions);
+  assert.deepEqual(live.store.snapshot.attempts, liveAttempts);
+  assert.deepEqual((await live.store.inspectPracticePackages()).map(item => item.pack.id), [other.id]);
+
+  const blocked = await practiceFixture();
+  const copy = "papers/重练包/副本.md";
+  blocked.files.set(copy, blocked.files.get(blocked.pack.studentPath));
+  assert.equal((await blocked.store.inspectPracticePackages())[0].status, "conflict");
+  const blockedFiles = new Map(blocked.files);
+  await assert.rejects(blocked.store.removePracticePackage(blocked.pack.id), /不能删除|无法核对|不唯一/);
+  assert.deepEqual(new Map(blocked.files), blockedFiles);
+
+  const unread = await practiceFixture();
+  const list = unread.adapter.list;
+  unread.adapter.list = undefined;
+  assert.equal((await unread.store.inspectPracticePackages())[0].status, "unknown");
+  const unreadFiles = new Map(unread.files);
+  await assert.rejects(unread.store.removePracticePackage(unread.pack.id), /不能删除|无法核对/);
+  assert.deepEqual(new Map(unread.files), unreadFiles);
+  unread.adapter.list = list;
+});

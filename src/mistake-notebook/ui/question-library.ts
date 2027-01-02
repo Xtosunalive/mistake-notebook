@@ -36,6 +36,7 @@ interface LibraryActions extends AnswerActions, SourceActions {
   createPracticePack: (scope: string, items: ReviewSessionItem[]) => Promise<PracticePackage>;
   session: PracticeSession;
   inspectPacks: () => Promise<PracticeInspection[]>;
+  removePack: (practiceId: string) => Promise<void>;
 }
 
 export class QuestionLibrary {
@@ -89,6 +90,15 @@ export class QuestionLibrary {
         state, counts: paperQuestions, paperId: byPaper ? paper.id : "",
         inspect: actions.inspectPacks, dirty: choice => session.hasDraft(choice),
         reconcile: () => { if (current()) actions.reconcile(); },
+        removePack: actions.removePack,
+        onRemoved: (id) => {
+          if (!current()) return;
+          if (session.pack?.id === id) {
+            session.reset();
+            this.view = "list";
+          }
+          actions.render();
+        },
       }, choice => {
         if (!current()) return;
         if (choice.pack ? answering && choice.pack.id === pack?.id : !pack && choice.paperId === scope) return;

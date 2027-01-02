@@ -363,6 +363,22 @@ export const UI_MESSAGES = {
     en: "No practice sheets linked to this paper.",
     ko: "이 시험지와 연결된 재연습지가 없습니다.",
   },
+  "这份重练卷已删除": { en: "This practice sheet is already deleted", ko: "이 재연습지는 이미 삭제됨" },
+  "这份重练卷已删除？": { en: "Remove this deleted practice sheet?", ko: "삭제된 이 재연습지를 없앨까요?" },
+  "只从重练卷清单去掉这份登记。作答、题目、复习卡和原卷都保留。": {
+    en: "Only this registration is removed. Attempts, questions, review cards, and source papers stay.",
+    ko: "이 등록만 목록에서 뺍니다. 풀이, 문제, 복습 카드, 원본 시험지는 남습니다.",
+  },
+  "去掉登记": { en: "Remove registration", ko: "등록 제거" },
+  "删除重练卷？": { en: "Delete this practice sheet?", ko: "이 재연습지를 삭제할까요?" },
+  "删除重练卷": { en: "Delete practice sheet", ko: "재연습지 삭제" },
+  "只删除这一对学生卷和解析卷，并去掉登记。作答、题目、复习卡和原卷都保留。": {
+    en: "Only this checked student sheet and answer sheet are deleted, and the registration is removed. Attempts, questions, review cards, and source papers stay.",
+    ko: "확인된 학생 시험지와 해설지 한 쌍만 삭제하고 등록을 뺍니다. 풀이, 문제, 복습 카드, 원본 시험지는 남습니다.",
+  },
+  "这份重练卷无法核对，不能删除": { en: "This practice sheet cannot be checked, so it was not deleted", ko: "이 재연습지는 확인할 수 없어 삭제하지 않았습니다" },
+  "重练卷编号不唯一，已停止": { en: "The practice sheet id is not unique, so nothing was changed", ko: "재연습지 번호가 고유하지 않아 중단했습니다" },
+  "重练卷路径不唯一，已停止": { en: "The practice sheet path is not unique, so nothing was changed", ko: "재연습지 경로가 고유하지 않아 중단했습니다" },
 
   // Practice session & answer & sources & links
   "离开作答？": { en: "Leave answering?", ko: "풀이를 나갈까요?" },

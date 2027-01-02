@@ -2359,6 +2359,7 @@ export class MistakeNotebookView extends ItemView {
       session: this.practice,
       viewPaper: (id, qid) => this.jumpToNotebook(id, qid),
       inspectPacks: () => this.store.inspectPracticePackages(),
+      removePack: (id) => this.store.removePracticePackage(id),
       reconcile: () => {
         this.vaultMode = "reconcile";
         this.requestTab("vault");
