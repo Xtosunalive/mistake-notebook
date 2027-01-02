@@ -95,6 +95,7 @@ import { planKnowledgeChangeNotes, type NoteConflict } from "../domain/knowledge
 import { appendGuideToNote } from "../domain/topic-guide";
 import { editQuestion, prepareQuestion, type QuestionInput } from "../domain/question-edit";
 import { planImport } from "../domain/import-plan";
+import { questionKey } from "../domain/question-identity";
 import {
   applyImportUndo,
   createImportUndoRecord,
@@ -1273,11 +1274,20 @@ export class MistakeNotebookStore {
     return state.questions.reduce((max, question) => Math.max(max, question.question_no || 0), 0) + 1;
   }
 
-  private nextQuestionId(state: NotebookState, key: string): string {
-    const base = `q-${key.replace(/^fp_/, "").slice(0, 10)}`;
-    if (!state.questions.some((question) => question.qid === base)) return base;
+  private nextQuestionId(state: NotebookState, questionIdentity: string, stemKeyValue: string, deletionRecords: DeletedPaperRecord[]): string {
+    const taken = (qid: string) => state.questions.some((question) => question.qid === qid) ||
+      deletionRecords.some((record) => record.questions.some((item) => item.qid === qid && questionKey(item.stem, item.options) !== questionIdentity));
+    const base = `q-${hash16(questionIdentity).slice(0, 10)}`;
+    if (!taken(base)) {
+      for (const record of deletionRecords) {
+        for (const item of record.questions) {
+          if (questionKey(item.stem, item.options) === questionIdentity && item.stem_key === stemKeyValue && !taken(item.qid)) return item.qid;
+        }
+      }
+      return base;
+    }
     let index = 2;
-    while (state.questions.some((question) => question.qid === `${base}-${index}`)) index += 1;
+    while (taken(`${base}-${index}`)) index += 1;
     return `${base}-${index}`;
   }
 
@@ -1296,8 +1306,8 @@ export class MistakeNotebookStore {
         return;
       }
       const item = prepareQuestion(input);
-      const key = stemKey(item.stem);
-      if (this.state.questions.some(q => q.stem_key === key)) throw new Error(t("题库已存在相同题干"));
+      const qkey = questionKey(item.stem, item.options);
+      if (this.state.questions.some(q => questionKey(q.stem, q.options) === qkey)) throw new Error(t("题库已存在相同题干"));
       const title = `${t("单题")}-${this.nextQuestionNo(this.state)}`;
       const paths = this.paperPaths(title);
       const adapter = this.app.vault.adapter;
@@ -1380,11 +1390,13 @@ export class MistakeNotebookStore {
     if (importRegistry.errors.length) throw new Error(t("导入撤销登记无法更新：{error}", { error: importRegistry.errors.join(t("；")) }));
     const newAttempts: Attempt[] = [];
     const importedCauses: Record<string, string[]> = {};
-    for (const { item, key, existing, result, labels, causes } of accepted) {
+    const deletionRecords = (await this.readDeletionRegistry()).records;
+    for (const row of accepted) {
+      const { item, key, qkey, existing, result, labels, causes } = row;
       let question = existing;
       if (!question) {
         question = {
-          qid: this.nextQuestionId(next, key),
+          qid: this.nextQuestionId(next, qkey, key, deletionRecords),
           question_no: this.nextQuestionNo(next),
           title: questionTitle(item.stem),
           type: item.type,
@@ -1397,6 +1409,7 @@ export class MistakeNotebookStore {
         };
         next.questions.push(question);
       }
+      row.qid = question.qid;
 
       const localBlockId = `q${String(item.order).padStart(2, "0")}-${question.qid.replace(/^q-/, "").slice(0, 8)}`;
       if (!next.paper_links.some((entry) => entry.paper_id === paper.id && entry.qid === question.qid)) {
@@ -1444,11 +1457,10 @@ export class MistakeNotebookStore {
     }
     next.attempts = next.attempts.concat(newAttempts);
     const qids = next.paper_links.filter(link => link.paper_id === paper.id).map(link => link.qid);
-    const acceptedQids = [...new Set(accepted.map(row => row.existing?.qid ?? next.questions.find(question => question.stem_key === row.key)?.qid)
+    const acceptedQids = [...new Set(accepted.map(row => row.existing?.qid ?? row.qid)
       .filter((qid): qid is string => Boolean(qid)))];
-    const newQuestionIds = [...new Set(accepted.flatMap(row => row.existing ? [] : [
-      next.questions.find(question => question.stem_key === row.key)?.qid,
-    ]).filter((qid): qid is string => Boolean(qid)))];
+    const newQuestionIds = [...new Set(accepted.flatMap(row => row.existing ? [] : [row.qid])
+      .filter((qid): qid is string => Boolean(qid)))];
     const importRecord = createImportUndoRecord(this.state, next, {
       paper,
       newQuestionIds,

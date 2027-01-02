@@ -15,6 +15,7 @@ import type {
 } from "../types";
 import { t } from "../i18n";
 import { cleanFolder, stripBom } from "../utils";
+import { questionKey } from "./question-identity";
 
 export const BACKUP_KIND = "mistake-notebook-backup";
 export const BACKUP_FORMAT_VERSION = 1;
@@ -362,7 +363,9 @@ export function planBackupImport(input: BackupImportInput): BackupImportPlan {
       questionOk.set(question.qid, value !== "conflicts");
       continue;
     }
-    const duplicateStem = input.state.questions.some(item => item.stem_key === question.stem_key && item.qid !== question.qid);
+    const duplicateStem = input.state.questions.some(item => item.qid !== question.qid
+      && item.stem_key === question.stem_key
+      && questionKey(item.stem, item.options) === questionKey(question.stem, question.options));
     const requiredPapers = input.backup.data.paper_links
       .filter(link => link.qid === question.qid).map(link => link.paper_id);
     const papersReady = requiredPapers.every(paperId => paperOk.get(paperId) === true);
