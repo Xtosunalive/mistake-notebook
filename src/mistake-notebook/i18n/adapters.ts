@@ -333,6 +333,10 @@ export const ADAPTER_MESSAGES = {
     en: "Please refresh first to finish the previous save.",
     ko: "이전 저장을 완료하려면 먼저 새로고침해 주세요.",
   },
+  "原卷身份无法确认，内容与导入时不一致，请核对后再打开": {
+    en: "The identity of the original paper cannot be confirmed and its content no longer matches the import. Please verify it before opening.",
+    ko: "원본의 신원을 확인할 수 없고 내용이 가져오기 시점과 일치하지 않습니다. 확인 후 다시 열어 주세요.",
+  },
   "无法识别记录类型": {
     en: "Unrecognized log record type.",
     ko: "인식할 수 없는 기록 유형입니다.",

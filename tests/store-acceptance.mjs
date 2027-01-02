@@ -3085,7 +3085,9 @@ test("题目详情打开原卷文件时按题号定位，原卷缺失时报错",
   const handwritten = await store.importPaper("手写", parseBatchInput(await adapter.read("papers/手写.md")).items, "papers/手写.md");
   await adapter.write("papers/手写.md", "## Q1 填空\nShe ___ home late.\n> **答案：** went\n");
   const editedQid = store.snapshot.paper_links.find(link => link.paper_id === handwritten.paper.id).qid;
-  await openOriginalQuestion(app, store.snapshot, handwritten.paper.id, editedQid);
+  await assert.rejects(openOriginalQuestion(app, store.snapshot, handwritten.paper.id, editedQid), /核对/);
+  assert.equal(opened.length, 1);
+  await openOriginalQuestion(app, store.snapshot, handwritten.paper.id, editedQid, async () => true);
   assert.equal(opened.at(-1)[0], "papers/手写.md");
 });
 
@@ -3579,4 +3581,138 @@ test("R02: 崩溃发生在日志发布后，外部工具替换论文文件时重
   await assert.rejects(() => open(), "日志已发布但论文内容被替换，重新打开必须拒绝");
   assert.equal(await adapter.read(paper.path), replacement, "重新打开被拒绝时不得覆盖外部替换的内容");
   assert.equal(await adapter.exists(journalFile(store)), true, "待写日志必须保留以便人工处理");
+});
+
+const stripSourceBasis = async adapter => {
+  const raw = JSON.parse(await adapter.read("data/papers.json"));
+  const papers = Array.isArray(raw) ? raw : raw.papers;
+  for (const paper of papers) delete paper.source_basis;
+  await adapter.write("data/papers.json", JSON.stringify(raw));
+};
+const backupAssets = backup => (Array.isArray(backup) ? backup : backup.assets);
+const handwrittenFile = (stem, number = 1) => `## Q${number} 填空\n${stem}\n> **答案：** x\n`;
+const openHandwritten = async (store, adapter, stem) => {
+  await adapter.write("papers/手写.md", handwrittenFile(stem));
+  return store.importPaper("手写", parseBatchInput(await adapter.read("papers/手写.md")).items, "papers/手写.md");
+};
+
+test("R03-1 生成试卷被替换后预览与备份不含替换内容", async () => {
+  const { adapter, open } = await memoryVault();
+  const first = await open();
+  const { paper } = await first.importPaper("卷一", [question]);
+  await adapter.rename(paper.path, "papers/卷一-移动.md");
+  await adapter.rename(paper.nb_path, "papers/卷一-移动-本.md");
+  await adapter.write(paper.path, "替代标记");
+  await adapter.write(paper.nb_path, "替代标记");
+  const store = await open();
+  // 重开仓库会重新同步被移动的试卷，断言时应与移动后路径的文件内容一致
+  const paperContent = await adapter.read("papers/卷一-移动.md");
+  const nbContent = await adapter.read("papers/卷一-移动-本.md");
+  assert.equal((await store.previewMarkdown(paper.id, "paper")).body, paperContent);
+  assert.equal((await store.previewMarkdown(paper.id, "notebook")).body, nbContent);
+  const backup = await store.createBackup();
+  assert.equal(JSON.stringify(backup).includes("替代标记"), false);
+  const assets = backupAssets(backup);
+  assert.equal(assets.find(a => a.role === "paper").content, await adapter.read("papers/卷一-移动.md"));
+  assert.equal(assets.find(a => a.role === "notebook").content, await adapter.read("papers/卷一-移动-本.md"));
+});
+
+test("R03-2 手写卷被替换后预览拒绝且原题不可直接打开", async () => {
+  const { adapter, app, open } = await memoryVault();
+  const first = await open();
+  const { paper } = await openHandwritten(first, adapter, "y = x");
+  const qid = first.snapshot.paper_links.find(link => link.paper_id === paper.id).qid;
+  await adapter.rename(paper.path, "papers/移动.md");
+  await adapter.write(paper.path, "替代标记\n无关笔记");
+  const store = await open();
+  await assert.rejects(store.previewMarkdown(paper.id, "paper"));
+  const backup = await store.createBackup();
+  assert.equal(backupAssets(backup).find(a => a.role === "paper").content, null);
+  const opened = [];
+  app.workspace = { getLeaf: () => ({ openFile: async file => opened.push(file.path) }) };
+  await assert.rejects(openOriginalQuestion(app, store.snapshot, paper.id, qid), /核对/);
+  assert.deepEqual(opened, []);
+});
+
+test("R03-3 知识点笔记被替换后备份内容为空", async () => {
+  const { adapter, store } = await memoryVault();
+  const file = await store.createTopicNote("语法", "# 原文");
+  await adapter.rename(file.path, "moved.md");
+  await adapter.remove("moved.md");
+  await adapter.write(file.path, "替代标记");
+  const backup = await store.createBackup();
+  const note = backupAssets(backup).find(a => a.role === "topic_note");
+  assert.equal(note.content, null);
+  assert.equal(JSON.stringify(backup).includes("替代标记"), false);
+});
+
+test("R08-1 手写卷题干被改后需确认才能打开原题", async () => {
+  const { adapter, app, store } = await memoryVault();
+  const { paper } = await openHandwritten(store, adapter, "y = x");
+  const qid = store.snapshot.paper_links.find(link => link.paper_id === paper.id).qid;
+  await adapter.write(paper.path, handwrittenFile("y = -x"));
+  const opened = [];
+  app.workspace = { getLeaf: () => ({ openFile: async file => opened.push(file.path) }) };
+  await assert.rejects(openOriginalQuestion(app, store.snapshot, paper.id, qid), /核对/);
+  assert.deepEqual(opened, []);
+  await assert.rejects(openOriginalQuestion(app, store.snapshot, paper.id, qid, async () => false), /核对/);
+  assert.deepEqual(opened, []);
+  await openOriginalQuestion(app, store.snapshot, paper.id, qid, async () => true);
+  assert.deepEqual(opened, ["papers/手写.md"]);
+});
+
+test("R08-2 手写卷新增重复题或改题号后需确认才能打开原题", async () => {
+  const { adapter, app, store } = await memoryVault();
+  const { paper } = await openHandwritten(store, adapter, "y = x");
+  const qid = store.snapshot.paper_links.find(link => link.paper_id === paper.id).qid;
+  const opened = [];
+  app.workspace = { getLeaf: () => ({ openFile: async file => opened.push(file.path) }) };
+
+  // 新增一行重复题目
+  await adapter.write(paper.path, handwrittenFile("y = x") + handwrittenFile("y = x", 2));
+  await assert.rejects(openOriginalQuestion(app, store.snapshot, paper.id, qid), /核对/);
+  assert.deepEqual(opened, []);
+  await openOriginalQuestion(app, store.snapshot, paper.id, qid, async () => true);
+  assert.deepEqual(opened, ["papers/手写.md"]);
+
+  // 修改题号
+  opened.length = 0;
+  await adapter.write(paper.path, handwrittenFile("y = x", 2));
+  await assert.rejects(openOriginalQuestion(app, store.snapshot, paper.id, qid), /核对/);
+  assert.deepEqual(opened, []);
+  await openOriginalQuestion(app, store.snapshot, paper.id, qid, async () => true);
+  assert.deepEqual(opened, ["papers/手写.md"]);
+});
+
+test("R08-3 重复批次按标题加完整题目序列判定，旧数据同样生效", async () => {
+  const { adapter, open } = await memoryVault();
+  const batch = stem => parseBatchInput(handwrittenFile(stem)).items;
+  const importBatch = async (store, folder, stem, title = "卷A") => {
+    const path = `papers/${folder}/卷.md`;
+    await adapter.write(path, handwrittenFile(stem));
+    return store.importPaper(title, parseBatchInput(await adapter.read(path)).items, path);
+  };
+  const store = await open();
+  await importBatch(store, "a", "y = x");
+  await importBatch(store, "b", "y = -x");
+  await assert.rejects(importBatch(store, "c", "y = x"), /已导入过/);
+
+  await stripSourceBasis(adapter);
+  const legacy = await open();
+  await importBatch(legacy, "d", "y = x", "卷B");
+  await importBatch(legacy, "e", "y = -x", "卷B");
+  await assert.rejects(importBatch(legacy, "f", "y = x", "卷B"), /已导入过/);
+});
+
+test("R08-4 旧数据手写卷文件未变时无需确认即可打开", async () => {
+  const { adapter, app, open } = await memoryVault();
+  const first = await open();
+  const { paper } = await openHandwritten(first, adapter, "y = x");
+  const qid = first.snapshot.paper_links.find(link => link.paper_id === paper.id).qid;
+  await stripSourceBasis(adapter);
+  const store = await open();
+  const opened = [];
+  app.workspace = { getLeaf: () => ({ openFile: async file => opened.push(file.path) }) };
+  await openOriginalQuestion(app, store.snapshot, paper.id, qid);
+  assert.deepEqual(opened, [paper.path]);
 });

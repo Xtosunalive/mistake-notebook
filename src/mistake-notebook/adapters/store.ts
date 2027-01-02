@@ -40,7 +40,8 @@ import {
   type ReconciliationReport,
 } from "../domain/reconciliation";
 import type { ReviewSessionItem } from "../domain/review-queue";
-import { draftId, isPaperDraft, indexedMarkdown, isVaultMarkdown, editedOriginalMatch, matchesNotebook, movedPath, reconnectPapers, looksLikePracticeFile, resolveOriginal } from "./paper-source";
+import { parseBatchInput } from "../domain/parser";
+import { draftId, IndexPendingError, isPaperDraft, indexedMarkdown, isVaultMarkdown, editedOriginalMatch, linkedQuestions, matchesNotebook, movedPath, reconnectPapers, looksLikePracticeFile, resolveOriginal, sourceKey, sourceRows } from "./paper-source";
 import { DEFAULT_REVIEW_CONFIG } from "../settings";
 import type {
   Attempt,
@@ -566,7 +567,7 @@ export class MistakeNotebookStore {
     let source: string | null = null;
     let match: SourceMatch | null = null;
     try {
-      const { file, content } = await resolveOriginal(this.app, paper);
+      const { file, content } = await resolveOriginal(this.app, paper, linkedQuestions(paper.id, record.paper_links, [...record.questions, ...this.state.questions]));
       if (file.path === paper.path && !looksLikePracticeFile(content)) source = content;
     } catch {
       if (await this.app.vault.adapter.exists(paper.path)) {
@@ -895,18 +896,20 @@ export class MistakeNotebookStore {
     }, true, true);
   }
 
-  private async readBackupAsset(path: string, role: BackupAssetRole, ownerId: string): Promise<BackupAsset> {
+  private async readBackupAsset(
+    path: string, role: BackupAssetRole, ownerId: string,
+    verify?: (content: string) => Promise<string | null>,
+  ): Promise<BackupAsset> {
     const normalized = normalizePath(path);
-    if (!(await this.app.vault.adapter.exists(normalized))) {
-      return { role, owner_id: ownerId, path: normalized, content: null };
-    }
     try {
-      const content = await this.app.vault.adapter.read(normalized);
-      if (looksLikePracticeFile(content)) {
+      const exists = await this.app.vault.adapter.exists(normalized);
+      const content = exists ? await this.app.vault.adapter.read(normalized) : null;
+      if (content !== null && looksLikePracticeFile(content)) {
         throw new Error(t("备份资产角色冲突，目标是重练卷：{path}", { path: normalized }));
       }
-      return { role, owner_id: ownerId, path: normalized, content };
+      return { role, owner_id: ownerId, path: normalized, content: verify ? await verify(content ?? "") : content };
     } catch (error) {
+      if (error instanceof IndexPendingError) throw error;
       throw new Error(t("备份资产读取失败：{path}；{error}", {
         path: normalized,
         error: error instanceof Error ? error.message : String(error),
@@ -919,21 +922,36 @@ export class MistakeNotebookStore {
       this.state = (await this.readTables()).state;
       const inspections = await this.readPracticeInspections();
       const assets: BackupAsset[] = [];
-      for (const paper of this.state.papers) {
-        assets.push(await this.readBackupAsset(paper.path, "paper", paper.id));
-        assets.push(await this.readBackupAsset(paper.nb_path, "notebook", paper.id));
-      }
+      const linkedById = new Map<string, { note_id: string; last_seen_path: string }>();
       try {
         const scan = await this.scanKnowledgeNotes();
-        const scannedById = new Map(scan.scanned.filter(item => item.note_id).map(item => [item.note_id!, item]));
-        for (const note of this.state.knowledge.notes ?? []) {
-          const path = scannedById.get(note.id)?.file_path || note.last_seen_path || note.preferred_path;
-          assets.push(await this.readBackupAsset(path, "topic_note", note.id));
-        }
+        for (const item of scan.reconciliation.linked) linkedById.set(item.note_id, item);
       } catch (error) {
         throw new Error(t("知识点笔记扫描失败，已停止备份：{error}", {
           error: error instanceof Error ? error.message : String(error),
         }));
+      }
+      for (const paper of this.state.papers) {
+        assets.push(await this.readBackupAsset(paper.path, "paper", paper.id, async () => {
+          try {
+            const match = await resolveOriginal(this.app, paper, linkedQuestions(paper.id, this.state.paper_links, this.state.questions));
+            return match.content;
+          } catch (error) {
+            // 索引未就绪时必须让备份失败，避免静默漏掉文件。
+            if (error instanceof IndexPendingError) throw error;
+            return null;
+          }
+        }));
+        assets.push(await this.readBackupAsset(paper.nb_path, "notebook", paper.id, async (content) =>
+          matchesNotebook(paper, content) ? content : null));
+      }
+      for (const note of this.state.knowledge.notes ?? []) {
+        const linked = linkedById.get(note.id);
+        if (linked) {
+          assets.push(await this.readBackupAsset(linked.last_seen_path || note.preferred_path, "topic_note", note.id));
+        } else {
+          assets.push({ role: "topic_note", owner_id: note.id, path: normalizePath(note.preferred_path), content: null });
+        }
       }
       for (const inspection of inspections) {
         const { studentPath, answerPath } = inspection.pack;
@@ -1305,8 +1323,14 @@ export class MistakeNotebookStore {
   async previewMarkdown(paperId: string, kind: "paper" | "notebook"): Promise<{ path: string; body: string }> {
     const paper = this.state.papers.find(item => item.id === paperId);
     if (!paper) throw new Error(t("卷子不存在"));
-    const path = kind === "paper" ? paper.path : paper.nb_path;
-    return { path, body: await this.app.vault.adapter.read(path) };
+    if (kind === "paper") {
+      const { file, content } = await resolveOriginal(this.app, paper, linkedQuestions(paper.id, this.state.paper_links, this.state.questions));
+      return { path: file.path, body: content };
+    }
+    const path = paper.nb_path;
+    const body = await this.app.vault.adapter.read(path);
+    if (!matchesNotebook(paper, body)) throw new Error(t("随卷笔记身份不符，已跳过同步：{path}", { path }));
+    return { path, body };
   }
 
   private async allocatePaperPaths(title: string): Promise<{ path: string; nb_path: string }> {
@@ -1378,8 +1402,19 @@ export class MistakeNotebookStore {
     const timestamp = nowIso();
     const paperTitle = safeFileName(title.trim() || `${t("新建卷")}-${date}`);
     const { accepted, skipped, wrong, added, reused, pending } = planImport(this.state.questions, items);
-    const importKey = stemKey(`${paperTitle}\n${accepted.map(row => row.key).join("\n")}`);
-    const existingPaper = this.state.papers.find((entry) => entry.import_key === importKey);
+    const rows = sourceRows(items);
+    const importKey = stemKey(`${paperTitle}\n${rows.map(row => row.key).join("\n")}`);
+    const newKeys = rows.map(row => row.key);
+    const newDedupKeys = newKeys.filter((key, index, all) => all.indexOf(key) === index);
+    const existingPaper = this.state.papers.find((entry) => {
+      if (entry.title !== paperTitle) return false;
+      // 有来源行指纹的卷按整行序列比较，旧卷退回去重后的已关联题目指纹。
+      const oldKeys = entry.source_basis
+        ? entry.source_basis.rows.map(row => row.key)
+        : [...new Set(linkedQuestions(entry.id, this.state.paper_links, this.state.questions).map(sourceKey))];
+      const compare = entry.source_basis ? newKeys : newDedupKeys;
+      return compare.length === oldKeys.length && compare.every((key, index) => key === oldKeys[index]);
+    });
     if (existingPaper) throw new Error(t("「{title}」已导入过。如需再次导入，请先修改标题或内容", { title: existingPaper.title }));
     const rawSourcePath = sourcePath.trim();
     const normalizedSourcePath = rawSourcePath ? normalizePath(rawSourcePath) : "";
@@ -1396,6 +1431,12 @@ export class MistakeNotebookStore {
     if (raw !== null && looksLikePracticeFile(raw)) throw new Error(t("这是重练文件，不能作为原卷导入"));
     if (expectedSource !== undefined && raw !== expectedSource) throw new Error(t("原卷已修改，请重新读取并检查后导入"));
     const generated = raw !== null && isPaperDraft(normalizedSourcePath, raw);
+    // 手写来源按来源文件实际内容登记行指纹，生成或无来源时退回本次接受的题目。
+    let basisRows = rows;
+    if (raw !== null && !generated) {
+      const parsed = parseBatchInput(raw);
+      if (!parsed.error && parsed.items.length) basisRows = sourceRows(parsed.items);
+    }
     const paperTemplate = await this.readTemplate(PAPER_TEMPLATE_FILE, defaultPaperTemplate());
     const notebookTemplate = await this.readTemplate(NOTEBOOK_TEMPLATE_FILE, defaultNotebookTemplate());
     const paths = normalizedSourcePath ? this.paperPaths(paperTitle, normalizedSourcePath) : await this.allocatePaperPaths(paperTitle);
@@ -1423,6 +1464,7 @@ export class MistakeNotebookStore {
       created_at: date,
       markdown_contract: markdownContract,
       import_key: importKey,
+      source_basis: { version: 1, rows: basisRows },
     };
     const next = {
       ...this.state,

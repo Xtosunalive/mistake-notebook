@@ -54,6 +54,8 @@ export interface Paper {
   markdown_contract?: "structured" | "heading";
   /** 标题 + 题目指纹，用于阻止同一批内容被重复导入 */
   import_key?: string;
+  /** 导入来源的问题行（含重复行），用于按行指纹核对原卷 */
+  source_basis?: { version: 1; rows: { order: number; key: string }[] };
 }
 
 export interface PaperLink {

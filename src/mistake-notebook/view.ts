@@ -1826,7 +1826,7 @@ export class MistakeNotebookView extends ItemView {
       onOpenPaper: (paperId, questionId) => this.jumpFromCard(paperId, questionId, closeLearning),
       onOpenOriginal: (paperId, questionId) => {
         closeLearning?.();
-        openOriginalQuestion(this.app, this.state, paperId, questionId)
+        openOriginalQuestion(this.app, this.state, paperId, questionId, message => this.confirmOriginal(message))
           .catch(error => new Notice(error instanceof Error ? error.message : String(error), 7000));
       },
       onStartPractice: (questionId) => {
@@ -2003,6 +2003,16 @@ export class MistakeNotebookView extends ItemView {
     } catch (error) {
       new Notice(t("打开笔记失败：{message}", { message: error instanceof Error ? error.message : String(error) }));
     }
+  }
+
+  private confirmOriginal(message: string): Promise<boolean> {
+    return new Promise(resolve => {
+      const modal = new ConfirmActionModal(this.app, t("核对原卷"), message, t("确认并打开"), () => resolve(true));
+      // 模态会先等待确认回调再关闭，这里的关闭兜底只在用户取消时生效。
+      const originalClose = modal.onClose.bind(modal);
+      modal.onClose = () => { originalClose(); resolve(false); };
+      modal.open();
+    });
   }
 
   private jumpToNotebook(paperId: string, qid = ""): void {
@@ -2435,9 +2445,9 @@ export class MistakeNotebookView extends ItemView {
       try {
         const preview = await this.store.previewMarkdown(paper.id, this.vaultMode);
         return { ...preview, markdownPath: preview.path };
-      } catch {
+      } catch (error) {
         const path = this.vaultMode === "paper" ? paper.path : paper.nb_path;
-        return { path, body: t("文件暂时无法读取，请核对路径或等待同步完成。") };
+        return { path, body: error instanceof Error ? error.message : t("文件暂时无法读取，请核对路径或等待同步完成。") };
       }
     }
     if (this.vaultMode === "attempts") return { path: this.store.path("attempts.jsonl"), body: this.state.attempts.map((item) => JSON.stringify(item)).join("\n") };

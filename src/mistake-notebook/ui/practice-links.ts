@@ -3,7 +3,7 @@ import { readVerifiedFile } from "../adapters/practice-source";
 import type { MistakeNotebookStore } from "../adapters/store";
 import { practiceRows } from "../domain/practice-package";
 import { questionHeading } from "../adapters/markdown";
-import { frontmatter, resolveOriginal } from "../adapters/paper-source";
+import { frontmatter, linkedQuestions, resolveOriginal } from "../adapters/paper-source";
 import { t } from "../i18n";
 
 async function openPracticeLink(
@@ -42,7 +42,8 @@ async function openPracticeLink(
     throw new Error(t("题目已失效或发生变更：{heading}", { heading: target.heading }));
   }
 
-  const { file: original, content: paperText } = await resolveOriginal(view.app, row.entry.paper);
+  const { file: original, content: paperText } = await resolveOriginal(
+    view.app, row.entry.paper, linkedQuestions(row.entry.paper.id, state.paper_links, state.questions));
   const lines = paperText.split(/\r\n?|\n/);
   const headingText = questionHeading(row.entry.link.order, row.entry.question);
   const candidates = new Set((["zh", "en", "ko"] as const).map(locale => questionHeading(row.entry.link.order, row.entry.question, locale)));
