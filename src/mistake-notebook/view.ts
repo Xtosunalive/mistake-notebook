@@ -2584,7 +2584,9 @@ export class MistakeNotebookView extends ItemView {
         ${report.pendingSave ? `<div class="mn-reconcile-issue"><strong>${t("存在未完成保存")}</strong><p>${t("请先刷新完成 pending-save.json，再解读其他差额。")}</p></div>` : ""}
         <div class="mn-reconcile-counts">${counts}</div>
         <div class="mn-reconcile-summary">
-          <span>${escapeHtml(t("重练卷：{packs} 份 / {items} 题；已提交 {recorded}，未提交 {pending}，失效 {invalid}。", { packs: report.practice.packs, items: report.practice.items, recorded: report.practice.recorded, pending: report.practice.pending, invalid: report.practice.invalid }))}</span>
+          <span>${escapeHtml(report.practice.items > 0 && report.practice.items === report.practice.readOnly
+            ? t("无可自动判分题")
+            : t("重练卷：{packs} 份 / {items} 题；已提交 {recorded}，未提交 {pending}，失效 {invalid}，只读 {readOnly}。", { packs: report.practice.packs, items: report.practice.items, recorded: report.practice.recorded, pending: report.practice.pending, invalid: report.practice.invalid, readOnly: report.practice.readOnly }))}</span>
           <span>${escapeHtml(t("知识点笔记：登记 {registered}，扫描 {scanned}，已关联 {linked}，冲突 {conflicts}。", { registered: report.knowledge.registeredNotes, scanned: report.knowledge.scannedNotes, linked: report.knowledge.linkedNotes, conflicts: report.knowledge.conflicts }))}</span>
         </div>
         ${issueHtml}

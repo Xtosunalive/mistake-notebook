@@ -424,9 +424,17 @@ export const VIEW_MESSAGES = {
     en: "Refresh to complete pending-save.json before interpreting other differences.",
     ko: "다른 차이를 확인하기 전에 먼저 새로고침하여 pending-save.json을 완료하세요.",
   },
-  "重练卷：{packs} 份 / {items} 题；已提交 {recorded}，未提交 {pending}，失效 {invalid}。": {
-    en: "Practice packs: {packs} ({items} items); submitted {recorded}, pending {pending}, invalid {invalid}.",
-    ko: "재연습 시험지: {packs}개 / {items}문제; 제출 {recorded}, 미제출 {pending}, 무효 {invalid}.",
+  "重练卷：{packs} 份 / {items} 题；已提交 {recorded}，未提交 {pending}，失效 {invalid}，只读 {readOnly}。": {
+    en: "Redo packs: {packs} / {items} items; submitted {recorded}, pending {pending}, invalid {invalid}, read-only {readOnly}.",
+    ko: "재연습 시험지: {packs}개 / {items}문제; 제출 {recorded}, 미제출 {pending}, 무효 {invalid}, 읽기 전용 {readOnly}.",
+  },
+  "无可自动判分题": {
+    en: "No auto-gradable questions.",
+    ko: "자동 채점 가능한 문제가 없습니다.",
+  },
+  "已删除或撤销卷的历史作答": {
+    en: "Attempts from deleted or undone papers",
+    ko: "삭제되거나 취소된 시험지의 기록",
   },
   "知识点笔记：登记 {registered}，扫描 {scanned}，已关联 {linked}，冲突 {conflicts}。": {
     en: "Topic notes: registered {registered}, scanned {scanned}, linked {linked}, conflicts {conflicts}.",

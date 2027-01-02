@@ -897,6 +897,8 @@ export class MistakeNotebookStore {
         noteReconciliation,
         knowledgeError,
         practiceError,
+        deletionRecords: (await this.readDeletionRegistry()).records,
+        undoneImports: (await this.readImportRegistry()).undone,
         pendingSave: await this.app.vault.adapter.exists(this.path("pending-save.json")),
         generatedAt: nowIso(),
       });

@@ -4132,3 +4132,80 @@ test("d R09 撤销被后续导入复用题目时拒绝且不写入", async () =>
   await vault.store.restoreDeletedPaper((await vault.store.listDeletedPapers())[0]);
   assert.equal(openPendingReviews(vault.store.snapshot).length, 1);
 });
+
+test("R11a 改为主观题的重练条目只计只读", async () => {
+  const env = await memoryVault();
+  const { store } = env;
+  const { paper } = await store.importPaper("卷一", [question]);
+  const qid = store.snapshot.questions[0].qid;
+  const pack = await store.createPracticePackage("卷一", [{ qid, paperId: paper.id }], store.dataFolder);
+  await submitPractice(store, pack, [{ qid, answer: "am" }], store.dataFolder);
+  const previous = store.snapshot.questions[0];
+  await store.saveQuestion({ ...question, type: "subjective" }, previous);
+  const report = await store.reconcile();
+  const practice = report.practice;
+  assert.equal(practice.packs, 1);
+  assert.equal(practice.items, 1);
+  assert.equal(practice.recorded, 0);
+  assert.equal(practice.readOnly, 1);
+  assert.equal(practice.pending, 0);
+  assert.equal(practice.invalid, 0);
+  assert.ok(!report.issues.some(issue => issue.key === "invalid_practice_items"));
+});
+
+test("R11a 已交题的来源卷删除后仍计已交", async () => {
+  const env = await memoryVault();
+  const { store } = env;
+  const { paper } = await store.importPaper("卷一", [question]);
+  const qid = store.snapshot.questions[0].qid;
+  const pack = await store.createPracticePackage("卷一", [{ qid, paperId: paper.id }], store.dataFolder);
+  await submitPractice(store, pack, [{ qid, answer: "am" }], store.dataFolder);
+  await env.adapter.remove(paper.path);
+  await store.removeDeletedPaper(paper.path, paper.id, "2.11.0");
+  const report = await store.reconcile();
+  const practice = report.practice;
+  assert.equal(practice.packs, 1);
+  assert.equal(practice.items, 1);
+  assert.equal(practice.recorded, 1);
+  assert.equal(practice.readOnly, 0);
+  assert.equal(practice.pending, 0);
+  assert.equal(practice.invalid, 0);
+  assert.ok(!report.issues.some(issue => issue.key === "invalid_practice_items"));
+});
+
+test("R11b 删除唯一来源试卷后，历史错题不算 orphan_attempts", async () => {
+  const env = await withOneMistake();
+  await env.adapter.remove(env.paper.path);
+  await env.store.removeDeletedPaper(env.paper.path, env.paper.id, "2.11.0");
+  const report = await env.store.reconcile();
+  assert.ok(!report.issues.some(issue => issue.key === "orphan_attempts"));
+  const counter = report.counts.find(item => item.key === "history_attempts");
+  assert.equal(counter.value, 1);
+});
+
+test("R11b 跨卷复用已答错卡片后撤销试卷，不产生调度或孤儿异常", async () => {
+  const env = await memoryVault();
+  await env.store.importPaper("甲", [question]);
+  await env.store.importPaper("乙", [question]);
+  const record = (await env.store.listImportUndos()).find(item => item.paper.title === "乙");
+  await env.store.undoImport(record);
+  const report = await env.store.reconcile();
+  assert.ok(!report.issues.some(issue => issue.key === "schedule_mismatches"));
+  assert.ok(!report.issues.some(issue => issue.key === "orphan_attempts"));
+});
+
+test("R11b 手工追加未知 qid 的 attempt 仍计为 orphan_attempts", async () => {
+  const env = await withOneMistake();
+  const path = env.store.path("attempts.jsonl");
+  const existing = env.files.get(path) ?? "";
+  const ghost = JSON.stringify({
+    attempt_id: "ghost", qid: "ghost", timestamp: new Date().toISOString(),
+    scene: "notebook_review", judge_mode: "auto", paper_id: "ghost-paper",
+    source_ref: "x", student_answer: "x", is_correct: true, action_taken: "",
+    due_after: null, tags: [],
+  });
+  env.files.set(path, existing + ghost + "\n");
+  const store = await env.open();
+  const report = await store.reconcile();
+  assert.ok(report.issues.some(issue => issue.key === "orphan_attempts"));
+});

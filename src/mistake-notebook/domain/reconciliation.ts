@@ -4,6 +4,8 @@ import { rebuildDailyLog } from "../utils";
 import { questionKey } from "./question-identity";
 import { practiceRows, type PracticeInspection } from "./practice-package";
 import type { KnowledgeNoteReconciliation, ScannedKnowledgeNote } from "./knowledge-notes";
+import type { DeletedPaperRecord } from "./deletion-recovery";
+import type { UndoneImport } from "./import-undo";
 
 export interface FileStatus {
   id: string;
@@ -31,6 +33,7 @@ export interface PracticeReconciliation {
   recorded: number;
   pending: number;
   invalid: number;
+  readOnly: number;
 }
 
 export interface KnowledgeReconciliation {
@@ -66,6 +69,8 @@ export interface ReconciliationInput {
   knowledgeError?: string;
   practiceError?: string;
   pendingSave: boolean;
+  deletionRecords?: DeletedPaperRecord[];
+  undoneImports?: UndoneImport[];
   generatedAt: string;
 }
 
@@ -93,16 +98,34 @@ export function reconcileNotebookState(input: ReconciliationInput): Reconciliati
     else danglingLinks.push(`${link.paper_id} → ${link.qid}`);
     return valid;
   });
+  const deletionRecords = input.deletionRecords ?? [];
+  const undoneImports = input.undoneImports ?? [];
+  const undoneAttemptIds = new Set(undoneImports.flatMap(entry => entry.attempt_ids));
+  const historyLinkKeys = new Set(deletionRecords.flatMap(record => record.paper_links.map(link => `${link.paper_id}\u0000${link.qid}`)));
   const validAttemptIds = new Set<string>();
-  const orphanAttempts = state.attempts.filter(attempt => {
-    if (validAttemptIds.has(attempt.attempt_id)) return true;
+  const historyAttempts: typeof state.attempts = [];
+  const orphanAttempts: typeof state.attempts = [];
+  // 单次遍历同时分类：重复 id 视为孤儿，其余按题目是否存在归类。
+  for (const attempt of state.attempts) {
+    if (validAttemptIds.has(attempt.attempt_id)) {
+      orphanAttempts.push(attempt);
+      continue;
+    }
     validAttemptIds.add(attempt.attempt_id);
-    return !validQuestionIds.has(attempt.qid);
-  });
+    if (validQuestionIds.has(attempt.qid)) continue;
+    if (undoneAttemptIds.has(attempt.attempt_id)
+      || historyLinkKeys.has(`${attempt.paper_id}\u0000${attempt.qid}`)) {
+      // 题目已不存在，但作答属于撤销导入或已删除卷（无论是否恢复），视为合法历史。
+      historyAttempts.push(attempt);
+    } else {
+      orphanAttempts.push(attempt);
+    }
+  }
   const orphanCards = state.cards.filter(card => !validQuestionIds.has(card.qid));
   const wrongCounts = new Map<string, number>();
   const lastSeenTs = new Map<string, string>();
   for (const attempt of state.attempts) {
+    if (undoneAttemptIds.has(attempt.attempt_id)) continue;
     // 只排除“待评补评的历史记录”：补评追加到末尾造成乱序，且前面已有同题更晚 timestamp 的记录。
     const isLateBackfilledJudge = attempt.scene === "first_attempt"
       && attempt.judge_mode === "manual_mark"
@@ -126,7 +149,7 @@ export function reconcileNotebookState(input: ReconciliationInput): Reconciliati
     return actual.attempts !== expected.attempts || actual.correct !== expected.correct || actual.wrong !== expected.wrong;
   });
 
-  const practice = { packs: input.practicePackages.length, items: 0, recorded: 0, pending: 0, invalid: 0 };
+  const practice = { packs: input.practicePackages.length, items: 0, recorded: 0, pending: 0, invalid: 0, readOnly: 0 };
   const invalidPractice: string[] = [];
   const inspections = new Map(input.practiceInspections?.map(item => [item.pack.id, item]));
   for (const pack of input.practicePackages) {
@@ -134,10 +157,16 @@ export function reconcileNotebookState(input: ReconciliationInput): Reconciliati
     const blocked = inspection && inspection.status !== "available";
     for (const row of practiceRows(state, pack)) {
       practice.items += 1;
-      if (row.problem) invalidPractice.push(t("{path} {heading}：{problem}", { path: pack.studentPath, heading: row.heading, problem: row.problem }));
+      if (row.readOnly) {
+        practice.readOnly += 1;
+        continue;
+      }
       if (row.attempt) practice.recorded += 1;
-      else if (blocked || row.problem) practice.invalid += 1;
-      else practice.pending += 1;
+      else if (blocked || row.problem) {
+        // 有作答记录的行不计失效，即使后续检查发现问题。
+        if (row.problem) invalidPractice.push(t("{path} {heading}：{problem}", { path: pack.studentPath, heading: row.heading, problem: row.problem }));
+        practice.invalid += 1;
+      } else practice.pending += 1;
     }
   }
 
@@ -150,6 +179,7 @@ export function reconcileNotebookState(input: ReconciliationInput): Reconciliati
     { key: "rounds", label: t("复习轮次"), value: state.rounds.length },
     { key: "daily_log", label: t("每日统计"), value: Object.keys(state.daily_log).length, expected: Object.keys(expectedDaily).length },
   ];
+  if (historyAttempts.length > 0) counts.push({ key: "history_attempts", label: t("已删除或撤销卷的历史作答"), value: historyAttempts.length });
   const issues: ReconciliationIssue[] = [
     issue("orphan_attempts", t("孤儿作答"), orphanAttempts, row => {
       const attempt = row as (typeof orphanAttempts)[number];
