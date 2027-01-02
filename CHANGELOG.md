@@ -8,6 +8,19 @@
 - Muse「错题本」Space 2026-12-29 优化清单进入插件同步：搜题扩展到题干、选项、答案、解析、错因、知识点与卷子；AI 分类运行中可取消；导入粘贴切步不丢草稿；设置取消回退；确认操作执行中防误关，失败保留上下文并支持重试；列表筛选计数、排序与三态已复核。
 - 原卷清理会先写删除恢复登记；原卷恢复到登记路径后，可在数据文件页人工确认按条恢复，冲突不覆盖。
 
+## [2.12.0](https://github.com/Xtosunalive/mistake-notebook/compare/v2.11.2...v2.12.0) (2027-01-02)
+
+
+### Features
+
+* 主观题带原答导入后记为待评，人工评定后计入作答记录 ([#124](https://github.com/Xtosunalive/mistake-notebook/issues/124)) ([05df509](https://github.com/Xtosunalive/mistake-notebook/commit/05df509cf1c5391d58cb9ce48619c656eafa43940b8466f4643b6bd44892cf34))
+
+
+### Bug Fixes
+
+* 修正撤销导入、备份导回与旧手写卷身份的合入后缺口 ([#127](https://github.com/Xtosunalive/mistake-notebook/issues/127)) ([e08cee7](https://github.com/Xtosunalive/mistake-notebook/commit/e08cee753813fdfc7095e394a472e6a6330e5ef554d3827a958d6ca84ca546bd))
+* 统一保存、原卷身份、待评依据与备份导回的一致性 ([#126](https://github.com/Xtosunalive/mistake-notebook/issues/126)) ([5215b07](https://github.com/Xtosunalive/mistake-notebook/commit/5215b0703564d5fb4e60144ae0413d6177a289ff331aaa15c9443fd8c06071aa))
+
 ## [2.11.2](https://github.com/Xtosunalive/mistake-notebook/compare/v2.11.1...v2.11.2) (2027-01-02)
 
 
