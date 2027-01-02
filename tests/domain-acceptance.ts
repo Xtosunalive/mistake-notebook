@@ -985,6 +985,7 @@ test("首页队列口径：默认列表、状态筛选、标签/搜索交集与�
   assert.deepEqual(tagQueueItems(state, "语法/时态").map((item) => item.qid), ["q1", "q3"]);
   assert.deepEqual(priorityQueueItems(state, "leech", today).map((item) => item.qid), ["q1"]);
   assert.deepEqual(priorityQueueItems(state, "returned", today).map((item) => item.qid), ["q2"]);
+  assert.deepEqual(priorityQueueItems(state, "active", today).map((item) => item.qid), ["q1"]);
   assert.deepEqual(reviewItemForQuestion(state, "q4"), { qid: "q4", paperId: "p1" }, "详情练这题不要求卡片仍在复习队列");
   assert.equal(reviewItemForQuestion(state, "q5"), null, "无关联卷子不能进入会话");
   state.cards[2].is_leech = true;
