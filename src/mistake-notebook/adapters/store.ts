@@ -515,7 +515,7 @@ export class MistakeNotebookStore {
         plan: planImportUndo(this.state, record, {
           source: await this.sourceText(record.source_path),
           notebook: await this.undoNotebookText(record, await this.sourceText(record.notebook_path)),
-        }, deletions.records),
+        }, deletions.records, registry.undone, registry.records),
       })));
     });
   }
@@ -537,7 +537,7 @@ export class MistakeNotebookStore {
         notebook: await this.undoNotebookText(record, actualNotebook),
       };
       const deletions = await this.readDeletionRegistry();
-      const plan = planImportUndo(this.state, current, files, deletions.records);
+      const plan = planImportUndo(this.state, current, files, deletions.records, registry.undone, registry.records);
       if (!plan.valid) throw new Error(plan.error);
       const next = applyImportUndo(this.state, current, plan);
       const records = registry.records.filter(item => item.import_id !== current.import_id);

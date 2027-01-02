@@ -280,13 +280,16 @@ export function planImportUndo(
   record: ImportUndoRecord,
   files: { source: string | null; notebook: string | null },
   deletions: DeletedPaperRecord[] = [],
+  undoneImports: UndoneImport[] = [],
+  records: ImportUndoRecord[] = [],
 ): ImportUndoPlan {
   const messages: string[] = [];
   const paper = state.papers.find(item => item.id === record.paper.id);
+  const latest = records.filter(item => item.paper.id === record.paper.id).at(-1);
   if (!paper) messages.push(t("要撤销的卷子不在题库中"));
   else {
     const [a, b] = withoutOneSidedBasis(paper, record.paper);
-    if (!sameJson(a, b)) messages.push(t("卷子登记已变化，不能按旧快照撤销"));
+    if (!sameJson(a, b) || (latest && latest.import_id !== record.import_id)) messages.push(t("卷子登记已变化，不能按旧快照撤销"));
   }
 
   const currentLinks = state.paper_links.filter(link => link.paper_id === record.paper.id);
@@ -328,14 +331,30 @@ export function planImportUndo(
     }
   }
 
-  // 撤销后 paper_id 会被复用且 attempts 只增不删，需按时间过滤掉上次导入的旧作答记录
-  const hasNewerAttempt = state.attempts.some(
-    attempt =>
-      attempt.paper_id === record.paper.id &&
-      !record.attempt_ids.includes(attempt.attempt_id) &&
-      !(record.pending_ids ?? []).includes(attempt.attempt_id) &&
-      attempt.timestamp >= record.created_at,
+  // 撤销后 paper_id 会被复用且 attempts 只增不删，按同卷历史导入排除旧作答
+  const batchIds = new Set(record.attempt_ids);
+  const priorIds = new Set(
+    undoneImports
+      .filter(undone => undone.paper_id === record.paper.id && undone.import_id !== record.import_id)
+      .flatMap(undone => undone.attempt_ids),
   );
+  for (const previous of records) {
+    if (previous.import_id === record.import_id) break;
+    if (previous.paper.id !== record.paper.id) continue;
+    for (const id of previous.attempt_ids) priorIds.add(id);
+  }
+  const firstBatchIndex = state.attempts.findIndex(attempt => batchIds.has(attempt.attempt_id));
+  const hasNewerAttempt = state.attempts.some((attempt, index) => {
+    if (attempt.paper_id !== record.paper.id) return false;
+    if (batchIds.has(attempt.attempt_id)) return false;
+    if ((record.pending_ids ?? []).includes(attempt.attempt_id)) return false;
+    // 本批已出现在 attempts 中时，仅该位置之后的同卷作答才算新增
+    if (firstBatchIndex >= 0) return index > firstBatchIndex;
+    if (priorIds.has(attempt.attempt_id)) return false;
+    if (record.paper_links.some(link => link.qid === attempt.qid)) return true;
+    return !deletions.some(deletion => deletion.paper.id === record.paper.id
+      && deletion.paper_links.some(link => link.paper_id === attempt.paper_id && link.qid === attempt.qid));
+  });
   if (hasNewerAttempt) messages.push(t("导入后已有新的作答记录，已阻止撤销"));
 
   for (const [attemptId, afterCauses] of Object.entries(record.after_causes)) {
