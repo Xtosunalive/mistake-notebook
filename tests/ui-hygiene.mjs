@@ -1046,6 +1046,11 @@ test("重练卷来源复用题库跳转、选卷器和作答会话", () => {
   assert.match(view, /viewPaper: \(id, qid\) => this\.jumpToNotebook\(id, qid\)/);
   assert.match(library, /session\.activate\(back\.pack, true\)/);
   assert.match(library, /new ScopePicker\(app,[\s\S]*?inspect: actions\.inspectPacks/);
+  assert.match(libraryScope, /item\.status === "missing"[\s\S]*?data-forget-practice/, "缺失重练卷才提供已删除操作");
+  assert.match(libraryScope, /item\.status === "available"[\s\S]*?data-delete-practice/, "可用重练卷才删除那一对文件");
+  assert.doesNotMatch(libraryScope, /status === "conflict"[\s\S]*?data-forget-practice|status === "unknown"[\s\S]*?data-delete-practice/, "冲突或无法核验的登记不能静默删除");
+  assert.match(library, /removePack: actions\.removePack/);
+  assert.match(view, /removePack: \(id\) => this\.store\.removePracticePackage\(id\)/);
   assert.match(library, /pack\.items\.some\(item => item\.paperId === paperId\)/);
   const questionLibrary = readFileSync(join(sourceRoot, "ui/question-library.ts"), "utf8");
   const answer = readFileSync(join(sourceRoot, "ui/practice-answer.ts"), "utf8");

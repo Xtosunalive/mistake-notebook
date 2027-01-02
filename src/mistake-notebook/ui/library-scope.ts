@@ -4,6 +4,7 @@ import type { NotebookState, PracticePackage } from "../types";
 import { practiceRows, practiceSources, type PracticeInspection } from "../domain/practice-package";
 import { escapeHtml, formatTime } from "../utils";
 import { actionButton, linkButton } from "./components";
+import { ConfirmActionModal } from "./modals";
 
 interface ScopeChoice {
   label: string;
@@ -67,6 +68,8 @@ interface ScopeOptions {
   dirty: (pack: PracticePackage) => boolean;
   inspect: () => Promise<PracticeInspection[]>;
   reconcile: () => void;
+  removePack: (practiceId: string) => Promise<void>;
+  onRemoved?: (practiceId: string) => void;
 }
 
 export class ScopePicker extends FuzzySuggestModal<string> {
@@ -77,6 +80,7 @@ export class ScopePicker extends FuzzySuggestModal<string> {
   private toolbar: HTMLElement;
   private loading = false;
   private warning = "";
+  private inspections: PracticeInspection[] = [];
 
   constructor(app: App, private options: ScopeOptions, private choose: (choice: ScopeChoice) => void) {
     super(app);
@@ -105,6 +109,7 @@ export class ScopePicker extends FuzzySuggestModal<string> {
     this.updateResults();
     try {
       const inspections = await inspect();
+      this.inspections = inspections;
       if (!this.toolbar.isConnected) return;
       const available = inspections.filter(item => item.status === "available").map(item => item.pack);
       const unavailable = inspections.length - available.length;
@@ -121,6 +126,7 @@ export class ScopePicker extends FuzzySuggestModal<string> {
       this.related = new Set(available.filter(pack => pack.items.some(item => item.paperId === paperId))
         .map(pack => "practice:" + pack.id));
     } catch (error) {
+      this.inspections = [];
       this.warning = t("重练卷读取失败：{error}", { error: error instanceof Error ? error.message : String(error) });
     } finally {
       this.loading = false;
@@ -144,9 +150,21 @@ export class ScopePicker extends FuzzySuggestModal<string> {
       tools.push(`<span role="alert">${escapeHtml(this.warning)}</span>`,
         linkButton({ label: "重试", attrs: "data-retry-packs" }),
         linkButton({ label: "查看对账", attrs: "data-reconcile-packs" }));
-    } else if (!this.loading && this.choices.size === this.options.state.papers.length + 1) {
+    }
+    if (!this.loading) {
+      for (const item of this.inspections) {
+        if (item.status === "missing") {
+          tools.push(`<span>${escapeHtml(practiceTitle(item.pack))}</span>`,
+            actionButton({ label: "这份重练卷已删除", size: "sm", variant: "danger", attrs: `data-forget-practice="${escapeHtml(item.pack.id)}"` }));
+        } else if (item.status === "available") {
+          tools.push(`<span>${escapeHtml(practiceTitle(item.pack))}</span>`,
+            actionButton({ label: "删除重练卷", size: "sm", variant: "danger", attrs: `data-delete-practice="${escapeHtml(item.pack.id)}"` }));
+        }
+      }
+    }
+    if (!this.warning && !this.loading && this.choices.size === this.options.state.papers.length + 1) {
       tools.push(`<span>${escapeHtml(t("暂无重练卷。在题目列表勾选题目后生成。"))}</span>`);
-    } else if (!this.loading && this.options.paperId && !this.related.size) {
+    } else if (!this.warning && !this.loading && this.options.paperId && !this.related.size) {
       tools.push(`<span>${escapeHtml(t("此原卷暂无关联重练卷。"))}</span>`);
     }
     this.toolbar.hidden = !tools.length;
@@ -158,6 +176,25 @@ export class ScopePicker extends FuzzySuggestModal<string> {
       if (button.hasAttribute("data-reconcile-packs")) {
         this.close();
         this.options.reconcile();
+        return;
+      }
+      const practiceId = button.dataset.forgetPractice || button.dataset.deletePractice;
+      if (practiceId) {
+        const missing = Boolean(button.dataset.forgetPractice);
+        new ConfirmActionModal(
+          this.app,
+          missing ? "这份重练卷已删除？" : "删除重练卷？",
+          missing
+            ? "只从重练卷清单去掉这份登记。作答、题目、复习卡和原卷都保留。"
+            : "只删除这一对学生卷和解析卷，并去掉登记。作答、题目、复习卡和原卷都保留。",
+          missing ? "去掉登记" : "删除重练卷",
+          async () => {
+            await this.options.removePack(practiceId);
+            this.options.onRemoved?.(practiceId);
+            if (this.toolbar.isConnected) await this.load();
+          },
+          true,
+        ).open();
         return;
       }
       this.relatedOnly = !this.relatedOnly;

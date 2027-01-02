@@ -120,6 +120,36 @@ export function practiceRevision(inspection: PracticeInspection): string {
   return hash16(JSON.stringify([inspection.pack, inspection.student, inspection.answer]));
 }
 
+/** 删除只结束一份重练卷。缺文件只去登记；可用卷只删那一对已核验文件。冲突和无法核验直接拒绝。 */
+export function planPracticeRemoval(
+  inspections: PracticeInspection[],
+  packages: PracticePackage[],
+  practiceId: string,
+  protectedPaths: readonly string[],
+): { removeFiles: string[] } {
+  if (packages.filter(pack => pack.id === practiceId).length !== 1) throw new Error(t("重练卷编号不唯一，已停止"));
+  const matches = inspections.filter(item => item.pack.id === practiceId);
+  if (matches.length !== 1) throw new Error(t("重练卷编号不唯一，已停止"));
+  const current = matches[0];
+  if (current.status !== "missing" && current.status !== "available") {
+    throw new Error(t("这份重练卷无法核对，不能删除"));
+  }
+  if (current.status === "missing") return { removeFiles: [] };
+  const studentPath = current.pack.studentPath;
+  const answerPath = current.pack.answerPath;
+  const blocked = new Set(protectedPaths.map(path => path.toLowerCase()));
+  for (const pack of packages) {
+    if (pack.id === practiceId) continue;
+    blocked.add(pack.studentPath.toLowerCase());
+    blocked.add(pack.answerPath.toLowerCase());
+  }
+  if (!studentPath || !answerPath || studentPath.toLowerCase() === answerPath.toLowerCase()
+    || blocked.has(studentPath.toLowerCase()) || blocked.has(answerPath.toLowerCase())) {
+    throw new Error(t("重练卷路径不唯一，已停止"));
+  }
+  return { removeFiles: [studentPath, answerPath] };
+}
+
 export function checkedAnswers(state: NotebookState, pack: PracticePackage, answers: PracticeAnswer[]) {
   if (!Array.isArray(answers) || !answers.length) throw new Error(t("请至少提交一道已作答的题"));
   if (answers.some(answer => !answer || Object.keys(answer).some(key => key !== "qid" && key !== "answer") || typeof answer.qid !== "string" || !answer.qid
