@@ -9,7 +9,7 @@ export const DOMAIN_MESSAGES = {
   "无可自动判分题": { en: "No auto-gradeable questions", ko: "자동 채점 가능한 문제가 없습니다" },
   "主观题仅供查看": { en: "Subjective questions are view-only", ko: "주관식 문제는 조회만 가능합니다" },
   "已排除主观题：": { en: "Excluded subjective questions: ", ko: "주관식 문제 제외: " },
-  "第 {order} 题含主观原答或主客题型冲突，需核对；原输入已保留，本次不判分": { en: "Question {order} has a subjective original answer or a subjective/objective type conflict; please review. Original input kept, not graded this time", ko: "{order}번 문제에 주관식 원답 또는 주관/객관 유형 충돌이 있어 확인이 필요합니다. 원본 입력은 유지되며 이번에는 채점하지 않습니다" },
+  "第 {order} 题含主观原答或主客题型冲突，本次不判分。请删去该题的作答，或改成与题库一致的题型后重新核对": { en: "Question {order} contains a subjective original answer or a subjective/objective type conflict and is not graded this time. Please remove your answer for this question, or change it to the question type used by the library, then re-check", ko: "{order}번 문제에 주관식 원답 또는 주관/객관 유형 충돌이 있어 이번에는 채점하지 않습니다. 해당 문제의 작성 답안을 삭제하거나 문제 은행과 일치하는 유형으로 변경한 후 다시 확인해 주세요" },
   "存在需人工核对的题目（主观原答或题型冲突），请返回预览核对后再导入": { en: "There are questions needing manual review (subjective original answers or type conflicts); please go back to the preview before importing", ko: "수동 확인이 필요한 문제(주관식 원답 또는 유형 충돌)가 있습니다. 미리보기로 돌아가 확인 후 가져오세요" },
   "主观题仅支持人工判分": { en: "Subjective questions only support manual grading", ko: "주관식 문제는 수동 채점만 지원합니다" },
   "单选": { en: "Choice", ko: "객관식" },

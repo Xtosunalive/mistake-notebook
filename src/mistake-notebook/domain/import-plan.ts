@@ -46,7 +46,7 @@ export function planImport(questions: Question[], items: ParsedQuestion[], delet
     const typeConflict = existing && existing.type !== item.type && (existing.type === "subjective" || item.type === "subjective");
     const needReview = typeConflict || ((item.type === "subjective" || existing?.type === "subjective") && originalAnswer.length > 0);
     if (needReview) {
-      blocked.push(t("第 {order} 题含主观原答或主客题型冲突，需核对；原输入已保留，本次不判分", { order: item.order }));
+      blocked.push(t("第 {order} 题含主观原答或主客题型冲突，本次不判分。请删去该题的作答，或改成与题库一致的题型后重新核对", { order: item.order }));
     }
     const result = !skipped && !needReview && item.student_answer ? gradeAnswer(existing ?? item, item.student_answer) : null;
     const { labels, causes } = importLabels(item.tags, result?.ok === false);

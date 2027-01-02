@@ -71,7 +71,7 @@ import {
   serializeDeletionRegistryText,
 } from "../src/mistake-notebook/domain/deletion-recovery";
 import { topicPaperRows } from "../src/mistake-notebook/ui/topic-papers";
-import { buildTopicGuidePrompt } from "../src/mistake-notebook/domain/topic-guide";
+import { appendGuideToNote, buildTopicGuidePrompt } from "../src/mistake-notebook/domain/topic-guide";
 
 let passed = 0;
 function test(name: string, run: () => void): void {
@@ -1987,262 +1987,87 @@ test("导入撤销登记保留作答并按条回滚派生状态", () => {
   assert.match(parseImportRegistry(newer).errors[0], /较新或无效/);
 });
 
-test("sanitizeGuideText 不泄露任意 scheme:// 资源地址、绝对路径与库内相对路径，同时保留分数、单位、比较与知识点名", () => {
+function guideStem(stem: string): string {
   const state = {
-    questions: [
-      {
-        qid: "q1",
-        question_no: 1,
-        type: "single_choice",
-        tags: ["数学"],
-        stem: "如图 app://local/Users/me/aaa77.png；分数 1/2、and/or、单位 km/h、y=x/2、知识点 数学/二次函数；路径，/Users/me/zzz70.png；附件/yyy60.jpg。之后 attachments/xxx50.jpg，另外 첨부/사진40.png 结束",
-        options: [
-          "见/Users/me/vault/ppp20.png",
-          "( /Users/me/ooo10 )",
-          "（/home/me/nnn05）",
-          "以上都不对",
-        ],
-        answer: "路径：C:\\Users\\me\\qqq30.png；分数 1/2 且斜杠 km/h，y=x/2，比较 a<b 且 c>d",
-        explain:
-          "说明<img src=\"attachments/mmm15.png\">完成，参考<a href=\"私人/日记.md\">笔记内容</a>很好",
-      },
-    ],
-    attempts: [{ qid: "q1", is_correct: false }],
+    questions: [{ qid: "qx", question_no: 1, type: "single_choice", stem, options: [], answer: "x", explain: "", tags: ["数学"] }],
+    attempts: [{ qid: "qx", is_correct: false }],
   } as unknown as NotebookState;
+  return buildTopicGuidePrompt(state, "数学").prompt.split("Stem: ")[1].split("\n   Answer")[0];
+}
 
-  const { prompt, questionCount } = buildTopicGuidePrompt(state, "数学", "zh");
-  assert.equal(questionCount, 1);
-  for (const leak of [
-    "app://local",
-    "aaa77",
-    "zzz70",
-    "yyy60",
-    "xxx50",
-    "사진40",
-    "ppp20",
-    "ooo10",
-    "nnn05",
-    "qqq30",
-    "mmm15",
-    "私人/日记.md",
+test("AI 讲解请求：题干正文、公式和代码原样发送", () => {
+  for (const stem of [
+    "funcs[i](x)",
+    "区间 [0,1](闭区间)",
+    "求 a/b 的值",
+    "矩阵 A[i][j]\n[j]: 1/2",
+    "矩阵 [[1,2]]",
+    "读取 x[[1]]",
+    "补全代码\n```py\ndef f(x):\n    if x:\n        return d[x](x)  # [图](a.png)\n```\n行内 `open(\"a.md\")`",
+    "def g():\n    return  1\n\n\n\n结束",
   ]) {
-    assert.equal(prompt.includes(leak), false, `不应泄露: ${leak}`);
-  }
-  for (const keep of [
-    "Topic: 数学",
-    "1/2",
-    "and/or",
-    "km/h",
-    "y=x/2",
-    "a<b",
-    "c>d",
-    "数学/二次函数",
-    "说明",
-    "完成",
-    "笔记内容",
-    "很好",
-    "之后",
-    "另外",
-    "结束",
-    "以上都不对",
-  ]) {
-    assert.equal(prompt.includes(keep), true, `应保留: ${keep}`);
+    assert.equal(guideStem(stem), stem);
   }
 });
 
-test("sanitizeGuideText 对多段无扩展名的斜杠串不发生回溯卡死，且完整保留原文", () => {
-  const stem = "a/".repeat(40) + "结尾";
-  const state = {
-    questions: [
-      {
-        qid: "q2",
-        question_no: 1,
-        type: "single_choice",
-        tags: ["数学"],
-        stem,
-        options: [],
-        answer: "无",
-        explain: "",
-      },
-    ],
-    attempts: [{ qid: "q2", is_correct: false }],
-  } as unknown as NotebookState;
-
-  const { prompt, questionCount } = buildTopicGuidePrompt(state, "数学", "zh");
-  assert.equal(questionCount, 1);
-  assert.equal(prompt.includes(stem), true, "应完整保留无扩展名的多段斜杠串");
-});
-
-test("sanitizeGuideText 清除含空格目录的绝对路径、iframe/object/link 标签，并保留路径后的中文正文", () => {
-  const stem = "/Users/me/My Vault/私人 笔记/图.png 后文";
-  const state = {
-    questions: [
-      {
-        qid: "q3",
-        question_no: 1,
-        type: "single_choice",
-        tags: ["数学"],
-        stem,
-        options: [
-          '<iframe src="private/frame77.html">内嵌</iframe> 选项内容',
-          "<object data=\"secret88.dat\"></object> 对象内容",
-          '<link href="theme99.css"> 样式内容',
-        ],
-        answer: "file:///Users/me/中文 目录/doc66.md 已删除",
-        explain: "解析正文",
-      },
-    ],
-    attempts: [{ qid: "q3", is_correct: false }],
-  } as unknown as NotebookState;
-
-  const { prompt, questionCount } = buildTopicGuidePrompt(state, "数学", "zh");
-  assert.equal(questionCount, 1);
-  for (const leak of ["My Vault", "私人 笔记", "图.png", "frame77", "secret88", "theme99", "中文 目录", "doc66", "private", "app://"]) {
-    assert.equal(prompt.includes(leak), false, `不应泄露: ${leak}`);
-  }
-  for (const keep of ["后文", "选项内容", "对象内容", "样式内容", "已删除", "解析正文"]) {
-    assert.equal(prompt.includes(keep), true, `应保留: ${keep}`);
-  }
-});
-
-test("sanitizeGuideText 对网络 URL 遇空格即结束，不吃后面的正文；本地 scheme 目录含空格仍删除", () => {
-  const stem = "见 https://a.com 了解 km/h 和 1/2";
-  const state = {
-    questions: [
-      {
-        qid: "q4",
-        question_no: 1,
-        type: "single_choice",
-        tags: ["数学"],
-        stem,
-        options: [],
-        answer: "file:///Users/me/中文 目录/doc66.md 已删",
-        explain: "",
-      },
-    ],
-    attempts: [{ qid: "q4", is_correct: false }],
-  } as unknown as NotebookState;
-
-  const { prompt, questionCount } = buildTopicGuidePrompt(state, "数学", "zh");
-  assert.equal(questionCount, 1);
-  assert.equal(prompt.includes("a.com"), false, "不应泄露网络地址");
-  assert.equal(prompt.includes("中文 目录"), false, "不应泄露本地 scheme 含空格目录");
-  assert.equal(prompt.includes("doc66"), false, "不应泄露本地 scheme 文件名");
-  for (const keep of ["见", "了解 km/h 和 1/2", "已删"]) {
-    assert.equal(prompt.includes(keep), true, `应保留: ${keep}`);
-  }
-});
-
-test("sanitizeGuideText 吃掉网络 URL 的整个地址（含路径、端口、查询串），不残留且保留前后正文", () => {
-  const stem = "看 https://a.com/secretpath?q=1 和 http://127.0.0.1:18765/pic77.png，然后继续";
-  const state = {
-    questions: [
-      {
-        qid: "q5",
-        question_no: 1,
-        type: "single_choice",
-        tags: ["数学"],
-        stem,
-        options: [],
-        answer: "obsidian://vault/note:123 完成",
-        explain: "",
-      },
-    ],
-    attempts: [{ qid: "q5", is_correct: false }],
-  } as unknown as NotebookState;
-
-  const { prompt, questionCount } = buildTopicGuidePrompt(state, "数学", "zh");
-  assert.equal(questionCount, 1);
-  for (const leak of ["secretpath", "18765", "pic77", "note:123", "127.0.0.1"]) {
-    assert.equal(prompt.includes(leak), false, `不应泄露: ${leak}`);
-  }
-  for (const keep of ["看", "然后继续", "完成"]) {
-    assert.equal(prompt.includes(keep), true, `应保留: ${keep}`);
-  }
-});
-
-test("sanitizeGuideText 路径清理回归：删除已知根目录/多级/UNC 绝对路径且不吃正文，保留斜杠用法、LaTeX 与公式", () => {
-  const runStem = (stem: string) => {
-    const s = {
-      questions: [{ qid: "qr", question_no: 1, type: "single_choice", stem, options: [], answer: "x", explain: "", tags: ["数学"] }],
-      attempts: [{ qid: "qr", is_correct: false }],
-    } as unknown as NotebookState;
-    return buildTopicGuidePrompt(s, "数学", "zh").prompt.split("Stem: ")[1].split("\n   Answer")[0];
-  };
-  const removed: [string, string][] = [
-    ["图在 /Volumes/移动盘/错题库/图k1.png 后", "图在 后"],
-    ["见/Volumes/盘P2/aW8.png看", "见看"],
-    ["见 /Applications/x/yq7.md 后", "见 后"],
-    ["/data/notes/nk6/aa5.md 尾", "尾"],
-    ["/Library/Mobile Documents/iCloud~md~obsidian/Documents/kk4/pp3.png 尾", "尾"],
-    ["\\\\server\\share\\私人\\am2.png 尾", "尾"],
-    ["见 /Volumes/盘/目录 后续正文 很长", "见 后续正文 很长"],
-    ["放在 /Users/me/笔记 然后计算", "放在 然后计算"],
-    ["见 /nas/private2/notes 然后计算", "见 然后计算"],
-    ["~/Documents/私人/az1.md 尾", "尾"],
-    ["/Users/me/an0.png 尾", "尾"],
-    ["说明（/nas/x9/y8）结束", "说明（）结束"],
-    ["路径：/nas/x9/y7 结束", "路径： 结束"],
+test("AI 讲解请求：图片、双链语法和带协议或扩展名的链接地址不发出", () => {
+  const cases: [string, string][] = [
+    ["看![图](私人/图(1).png)后", "看后"],
+    ["看![[私人/照片.png]]后", "看后"],
+    ['看<img src="私人/照片.png">后', "看后"],
+    ["见 [[私人/日记]] 与 [[私人/日记.md#节|笔记]]", "见 日记 与 笔记"],
+    ["见 [甲](私人/日记.md) [乙](https://a.test/k?x=1 \"标题\")", "见 甲 乙"],
+    ["见 [丙](<私人/旧 日记.md> (标题)) [丁[1]](obsidian://open?vault=v)", "见 丙 丁[1]"],
+    ['见 <a href="私人/日记.md">戊</a>', "见 戊"],
+    ["见 [己][r]\n[r]: 私人/日记.md", "见 [己][r]\n"],
+    ["打开 https://a.test/p，或 file:///Users/me/a.md。", "打开 ，或 。"],
+    ["对[独立勾错]错[勾对]", "对错"],
   ];
-  const kept = [
-    "甲/乙/丙",
-    "增/减/不变",
-    "是 / 否 / 不确定",
-    "速度 m/s，1/2 和 km/h，A/B/C，和/或",
-    "1/2/3",
-    "知识点 数学/二次函数/顶点式",
-    "α/β/γ 和 ①/②/③",
-    "$a \\ b$",
-    "x\\\\alpha\\beta",
-    "\\\\x\\le 3",
-    "\\frac{1}{2}",
-    "a</b> 和 c</sub>",
-    "局域网 \\\\server\\share 尾",
-    "(a+b)/c/d",
-    "$\\frac{m}{V}/t/s$",
-    "[x]/y/z",
-    "$x^{2}/y/2$",
-    "50%/h/m",
-    "J·mol^{-1}/K/s",
-    "（a）/b/c",
-    "|x|/a/b",
-    "$a$/b/c",
-    "3+/a/b",
-  ];
-  for (const [stem, expected] of removed) {
-    assert.equal(runStem(stem), expected, `应删除路径并保留正文: ${stem}`);
-  }
-  for (const stem of kept) {
-    assert.equal(runStem(stem), stem, `应原样保留: ${stem}`);
+  for (const [stem, expected] of cases) {
+    assert.equal(guideStem(stem), expected, stem);
   }
 });
 
-test("sanitizeGuideText 结合库内文件清单：删除库内路径/后缀路径与绝对路径尾巴，[[链接]] 按别名/文件名输出或整体保留，保留知识点名与矩阵写法，![[嵌入]] 删除", () => {
-  const runStem = (stem: string) => {
-    const s = {
-      questions: [{ qid: "qv", question_no: 1, type: "single_choice", stem, options: [], answer: "x", explain: "", tags: ["数学"] }],
-      attempts: [{ qid: "qv", is_correct: false }],
-    } as unknown as NotebookState;
-    return buildTopicGuidePrompt(s, "数学", "zh", [
-      "资料/私人/图 一.png",
-      "私人/图(1).png",
-      "My Notes/sub/x.png",
-      "知识点/数学/二次函数.md",
-    ]).prompt.split("Stem: ")[1].split("\n   Answer")[0];
-  };
-  assert.equal(runStem("路径 私人/图 一.png"), "路径", "后缀库内路径应整体删除且不残留");
-  assert.equal(runStem("看 My Notes/sub/x.png 后"), "看 后", "含空格目录的库内路径应先于通用路径正则整体删除");
-  const absolute = runStem("见 /Users/me/vault/资料/私人/图 一.png 后");
-  assert.ok(!absolute.includes("图") && !absolute.includes("一.png") && !absolute.includes("私人"), `绝对路径的库内尾巴不应残留: ${absolute}`);
-  assert.equal(runStem("![图](私人/图(1).png)"), "", "嵌套括号的 markdown 图片应整体删除");
-  assert.equal(runStem("嵌入 ![[私人/图(1).png]] 后"), "嵌入 后", "![[ 嵌入应整体删除");
-  assert.equal(runStem("知识点 数学/二次函数"), "知识点 数学/二次函数", "无扩展名知识点名必须保留");
-  assert.equal(runStem("矩阵 [[1,2]]"), "矩阵 [[1,2]]", "非链接的 [[...]] 应原样保留");
-  assert.equal(runStem("见 [[知识点/数学/二次函数]]"), "见 二次函数", "库内文件 wiki 链接应输出不含目录与 .md 的文件名");
-  assert.equal(runStem("见 [[知识点/数学/二次函数.md]]"), "见 二次函数", "带扩展名的库内文件 wiki 链接应输出文件名");
-  assert.equal(runStem("见 [[知识点/数学/二次函数|函数笔记]]"), "见 函数笔记", "带别名的 wiki 链接应输出别名");
-  assert.equal(runStem("见 [[私人/旧日记]]"), "见 旧日记", "悬空的路径 wiki 链接应只输出最后一段");
-  assert.equal(runStem("矩阵 [[1/2, 3/4]]"), "矩阵 [[1/2, 3/4]]", "含逗号的 wiki 链接视为数学写法，保持原样");
+test("appendGuideToNote 讲解正下方紧跟批注视为已存在；旧章节行是讲解的前缀扩展时仍追加", () => {
+  const base = "# 语法";
+  const merged = appendGuideToNote(base, "1. 核心概念", "2027-03-01");
+  const withComment = merged + "用户批注\n";
+  assert.equal(appendGuideToNote(withComment, "1. 核心概念", "2027-03-02"), withComment, "正下方隔一个换行的批注不应导致重复追加");
+  const oldGuide = appendGuideToNote(base, "1. 核心概念扩展\n2. 避坑", "2027-03-03");
+  const again = appendGuideToNote(oldGuide, "1. 核心概念", "2027-03-04");
+  assert.notEqual(again, oldGuide, "部分前缀讲解仍应追加");
+  assert.ok(again.includes("（2027-03-04）"));
+});
+
+test("AI 讲解请求：常见扩展名补全、查询串与锚点、数字下标、srcset、全角标点网址", () => {
+  const cases: [string, string][] = [
+    ["见 [题](a.zip)", "见 题"],
+    ["听 [曲](a.flac) 看 [片](b.mkv) 读 [数](c.json)", "听 曲 看 片 读 数"],
+    ["见 [题](a.pdf?v=1)", "见 题"],
+    ["见 [题](a.pdf?v=1#p)", "见 题"],
+    ["读 [书](a.tex)", "读 书"],
+    ["题1[解析](答案.pdf)", "题1解析"],
+    ["见 [课件](a.ppt) 与 [源码](main.cpp)", "见 课件 与 源码"],
+    ["A[[a.md|注]]", "A注"],
+    ['<img srcset="a.png">', ""],
+    ["print([[1]])", "print([[1]])"],
+    ["金额 $5 见 [图](a.png) 与 $10", "金额 $5 见 图 与 $10"],
+    ["https://a.test：求导", "：求导"],
+    ["见 https://a.test《书》与 https://b.test「注」。", "见 《书》与 「注」。"],
+    ["<https://x/a(b)/c>", ""],
+  ];
+  for (const [stem, expected] of cases) {
+    assert.equal(guideStem(stem), expected, stem);
+  }
+});
+
+test("appendGuideToNote 行尾两个空格的 Markdown 换行后接批注仍判已存在", () => {
+  const base = "# 语法";
+  const merged = appendGuideToNote(base, "1. 要点", "2027-05-01");
+  const withHardBreak = merged + "  \n用户批注\n";
+  assert.equal(appendGuideToNote(withHardBreak, "1. 要点", "2027-05-02"), withHardBreak, "行尾双空格换行后的批注不应导致重复追加");
+  const withBlank = merged + "  \n\n用户批注\n";
+  assert.equal(appendGuideToNote(withBlank, "1. 要点", "2027-05-03"), withBlank, "行尾双空格换行后隔空行接批注也不应重复追加");
 });
 
 test("questionKey 忽略末尾句号但保留问号", () => {

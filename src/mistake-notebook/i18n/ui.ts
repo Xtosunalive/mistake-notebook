@@ -82,13 +82,13 @@ export const UI_MESSAGES = {
   "加载远程图片 {host}": { en: "Load remote image {host}", ko: "원격 이미지 로드 {host}" },
   "已写入知识点笔记": { en: "Saved to topic note", ko: "주제 노트에 저장되었습니다" },
   "写入知识点笔记失败：{error}": { en: "Failed to save to topic note: {error}", ko: "주제 노트 저장 실패: {error}" },
-  "将向 {origin} 发送当前知识点及 {count} 道错题的题干、选项、参考答案和解析文本。": {
-    en: "The current topic and the stems, options, reference answers, and explanations of {count} wrong-question(s) will be sent to {origin}.",
-    ko: "현재 지식 포인트와 {count}개 오답 문항의 문제, 보기, 참고 답안, 해설 텍스트를 {origin}으로 전송합니다.",
+  "将向 {origin} 发送当前知识点及 {count} 道错题的题干、选项、参考答案和解析文本。正文里手写的路径会原样发送。": {
+    en: "The current topic and the stems, options, reference answers, and explanations of {count} wrong-question(s) will be sent to {origin}. Paths typed into the text are sent as written.",
+    ko: "현재 지식 포인트와 {count}개 오답 문항의 문제, 보기, 참고 답안, 해설 텍스트를 {origin}으로 전송합니다. 본문에 직접 입력한 경로는 그대로 전송됩니다.",
   },
-  "知识点讲解仅在你主动点击时发送当前知识点及最多 12 道该知识点错题的题干、选项、参考答案和解析，不含个人错答与错因；库内图片不会发送，外部链接仅在你主动查看时通过 HTTPS 访问。": {
-    en: "The topic guide is sent only when you actively click, and includes the current topic plus the stems, options, reference answers, and explanations of at most 12 wrong questions on that topic; your answers and reasons are excluded. In-vault images are not sent, and external links are only accessed over HTTPS when you actively view them.",
-    ko: "해설은 직접 클릭할 때만 전송되며, 현재 지식 포인트와 해당 지식 포인트의 최대 12개 오답 문항의 문제, 보기, 참고 답안, 해설을 포함하고 개인 오답과 오답 원인은 제외됩니다. 라이브러리 내 이미지는 전송되지 않으며, 외부 링크는 직접 확인할 때만 HTTPS로 접근합니다.",
+  "知识点讲解仅在你主动点击时发送当前知识点及最多 12 道该知识点错题的题干、选项、参考答案和解析，不含个人错答与错因；图片、[[双链]] 语法和带协议或文件扩展名的链接地址会先去掉，题干正文、公式和代码原样发送，正文里手写的路径（包括库内路径）不处理；外部链接仅在你主动查看时通过 HTTPS 访问。": {
+    en: "The topic guide is sent only when you actively click, and includes the current topic plus the stems, options, reference answers, and explanations of at most 12 wrong questions on that topic; your answers and reasons are excluded. Images, [[wikilink]] syntax, and link addresses with a protocol or file extension are removed first. Question text, formulas, and code are sent as written, including vault and other paths typed into the text. External links are only accessed over HTTPS when you actively view them.",
+    ko: "해설은 직접 클릭할 때만 전송되며, 현재 지식 포인트와 해당 지식 포인트의 최대 12개 오답 문항의 문제, 보기, 참고 답안, 해설을 포함하고 개인 오답과 오답 원인은 제외됩니다. 이미지, [[위키링크]] 문법, 프로토콜이나 파일 확장자가 있는 링크 주소는 먼저 제거합니다. 문제 본문, 수식, 코드는 본문에 직접 입력한 볼트 경로 등 모든 경로를 포함해 그대로 전송됩니다. 외부 링크는 직접 확인할 때만 HTTPS로 접근합니다.",
   },
   "AI 回复为空，生成讲解失败": { en: "AI returned an empty response; failed to generate the guide.", ko: "AI 응답이 비어 있어 해설 생성에 실패했습니다." },
   "数据文件夹已切换，请重新打开学习卡片后再写入。": {
@@ -790,9 +790,9 @@ export const UI_MESSAGES = {
     ko: "{path}에 안정 ID 메타데이터를 기록하거나 보완합니다. 본문은 변경되지 않습니다.",
   },
   "认领并打开": { en: "Claim & open", ko: "연결하고 열기" },
-  "题库已更新，请重新打开学习卡": {
-    en: "Library updated. Please reopen the learning card.",
-    ko: "문제 은행이 업데이트되었습니다. 학습 카드를 다시 열어 주세요.",
+  "数据已更新，请重新打开学习卡": {
+    en: "Data updated. Please reopen the learning card.",
+    ko: "데이터가 업데이트되었습니다. 학습 카드를 다시 열어 주세요.",
   },
   "这道题已不可开练，已刷新学习卡": {
     en: "This question is no longer available for practice. Learning card refreshed.",

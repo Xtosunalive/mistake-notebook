@@ -373,14 +373,14 @@ export class KnowledgeLearningView {
       origin = "—";
     }
     const { questionCount } = buildTopicGuidePrompt(this.entry.state, this.entry.tag, getLocale());
-    const meta = `<p class="mn-learn-ai-meta">${escapeHtml(t("将向 {origin} 发送当前知识点及 {count} 道错题的题干、选项、参考答案和解析文本。", { origin, count: String(questionCount) }))}</p>`;
+    const meta = `<p class="mn-learn-ai-meta">${escapeHtml(t("将向 {origin} 发送当前知识点及 {count} 道错题的题干、选项、参考答案和解析文本。正文里手写的路径会原样发送。", { origin, count: String(questionCount) }))}</p>`;
     return `<section class="mn-learn-section mn-learn-ai">${heading}${meta}${error}${body}</section>`;
   }
 
   private async generateAiGuide(): Promise<void> {
     if (this.aiGenerating || this.aiWriting) return;
     if (this.entry.isStale?.()) {
-      new Notice(t("题库已更新，请重新打开学习卡"));
+      new Notice(t("数据已更新，请重新打开学习卡"));
       return;
     }
     const connection = readConnection(this.app);
@@ -389,7 +389,7 @@ export class KnowledgeLearningView {
       new TopicConnectionModal(this.app, () => { if (this.host?.isConnected) this.render(); }).open();
       return;
     }
-    const { prompt, questionCount } = buildTopicGuidePrompt(this.entry.state, this.entry.tag, getLocale(), this.app.vault.getFiles().map((file) => file.path));
+    const { prompt, questionCount } = buildTopicGuidePrompt(this.entry.state, this.entry.tag, getLocale());
     if (!questionCount) {
       this.aiError = t("该知识点下暂无可用于生成讲解的题目。");
       this.render();
@@ -416,7 +416,7 @@ export class KnowledgeLearningView {
     if (!this.aiGuide || this.aiWriting || this.aiGenerating) return;
     if (this.noteState !== "ready" && this.noteState !== "external" && this.noteState !== "missing") return;
     if (this.entry.isStale?.()) {
-      new Notice(t("题库已更新，请重新打开学习卡"));
+      new Notice(t("数据已更新，请重新打开学习卡"));
       return;
     }
     this.aiWriting = true;
@@ -469,7 +469,7 @@ export class KnowledgeLearningView {
   private async openNote(path: string): Promise<void> {
     try {
       if (this.entry.isStale?.()) {
-        new Notice(t("题库已更新，请重新打开学习卡"));
+        new Notice(t("数据已更新，请重新打开学习卡"));
         return;
       }
       const snapshot = this.noteSnapshot ?? await this.entry.readTopicNote(this.entry.tag);
@@ -522,7 +522,7 @@ export class KnowledgeLearningView {
     if (this.busy) return;
     this.busy = true;
     try {
-      if (this.entry.isStale?.()) throw new Error(t("题库已更新，请重新打开学习卡"));
+      if (this.entry.isStale?.()) throw new Error(t("数据已更新，请重新打开学习卡"));
       const file = await this.entry.createNote(this.entry.tag, topicNoteTemplate(this.entry.tag));
       await this.loadNote();
       await this.app.workspace.getLeaf("tab").openFile(file);
@@ -535,8 +535,8 @@ export class KnowledgeLearningView {
     if (this.busy) return;
     this.busy = true;
     try {
-      if (this.entry.isStale?.()) throw new Error(t("题库已更新，请重新打开学习卡"));
-      if (!this.noteSnapshot) throw new Error(t("题库已更新，请重新打开学习卡"));
+      if (this.entry.isStale?.()) throw new Error(t("数据已更新，请重新打开学习卡"));
+      if (!this.noteSnapshot) throw new Error(t("数据已更新，请重新打开学习卡"));
       const file = await this.entry.adoptNote(this.entry.tag, path, this.noteSnapshot);
       await this.loadNote();
       await this.app.workspace.getLeaf("tab").openFile(file);
@@ -566,7 +566,7 @@ export class KnowledgeLearningView {
     const { onPractice } = this.entry;
     if (!onPractice || this.busy) return;
     if (this.entry.isStale?.()) {
-      new Notice(t("题库已更新，请重新打开学习卡"));
+      new Notice(t("数据已更新，请重新打开学习卡"));
       return;
     }
     const picked = this.model.practice;

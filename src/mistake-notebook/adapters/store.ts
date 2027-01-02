@@ -1540,7 +1540,7 @@ export class MistakeNotebookStore {
       const nextTopic = nextTopics.find(item => item.id === topic.id);
       if (!nextTopic) continue;
       const linked = scan.reconciliation.linked.filter(item => item.note_id === note.id && item.topic_id === topic.id);
-      if (linked.length !== 1) throw new Error(t("题库已更新，请重新打开学习卡"));
+      if (linked.length !== 1) throw new Error(t("数据已更新，请重新打开学习卡"));
       const lastSeen = linked[0].last_seen_path;
       const canonicalSource = topicNotePath(topic.path);
       const canonicalTarget = topicNotePath(nextTopic.path);
@@ -1555,18 +1555,18 @@ export class MistakeNotebookStore {
       if (looksLikePracticeFile(raw)) throw new Error(t("知识点笔记与重练卷冲突，请核对文件"));
       const meta = parseKnowledgeNoteMeta(raw);
       if (meta.note_id !== expectedNoteId || meta.topic_id !== expectedTopicId) {
-        throw new Error(t("题库已更新，请重新打开学习卡"));
+        throw new Error(t("数据已更新，请重新打开学习卡"));
       }
       return raw;
     };
     const compareAndWrite = async (path: string, expected: string, replacement: string): Promise<string> => {
       const update = (raw: string) => {
-        if (raw !== expected) throw new Error(t("题库已更新，请重新打开学习卡"));
+        if (raw !== expected) throw new Error(t("数据已更新，请重新打开学习卡"));
         return replacement;
       };
       if (typeof adapter.process === "function") return adapter.process(path, update);
       const file = this.app.vault.getAbstractFileByPath(path);
-      if (!(file instanceof TFile) || file.path !== path) throw new Error(t("题库已更新，请重新打开学习卡"));
+      if (!(file instanceof TFile) || file.path !== path) throw new Error(t("数据已更新，请重新打开学习卡"));
       return this.app.vault.process(file, update);
     };
 
@@ -1615,7 +1615,7 @@ export class MistakeNotebookStore {
           const { noteId, topicId } = operation;
           const current = await readVerified(operation.target, noteId, topicId);
           if (current !== written && current !== content) {
-            throw new Error(t('题库已更新，请重新打开学习卡'));
+            throw new Error(t('数据已更新，请重新打开学习卡'));
           }
           if (operation.source !== operation.target) {
             if (await adapter.exists(operation.source)) {
@@ -1624,7 +1624,7 @@ export class MistakeNotebookStore {
             await adapter.rename(operation.target, operation.source);
           }
           if ((await readVerified(operation.source, noteId, topicId)) !== current) {
-            throw new Error(t('题库已更新，请重新打开学习卡'));
+            throw new Error(t('数据已更新，请重新打开学习卡'));
           }
           if (current !== content) {
             await compareAndWrite(operation.source, current, content);
@@ -1719,11 +1719,11 @@ export class MistakeNotebookStore {
       && !!s.topic_id && !!s.note_id && !!s.path && !!s.content;
     if (!ok(fresh) || !ok(snapshot)
         || fresh.topic_id !== snapshot.topic_id || fresh.note_id !== snapshot.note_id) {
-      throw new Error(t("题库已更新，请重新打开学习卡"));
+      throw new Error(t("数据已更新，请重新打开学习卡"));
     }
     const file = this.app.vault.getAbstractFileByPath(fresh.path as string);
     if (!(file instanceof TFile)) {
-      throw new Error(t("题库已更新，请重新打开学习卡"));
+      throw new Error(t("数据已更新，请重新打开学习卡"));
     }
     return file;
   }
@@ -1738,14 +1738,14 @@ export class MistakeNotebookStore {
     const snapMeta = parseKnowledgeNoteMeta(snapshot.content ?? "");
     if (meta.note_id !== snapMeta.note_id || meta.topic_id !== snapMeta.topic_id
         || fresh.topic_id !== meta.topic_id || fresh.note_id !== meta.note_id) {
-      throw new Error(t("题库已更新，请重新打开学习卡"));
+      throw new Error(t("数据已更新，请重新打开学习卡"));
     }
   }
 
   public async resolveTopicNote(snapshot: TopicNoteSnapshot): Promise<TFile> {
     return this.serialize(async () => {
       if (snapshot.dataFolder !== this.dataFolder) {
-        throw new Error(t("题库已更新，请重新打开学习卡"));
+        throw new Error(t("数据已更新，请重新打开学习卡"));
       }
       const fresh = await this.readTopicNoteUnserialized(snapshot.topic_path);
       const file = this.assertResolvableTopicSnapshot(fresh, snapshot);
@@ -1757,7 +1757,7 @@ export class MistakeNotebookStore {
   async appendTopicGuide(snapshot: TopicNoteSnapshot, guide: string, date: string): Promise<void> {
     await this.serialize(async () => {
       if (snapshot.dataFolder !== this.dataFolder) {
-        throw new Error(t("题库已更新，请重新打开学习卡"));
+        throw new Error(t("数据已更新，请重新打开学习卡"));
       }
       const fresh = await this.readTopicNoteUnserialized(snapshot.topic_path);
       if (fresh.state === "missing" && snapshot.state === "missing"
@@ -1773,18 +1773,18 @@ export class MistakeNotebookStore {
       await this.app.vault.process(file, (raw) => {
         const meta = parseKnowledgeNoteMeta(stripBom(raw));
         if (fresh.path !== file.path || this.app.vault.getAbstractFileByPath(file.path) !== file) {
-          throw new Error(t("题库已更新，请重新打开学习卡"));
+          throw new Error(t("数据已更新，请重新打开学习卡"));
         }
         if (meta.note_id !== snapshot.note_id || meta.topic_id !== snapshot.topic_id
             || fresh.topic_id !== meta.topic_id || fresh.note_id !== meta.note_id) {
-          throw new Error(t("题库已更新，请重新打开学习卡"));
+          throw new Error(t("数据已更新，请重新打开学习卡"));
         }
         const next = appendGuideToNote(raw, guide, date, t("AI 错题讲解与避坑总结"));
         if (next === raw) {
           return next;
         }
         if (stripBom(raw) !== snapshot.content) {
-          throw new Error(t("题库已更新，请重新打开学习卡"));
+          throw new Error(t("数据已更新，请重新打开学习卡"));
         }
         return next;
       });
@@ -1949,14 +1949,14 @@ export class MistakeNotebookStore {
       const fresh = await this.readTopicNoteUnserialized(path);
       const prev = expected ?? fresh;
       if (fresh.state !== "unclaimed" || prev.state !== "unclaimed") {
-        throw new Error(t("题库已更新，请重新打开学习卡"));
+        throw new Error(t("数据已更新，请重新打开学习卡"));
       }
       if (prev.dataFolder !== this.dataFolder || fresh.topic_id !== prev.topic_id || fresh.topic_path !== prev.topic_path) {
-        throw new Error(t("题库已更新，请重新打开学习卡"));
+        throw new Error(t("数据已更新，请重新打开学习卡"));
       }
       if (!fresh.unclaimed.some(n => n.file_path === file.path && n.content === raw) ||
         !prev.unclaimed.some(n => n.file_path === file.path && n.content === raw)) {
-        throw new Error(t("题库已更新，请重新打开学习卡"));
+        throw new Error(t("数据已更新，请重新打开学习卡"));
       }
       const ensured = ensureKnowledgeTopic(this.state.knowledge, path);
       const topic = ensured.knowledge.topics?.find(item => item.id === ensured.topic_id);
@@ -1968,7 +1968,7 @@ export class MistakeNotebookStore {
       await this.persistKnowledge(ensured.knowledge);
       await this.app.vault.process(file, current => {
         if (current !== raw || this.app.vault.getAbstractFileByPath(file.path) !== file) {
-          throw new Error(t("题库已更新，请重新打开学习卡"));
+          throw new Error(t("数据已更新，请重新打开学习卡"));
         }
         return withKnowledgeNoteMeta(current, {
           note_id: noteId,
@@ -1979,7 +1979,7 @@ export class MistakeNotebookStore {
       await this.reconcileTopicNotes();
       const registered = (this.state.knowledge.notes ?? []).find(note => note.last_seen_path === file.path);
       if (!registered || registered.id !== noteId) {
-        throw new Error(t("题库已更新，请重新打开学习卡"));
+        throw new Error(t("数据已更新，请重新打开学习卡"));
       }
       return file;
     });
