@@ -35,7 +35,8 @@ import type { AnswerTrendChart } from "./ui/analysis-chart";
 import { MistakeNotebookStore } from "./adapters/store";
 import { answerGroup, bindAnswerCard, renderAnswerCard, selectAnswerChoice } from "./ui/answer-card";
 import { questionHeading } from "./adapters/markdown";
-import { planImport } from "./domain/import-plan";
+import { applyTypeChoices, planImport } from "./domain/import-plan";
+import { questionKey } from "./domain/question-identity";
 import type { ImportUndoPlan, ImportUndoRecord } from "./domain/import-undo";
 import { choiceOptions, gradeAnswer } from "./domain/grading";
 import { attemptsForQuestion } from "./domain/review";
@@ -75,7 +76,9 @@ import type {
   NotebookState,
   Paper,
   PaperLink,
+  ParsedQuestion,
   Question,
+  QuestionType,
 } from "./types";
 import {
   diffDays,
@@ -146,6 +149,7 @@ export class MistakeNotebookView extends ItemView {
   private vaultPaperId = "";
   private importTitle = t("新建卷-{date}", { date: todayString() });
   private importText = "";
+  private importTypeChoices = new Map<string, QuestionType>();
   private importSourcePath = "";
   private importSourceText?: string;
   private importDirty = false;
@@ -688,6 +692,7 @@ export class MistakeNotebookView extends ItemView {
 
   private replaceImportDraft(text: string, title: string, format: "text" | "json", path = ""): void {
     this.confirmDraftChange(() => {
+      this.importTypeChoices.clear();
       this.importText = text;
       this.importTitle = title;
       this.importSourcePath = path;
@@ -701,6 +706,7 @@ export class MistakeNotebookView extends ItemView {
 
   private clearImportDraft(): void {
     const clear = () => {
+      this.importTypeChoices.clear();
       this.importText = "";
       this.importSourcePath = "";
       this.importSourceText = undefined;
@@ -1754,7 +1760,7 @@ export class MistakeNotebookView extends ItemView {
     new PendingReviewModal(
       this.app,
       () => this.state,
-      (attemptId, isCorrect) => this.run(async () => { await this.store.gradePending(attemptId, isCorrect); }, "throw"),
+      (attemptId, isCorrect, seenVersion) => this.run(async () => { await this.store.gradePending(attemptId, isCorrect, seenVersion); }, "throw"),
       qid => this.openHistory(qid),
     ).open();
   }
@@ -1897,6 +1903,7 @@ export class MistakeNotebookView extends ItemView {
     const parsed = parseBatchInput(this.importText);
     if (step > 1 && (!parsed.items.length || Boolean(parsed.error))) return;
     if (step === 3 && parsed.items.some((item) => !item.answer.trim())) return;
+    if (step === 3 && planImport(this.state.questions, applyTypeChoices(parsed.items, this.importTypeChoices)).unresolved) return;
     this.importStep = step;
     this.renderImport();
   }
@@ -2044,12 +2051,12 @@ export class MistakeNotebookView extends ItemView {
     this.render();
   }
 
-  private importPreviewHtml(rows: ReturnType<typeof planImport>["rows"]): string {
+  private importPreviewHtml(rows: ReturnType<typeof planImport>["rows"], source: ParsedQuestion[]): string {
     return `
       ${dataTable({
         columns: [
           { key: "order", label: TABLE_LABELS.order, width: "44px", mono: true, align: "right" },
-          { key: "type", label: TABLE_LABELS.type, width: "84px" },
+          { key: "type", label: TABLE_LABELS.type, width: "104px" },
           { key: "stem", label: TABLE_LABELS.stem, cellClass: "mn-stem-cell", titleKey: "stemTitle" },
           { key: "topics", label: TABLE_LABELS.topics, width: "142px" },
           { key: "answer", label: TABLE_LABELS.answer, width: "96px", mono: true },
@@ -2057,17 +2064,37 @@ export class MistakeNotebookView extends ItemView {
           { key: "result", label: TABLE_LABELS.result, width: "92px" },
           { key: "pool", label: TABLE_LABELS.pool, width: "104px" },
         ],
-        rows: rows.map(({ item, existing, result, skipped, pending, labels }) => ({
-          order: String(item.order),
-          type: `<span class="mn-pill">${typeLabel(existing?.type ?? item.type)}</span>`,
-          stem: escapeHtml(item.stem),
-          stemTitle: escapeHtml(item.stem),
-          topics: skipped ? "—" : escapeHtml(topics(existing?.tags ?? labels).join(enumSep()) || t("未分类")),
-          answer: escapeHtml(existing?.answer || item.answer || "—"),
-          responded: escapeHtml(item.student_answer || "—"),
-          result: skipped ? "—" : pending ? `<span class="mn-pill">${t("待评")}</span>` : !result ? `<span class="mn-pill">${t("未作答")}</span>` : resultStatus(result.ok),
-          pool: skipped ? t("重复，跳过") : existing ? `<span class="mn-pill" title="${escapeHtml(t("沿用题库中的答案和复习记录"))}">${t("使用已有题目")}</span>` : `<span class="mn-pill">${t("新增")}</span>`,
-        })),
+        rows: rows.map((row, index) => {
+          const { item, existing, result, skipped, pending, labels, unresolved } = row;
+          const needsType = Boolean(source[index]?.type_unresolved) && !existing && !skipped;
+          const choice = this.importTypeChoices.get(row.qkey) ?? "";
+          const typeCell = needsType
+            ? this.dropdownHtml({
+                id: `mn-import-type-${index}`,
+                label: t("题型"),
+                value: choice,
+                className: "mn-import-type",
+                options: [
+                  { value: "", label: t("选择题型") },
+                  ...(["fill_blank", "spelling", "subjective"] as QuestionType[]).map((value) => ({
+                    value,
+                    label: typeLabel(value),
+                  })),
+                ],
+              })
+            : `<span class="mn-pill">${typeLabel(existing?.type ?? item.type)}</span>`;
+          return {
+            order: String(item.order),
+            type: typeCell,
+            stem: escapeHtml(item.stem),
+            stemTitle: escapeHtml(item.stem),
+            topics: skipped ? "—" : escapeHtml(topics(existing?.tags ?? labels).join(enumSep()) || t("未分类")),
+            answer: escapeHtml(existing?.answer || item.answer || "—"),
+            responded: escapeHtml(item.student_answer || "—"),
+            result: unresolved ? `<span class="mn-pill">${t("待选题型")}</span>` : skipped ? "—" : pending ? `<span class="mn-pill">${t("待评")}</span>` : !result ? `<span class="mn-pill">${t("未作答")}</span>` : resultStatus(result.ok),
+            pool: skipped ? t("重复，跳过") : existing ? `<span class="mn-pill" title="${escapeHtml(t("沿用题库中的答案和复习记录"))}">${t("使用已有题目")}</span>` : `<span class="mn-pill">${t("新增")}</span>`,
+          };
+        }),
         empty: t("暂无可导入的题目"),
       })}
     `;
@@ -2075,7 +2102,8 @@ export class MistakeNotebookView extends ItemView {
 
   private renderImport(): void {
     if (!this.bodyEl) return;
-    const parsed = parseBatchInput(this.importText);
+    const source = parseBatchInput(this.importText);
+    const parsed = { ...source, items: applyTypeChoices(source.items, this.importTypeChoices) };
     const plan = planImport(this.state.questions, parsed.items, this.pendingDeletions);
     const classified = plan.accepted.filter(row => topics(row.existing?.tags ?? row.labels).length).length;
     const missing = plan.accepted.length - classified;
@@ -2095,12 +2123,12 @@ export class MistakeNotebookView extends ItemView {
     const stepper = stepLabels.map((label, index) => {
       const step = index + 1;
       const state = step === this.importStep ? "is-current" : step < this.importStep ? "is-complete" : "";
-      const disabled = (step > 1 && !hasValidItems) || (step === 3 && missingAnswerCount > 0);
+      const disabled = (step > 1 && !hasValidItems) || (step === 3 && (missingAnswerCount > 0 || plan.unresolved > 0));
       return `<button class="mn-import-step ${state}" type="button" data-import-step="${step}" ${disabled ? "disabled" : ""}><span>${step}</span><strong>${label}</strong></button>`;
     }).join('<span class="mn-import-step-divider" aria-hidden="true"></span>');
     const isJsonFormat = this.importFormat === "json";
     const formatHint = isJsonFormat
-      ? t("题目字段 stem、options、answer、student_answer、explain、tags")
+      ? t("题目字段 stem、type、options、answer、student_answer、explain、tags")
       : t("题干 | 选项（; 分隔） | 标准答案 | 学生作答 | 解析 | 标签");
     const inputPlaceholder = isJsonFormat
       ? t('粘贴 JSON 数组，例如 [{ "stem": "…", "options": ["A. …"], "answer": "…" }]')
@@ -2126,10 +2154,11 @@ export class MistakeNotebookView extends ItemView {
     `;
     const previewContent = `
       ${coverage}
-      <div id="mn-import-preview">${this.importPreviewHtml(plan.rows)}</div>
+      <div id="mn-import-preview">${this.importPreviewHtml(plan.rows, source.items)}</div>
       ${warningHtml}
       ${missingAnswerCount ? `<div class="mn-import-notice mn-import-notice-warning">${t("有 {count} 题缺少标准答案，补齐后才能导入。", { count: missingAnswerCount })}</div>` : ""}
-      <div class="mn-import-actions">${actionButton({ label: t("返回修改"), variant: "subtle", attrs: 'id="mn-import-edit"' })}${actionButton({ label: t("下一步"), variant: "primary", attrs: `id="mn-import-confirm"${missingAnswerCount ? " disabled" : ""}` })}</div>
+      ${plan.unresolved > 0 ? `<div class="mn-import-notice mn-import-notice-warning">${t("有 {count} 题需要选择题型后才能导入。", { count: plan.unresolved })}</div>` : ""}
+      <div class="mn-import-actions">${actionButton({ label: t("返回修改"), variant: "subtle", attrs: 'id="mn-import-edit"' })}${actionButton({ label: t("下一步"), variant: "primary", attrs: `id="mn-import-confirm"${missingAnswerCount || plan.unresolved > 0 ? " disabled" : ""}` })}</div>
     `;
     const confirmContent = `
       ${coverage}
@@ -2143,7 +2172,7 @@ export class MistakeNotebookView extends ItemView {
         </div>
       </div>
       ${warningHtml}
-      <div class="mn-import-actions">${actionButton({ label: t("上一步"), variant: "subtle", attrs: 'id="mn-import-review"' })}${actionButton({ label: t("导入卷子"), variant: "primary", attrs: `id="mn-import-commit"${!hasValidItems || missingAnswerCount ? " disabled" : ""}` })}</div>
+      <div class="mn-import-actions">${actionButton({ label: t("上一步"), variant: "subtle", attrs: 'id="mn-import-review"' })}${actionButton({ label: t("导入卷子"), variant: "primary", attrs: `id="mn-import-commit"${!hasValidItems || missingAnswerCount || plan.unresolved > 0 ? " disabled" : ""}` })}</div>
     `;
     const stepContent = this.importStep === 1 ? prepareContent : this.importStep === 2 ? previewContent : confirmContent;
     const importControls = this.importStep === 1 ? `
@@ -2229,12 +2258,21 @@ export class MistakeNotebookView extends ItemView {
         this.replaceImportDraft(SAMPLE_PIPE, t("示例卷-{date}", { date: todayString() }), "text");
       }
     });
+    source.items.forEach((item, index) => {
+      if (!source.items[index]?.type_unresolved) return;
+      this.bindDropdown(`mn-import-type-${index}`, (value) => {
+        const key = questionKey(item.stem, item.options);
+        if (value) this.importTypeChoices.set(key, value as QuestionType);
+        else this.importTypeChoices.delete(key);
+        this.renderImport();
+      });
+    });
     this.bindOne("#mn-import-clear", "click", () => this.clearImportDraft());
     this.bindOne("#mn-import-commit", "click", () => {
       const latest = parseBatchInput(this.importText);
       if (!latest.items.length || latest.error) return;
       this.library.beforeLeave(this.app, () => void this.run(async () => {
-        const result = await this.store.importPaper(this.importTitle, latest.items, this.importSourcePath,
+        const result = await this.store.importPaper(this.importTitle, applyTypeChoices(latest.items, this.importTypeChoices), this.importSourcePath,
           this.importSourcePath ? this.importSourceText : undefined, this.pluginVersion);
         const undo = (await this.store.listImportUndos()).at(-1);
         this.importUndo = undo || null;
@@ -2245,6 +2283,7 @@ export class MistakeNotebookView extends ItemView {
         void this.topicAnalysis.start(result.paper.id);
         this.selectedPaperId = result.paper.id;
         this.vaultPaperId = result.paper.id;
+        this.importTypeChoices.clear();
         this.importText = "";
         this.importSourcePath = "";
         this.importSourceText = undefined;

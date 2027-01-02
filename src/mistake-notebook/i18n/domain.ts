@@ -419,9 +419,9 @@ export const DOMAIN_MESSAGES = {
     en: "Target already exists. Use merge instead",
     ko: "대상이 이미 존재합니다. 병합을 사용하세요",
   },
-  "仅输出 JSON 数组。每题含 stem、options（字符串数组）、answer、student_answer、explain、tags（知识点路径数组）。": {
-    en: "Output only a JSON array. Each item must include stem, options (array of strings), answer, student_answer, explain, and tags (array of topic paths).",
-    ko: "JSON 배열만 출력하세요. 각 항목은 stem, options(문자열 배열), answer, student_answer, explain, tags(개념 경로 배열)를 포함해야 합니다.",
+  "仅输出 JSON 数组。每题含 stem、type（single_choice、fill_blank、spelling、subjective 之一）、options（字符串数组）、answer、student_answer、explain、tags（知识点路径数组）。": {
+    en: "Output only a JSON array. Each item must include stem, type (one of single_choice, fill_blank, spelling, subjective), options (array of strings), answer, student_answer, explain, and tags (array of topic paths).",
+    ko: "JSON 배열만 출력하세요. 각 항목은 stem, type(single_choice, fill_blank, spelling, subjective 중 하나), options(문자열 배열), answer, student_answer, explain, tags(개념 경로 배열)를 포함해야 합니다.",
   },
   "每行一题，严格输出六列　题干 | 选项 | 标准答案 | 学生作答 | 解析 | 标签。选项用分号、标签用逗号分隔。字段内禁止使用竖线和换行，空列保留分隔符。": {
     en: "Output one question per line with exactly 6 columns: Stem | Options | Answer | Student Answer | Explanation | Tags. Separate options with semicolons and tags with commas. Do not use pipes or line breaks inside fields, and keep separators for empty columns.",

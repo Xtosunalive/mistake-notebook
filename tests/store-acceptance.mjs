@@ -3204,7 +3204,10 @@ test("手写 Markdown 原卷经 importPaper 导入后两题都在", async () => 
   const path = "手写/卷.md";
   await adapter.write(path, content);
   const parsed = parseBatchInput(content);
-  const result = await store.importPaper("手写卷", parsed.items, path);
+  // 无空格、无选项、非 word 简答，类型无法推断，必须先人工指定
+  for (const item of parsed.items) assert.equal(item.type_unresolved, true);
+  const items = parsed.items.map(item => ({ ...item, type: "fill_blank", type_unresolved: false }));
+  const result = await store.importPaper("手写卷", items, path);
   assert.equal(result.added, 2);
   const stems = store.snapshot.questions.map(q => q.stem);
   assert.ok(stems.includes("y = x"));
@@ -3715,4 +3718,222 @@ test("R08-4 旧数据手写卷文件未变时无需确认即可打开", async ()
   app.workspace = { getLeaf: () => ({ openFile: async file => opened.push(file.path) }) };
   await openOriginalQuestion(app, store.snapshot, paper.id, qid);
   assert.deepEqual(opened, [paper.path]);
+});
+
+const versionOf = q => JSON.stringify([q.type, q.stem, q.options, q.answer]);
+const parseRows = rows => parseBatchInput(JSON.stringify(rows)).items;
+
+test("待评导入携带 basis，评定后 attempt 保留 basis 且 tags 一致", async () => {
+  const { store } = await memoryVault();
+  await store.importPaper("卷一", [pendingSub({ tags: ["物理", "错因/粗心"] })]);
+  const [row] = openPendingReviews(store.snapshot);
+  const q = store.snapshot.questions[0];
+  assert.deepEqual(row.basis, {
+    version: 1,
+    type: q.type,
+    stem: q.stem,
+    options: q.options,
+    answer: q.answer,
+    explain: q.explain,
+    tags: q.tags,
+    order: 1,
+  });
+  await store.gradePending(row.attempt_id, false);
+  const attempt = store.snapshot.attempts[0];
+  assert.deepEqual(attempt.basis, row.basis);
+  assert.deepEqual(attempt.tags, attempt.basis.tags);
+});
+
+test("复用题库旧题时 basis 取题库值与该卷 order", async () => {
+  const { store } = await memoryVault();
+  await store.importPaper("卷一", [pendingSub({ tags: ["物理"] })]);
+  // 第二卷复用同题，行内给出的 answer/explain 与题库不同
+  await store.importPaper("卷二", [{
+    ...pendingSub(), order: 3, tags: ["物理"],
+    answer: "7Ω", explain: "另一份解析", student_answer: "约7Ω",
+  }]);
+  const papers = store.snapshot.papers;
+  const rows = openPendingReviews(store.snapshot);
+  const row = rows.find(r => papers.find(p => p.id === r.paper_id)?.title === "卷二");
+  assert.ok(row);
+  assert.equal(row.basis.answer, "6Ω");
+  assert.equal(row.basis.explain, "");
+  assert.equal(row.basis.order, 3);
+  await store.gradePending(row.attempt_id, false);
+  const attempt = store.snapshot.attempts[0];
+  assert.deepEqual(attempt.basis, row.basis);
+  assert.deepEqual(attempt.tags, attempt.basis.tags);
+});
+
+test("题目在评定前被修改且无 seenVersion 时拒绝并提示对照原题", async () => {
+  const { store } = await memoryVault();
+  await store.importPaper("卷一", [pendingSub()]);
+  const [row] = openPendingReviews(store.snapshot);
+  const previous = store.snapshot.questions[0];
+  await store.saveQuestion({
+    stem: "求并联电阻",
+    answer: "3Ω",
+    options: previous.options,
+    explain: previous.explain,
+    tags: previous.tags,
+    type: previous.type,
+  }, previous);
+  const before = structuredClone(store.snapshot);
+  await assert.rejects(store.gradePending(row.attempt_id, false), /请对照原题核对/);
+  assert.deepEqual(store.snapshot, before);
+});
+
+test("seenVersion 与当前版本不符时拒绝", async () => {
+  const { store } = await memoryVault();
+  await store.importPaper("卷一", [pendingSub()]);
+  const [row] = openPendingReviews(store.snapshot);
+  const previous = store.snapshot.questions[0];
+  await store.saveQuestion({
+    stem: "求并联电阻",
+    answer: "3Ω",
+    options: previous.options,
+    explain: previous.explain,
+    tags: previous.tags,
+    type: previous.type,
+  }, previous);
+  const stale = versionOf(previous);
+  const before = structuredClone(store.snapshot);
+  await assert.rejects(store.gradePending(row.attempt_id, false, stale), /题目在评定前已修改/);
+  assert.deepEqual(store.snapshot, before);
+});
+
+test("题目已改但 seenVersion 匹配当前版本：按原题评定，不建卡不改卡，reconcile 无排期异常", async () => {
+  const { store } = await memoryVault();
+  await store.importPaper("卷一", [pendingSub({ tags: ["物理", "错因/粗心"] })]);
+  const [row] = openPendingReviews(store.snapshot);
+  const previous = store.snapshot.questions[0];
+  await store.saveQuestion({
+    stem: "求并联电阻",
+    answer: "3Ω",
+    options: previous.options,
+    explain: previous.explain,
+    tags: previous.tags,
+    type: previous.type,
+  }, previous);
+  await store.gradePending(row.attempt_id, false, versionOf(store.snapshot.questions[0]));
+  assert.equal(store.snapshot.attempts.length, 1);
+  const attempt = store.snapshot.attempts[0];
+  assert.equal(attempt.due_after, null);
+  assert.equal(store.snapshot.cards.length, 0);
+  assert.deepEqual(store.snapshot.knowledge.causes[attempt.attempt_id], ["粗心"]);
+  const report = await store.reconcile();
+  assert.ok(!report.issues.some(issue => issue.key === "schedule_mismatches" && issue.count > 0));
+});
+
+test("仅 tags 或 explain 变化属正常评定：评错建到期卡，attempt.tags 为原题 tags", async () => {
+  const { store } = await memoryVault();
+  await store.importPaper("卷一", [pendingSub({ tags: ["物理", "错因/粗心"] })]);
+  const [row] = openPendingReviews(store.snapshot);
+  const previous = store.snapshot.questions[0];
+  await store.saveQuestion({
+    stem: previous.stem,
+    answer: previous.answer,
+    options: previous.options,
+    explain: "补充解析",
+    tags: ["化学"],
+    type: previous.type,
+  }, previous);
+  await store.gradePending(row.attempt_id, false);
+  const attempt = store.snapshot.attempts[0];
+  assert.deepEqual(attempt.tags, attempt.basis.tags);
+  assert.deepEqual(attempt.basis.tags, ["物理"]);
+  assert.equal(store.snapshot.cards.length, 1);
+  assert.equal(store.snapshot.cards[0].status, "due");
+  const report = await store.reconcile();
+  assert.ok(!report.issues.some(issue => issue.key === "schedule_mismatches" && issue.count > 0));
+});
+
+test("缺少 basis 的待评记录评定时拒绝且文件不变", async () => {
+  const { store, adapter, open } = await memoryVault();
+  await store.importPaper("卷一", [pendingSub()]);
+  const path = store.path("pending_reviews.json");
+  const raw = await adapter.read(path);
+  const rows = JSON.parse(raw).map(row => {
+    const { basis, ...rest } = row;
+    return rest;
+  });
+  await adapter.write(path, JSON.stringify(rows));
+  const reopened = await open();
+  const [row] = openPendingReviews(reopened.snapshot);
+  await assert.rejects(reopened.gradePending(row.attempt_id, false), /原题依据缺失/);
+  const [rowAgain] = openPendingReviews(reopened.snapshot);
+  assert.equal(rowAgain.attempt_id, row.attempt_id);
+  assert.equal(reopened.snapshot.attempts.length, 0);
+});
+
+const unresolvedRow = overrides => ({
+  order: 1,
+  stem: "计算电阻并说明理由",
+  answer: "6Ω",
+  student_answer: "",
+  options: [],
+  tags: [],
+  explain: "",
+  ...overrides,
+});
+
+test("无类型且推断回落填空时标记 type_unresolved", async () => {
+  // 无类型：无空、答案非空 → 回落填空，需人工选题
+  const [fallback] = parseRows([unresolvedRow()]);
+  assert.equal(fallback.type_unresolved, true);
+  // 显式类型
+  const [explicit] = parseRows([unresolvedRow({ type: "subjective" })]);
+  assert.ok(!explicit.type_unresolved);
+  // 含空位的填空
+  const [blank] = parseRows([unresolvedRow({ stem: "I ___ here.", answer: "am" })]);
+  assert.ok(!blank.type_unresolved);
+  // 单个英文单词 → 拼写题
+  const [spelling] = parseRows([unresolvedRow({ stem: "拼写这个单词", answer: "apple" })]);
+  assert.ok(!spelling.type_unresolved);
+  // 长答案 → 主观题
+  const [long] = parseRows([unresolvedRow({
+    stem: "论述题",
+    answer: "这是一个非常长的参考答案，包含多层论证结构，从多个角度展开分析并给出完整结论，因此判定为主观题而不是填空题",
+  })]);
+  assert.ok(!long.type_unresolved);
+  // 多行答案 → 主观题
+  const [multiline] = parseRows([unresolvedRow({ stem: "简答题", answer: "第一行\n第二行" })]);
+  assert.ok(!multiline.type_unresolved);
+  // 选择题
+  const [choice] = parseRows([unresolvedRow({
+    options: ["A. 1Ω", "B. 2Ω"], answer: "A",
+  })]);
+  assert.ok(!choice.type_unresolved);
+});
+
+test("新题未选题型时导入拒绝且不写任何数据", async () => {
+  const { store } = await memoryVault();
+  const before = structuredClone(store.snapshot);
+  const items = parseRows([unresolvedRow()]);
+  await assert.rejects(store.importPaper("题型卷", items), /选择题型/);
+  assert.deepEqual(store.snapshot, before);
+  const withAnswer = parseRows([unresolvedRow({ student_answer: "约6Ω" })]);
+  await assert.rejects(store.importPaper("题型卷", withAnswer), /选择题型/);
+  assert.deepEqual(store.snapshot, before);
+  // 选题后正常导入为待评
+  const [item] = withAnswer;
+  item.type = "subjective";
+  item.type_unresolved = false;
+  const result = await store.importPaper("题型卷", withAnswer);
+  assert.equal(result.pending, 1);
+  assert.equal(store.snapshot.attempts.length, 0);
+  assert.equal(store.snapshot.cards.length, 0);
+});
+
+test("未选题型但题库已有同题时无需选择，正常导入", async () => {
+  const { store } = await memoryVault();
+  const first = parseRows([unresolvedRow({ student_answer: "约6Ω" })]);
+  first[0].type = "subjective";
+  first[0].type_unresolved = false;
+  await store.importPaper("首卷", first);
+  const again = parseRows([unresolvedRow({ student_answer: "约7Ω" })]);
+  assert.ok(again[0].type_unresolved);
+  const result = await store.importPaper("次卷", again);
+  assert.equal(result.pending, 1);
+  assert.equal(store.snapshot.questions.length, 1);
 });

@@ -100,7 +100,7 @@ import { planKnowledgeChangeNotes, type NoteConflict } from "../domain/knowledge
 import { appendGuideToNote } from "../domain/topic-guide";
 import { editQuestion, prepareQuestion, type QuestionInput } from "../domain/question-edit";
 import { planImport } from "../domain/import-plan";
-import { gradePendingReview, openPendingReviews } from "../domain/pending-review";
+import { gradePendingReview, openPendingReviews, questionSnapshot } from "../domain/pending-review";
 import { questionKey } from "../domain/question-identity";
 import {
   applyImportUndo,
@@ -1401,7 +1401,8 @@ export class MistakeNotebookStore {
     const date = todayString();
     const timestamp = nowIso();
     const paperTitle = safeFileName(title.trim() || `${t("新建卷")}-${date}`);
-    const { accepted, skipped, wrong, added, reused, pending } = planImport(this.state.questions, items);
+    const { accepted, skipped, wrong, added, reused, pending, unresolved } = planImport(this.state.questions, items);
+    if (unresolved) throw new Error(t("请先在核对题目中选择题型"));
     const rows = sourceRows(items);
     const importKey = stemKey(`${paperTitle}\n${rows.map(row => row.key).join("\n")}`);
     const newKeys = rows.map(row => row.key);
@@ -1519,6 +1520,7 @@ export class MistakeNotebookStore {
           timestamp,
           student_answer: item.student_answer,
           causes: [...causes],
+          basis: questionSnapshot(question, item.order),
         };
         next.pending_reviews.push(record);
         pendingReviews.push(record);
@@ -2149,7 +2151,7 @@ export class MistakeNotebookStore {
   }
 
   /** 人工评定待评作答，评完计入 attempts 并按原作答时间归档。 */
-  async gradePending(attemptId: string, isCorrect: boolean): Promise<void> {
+  async gradePending(attemptId: string, isCorrect: boolean, seenVersion?: string): Promise<void> {
     await this.serialize(async () => {
       const pending = openPendingReviews(this.state).find(item => item.attempt_id === attemptId);
       if (!pending) throw new Error(t("这条作答已评过或已失效，请刷新"));
@@ -2157,7 +2159,7 @@ export class MistakeNotebookStore {
       const link = this.state.paper_links.find(entry => entry.paper_id === pending.paper_id && entry.qid === pending.qid)!;
       const question = this.state.questions.find(entry => entry.qid === pending.qid)!;
       const sourceRef = `${paper.path}#${questionHeading(link.order, question)}`;
-      const next = gradePendingReview(this.state, attemptId, isCorrect, sourceRef, todayString());
+      const next = gradePendingReview(this.state, attemptId, isCorrect, sourceRef, todayString(), seenVersion);
       await this.persist(next, [pending.qid]);
     });
   }

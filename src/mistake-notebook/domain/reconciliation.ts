@@ -107,7 +107,8 @@ export function reconcileNotebookState(input: ReconciliationInput): Reconciliati
     const isLateBackfilledJudge = attempt.scene === "first_attempt"
       && attempt.judge_mode === "manual_mark"
       && attempt.due_after === null
-      && (lastSeenTs.get(attempt.qid) ?? "") > attempt.timestamp;
+      && (attempt.basis !== undefined
+        || (lastSeenTs.get(attempt.qid) ?? "") > attempt.timestamp);
     if (isLateBackfilledJudge) continue;
     lastSeenTs.set(attempt.qid, (lastSeenTs.get(attempt.qid) ?? "") > attempt.timestamp ? (lastSeenTs.get(attempt.qid) ?? "") : attempt.timestamp);
     if (!attempt.is_correct) wrongCounts.set(attempt.qid, (wrongCounts.get(attempt.qid) || 0) + 1);
