@@ -277,8 +277,23 @@ export class VaultTransaction {
     await writeAtomic(this.adapter, action.path, action.content);
   }
 
+  private async clearOrphanedStash(): Promise<void> {
+    // 无日记时清理遗留的暂存文件；文件夹不存在则直接返回
+    if (!(await this.adapter.exists(this.stashFolder))) {
+      return;
+    }
+    const listed = await this.adapter.list(this.stashFolder);
+    for (const file of listed.files) {
+      // 忽略单个文件删除失败，避免中断整体清理
+      await this.adapter.remove(file).catch(() => undefined);
+    }
+  }
+
   async recover(authorize?: (pending: PendingSave) => Promise<void>): Promise<PendingSave | null> {
-    if (!(await this.adapter.exists(this.journal))) return null;
+    if (!(await this.adapter.exists(this.journal))) {
+      await this.clearOrphanedStash();
+      return null;
+    }
     const pending: PendingSave = JSON.parse(stripBom(await this.adapter.read(this.journal)));
     if (pending.version !== undefined && pending.version !== 2) throw new Error(t("无法识别记录类型"));
     if (pending.files && pending.version !== 2) throw new Error(t("无法识别记录类型"));

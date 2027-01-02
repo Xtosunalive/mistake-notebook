@@ -93,6 +93,7 @@ export function reconcileKnowledgeNotes(
   const nextById = new Map<string, KnowledgeNote>();
   const linkedByTopic = new Map<string, KnowledgeNote>();
   const duplicateNoteIds = new Set<string>();
+  const occupiedTopics = new Set<string>();
 
   const idCounts = new Map<string, ScannedKnowledgeNote[]>();
   for (const note of scanned) {
@@ -117,6 +118,12 @@ export function reconcileKnowledgeNotes(
   }
 
   for (const note of existingNotes) {
+    if (duplicateNoteIds.has(note.id)) {
+      nextById.set(note.id, note);
+      // 重复 note_id 不建立链接，但主题仍视为已占用
+      if (note.topic_id) occupiedTopics.add(note.topic_id);
+      continue;
+    }
     const scannedNote = scanned.find(candidate => candidate.note_id === note.id);
     if (!scannedNote) {
       nextById.set(note.id, note);
@@ -159,6 +166,11 @@ export function reconcileKnowledgeNotes(
   const drift: Array<ScannedKnowledgeNote & { expected_topic_path: string }> = [];
   for (const note of scanned) {
     if (note.note_id && duplicateNoteIds.has(note.note_id)) continue;
+    const dupTopic = note.topic_id ? topicById.get(note.topic_id) : undefined;
+    if (dupTopic && occupiedTopics.has(dupTopic.id) && !linkedByTopic.has(dupTopic.id)) {
+      unclaimed.push(note);
+      continue;
+    }
     const registered = note.note_id ? nextById.get(note.note_id) : undefined;
     if (!registered) {
       const topic = note.topic_id ? topicById.get(note.topic_id) : undefined;

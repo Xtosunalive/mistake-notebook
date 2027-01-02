@@ -1,6 +1,6 @@
 import type { Attempt, Card, NotebookState, Paper, PaperLink } from "../types";
 import { t } from "../i18n";
-import { hash16, stripBom } from "../utils";
+import { assertCardTimestamps, hash16, isCardTimestamp, stripBom, withoutOneSidedBasis } from "../utils";
 import type { DeletedPaperRecord } from "./deletion-recovery";
 
 export const IMPORT_REGISTRY_FORMAT_VERSION = 1;
@@ -96,16 +96,18 @@ function isPaperLink(value: unknown): value is PaperLink {
     && nonEmptyString(value.local_block_id);
 }
 
-function isTimestamp(value: unknown): boolean {
-  return value === null || value === undefined || typeof value === "string";
-}
+export const matchesIgnoringUpdatedAt = (a: string | null, b: string | null): boolean => {
+  if (a === null || b === null) return a === b;
+  const strip = (text: string) => text.replace(/^updated_at:.*$/m, "");
+  return strip(a) === strip(b);
+};
 
 function isCard(value: unknown): value is Card {
   if (!isRecord(value)) return false;
   return nonEmptyString(value.qid) && nonEmptyString(value.status) && typeof value.in_notebook === "boolean"
     && typeof value.is_leech === "boolean" && typeof value.last_student_answer === "string"
-    && isRecord(value.schedule) && isTimestamp(value.cleared_at)
-    && isTimestamp(value.mastered_at) && isTimestamp(value.archived_at);
+    && isRecord(value.schedule) && isCardTimestamp(value.cleared_at)
+    && isCardTimestamp(value.mastered_at) && isCardTimestamp(value.archived_at);
 }
 
 function isAttempt(value: unknown): value is Attempt {
@@ -142,6 +144,9 @@ export function createImportUndoRecord(
 ): ImportUndoRecord {
   const qids = new Set(options.affectedQuestionIds);
   const attemptIds = new Set(options.attempts.map(item => item.attempt_id));
+  // 写入登记前先校验时间戳，避免坏数据锁死后续撤销操作
+  assertCardTimestamps(before.cards.filter(card => qids.has(card.qid)));
+  assertCardTimestamps(after.cards.filter(card => qids.has(card.qid)));
   return {
     format_version: IMPORT_REGISTRY_FORMAT_VERSION,
     import_id: options.importId,
@@ -270,7 +275,10 @@ export function planImportUndo(
   const messages: string[] = [];
   const paper = state.papers.find(item => item.id === record.paper.id);
   if (!paper) messages.push(t("要撤销的卷子不在题库中"));
-  else if (!sameJson(paper, record.paper)) messages.push(t("卷子登记已变化，不能按旧快照撤销"));
+  else {
+    const [a, b] = withoutOneSidedBasis(paper, record.paper);
+    if (!sameJson(a, b)) messages.push(t("卷子登记已变化，不能按旧快照撤销"));
+  }
 
   const currentLinks = state.paper_links.filter(link => link.paper_id === record.paper.id);
   if (!sameJson(currentLinks, record.paper_links)) messages.push(t("卷题关联已变化，请刷新后重新操作"));

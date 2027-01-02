@@ -122,25 +122,34 @@ export function reconcileNotebookState(input: ReconciliationInput): Reconciliati
     }
   }
   const orphanCards = state.cards.filter(card => !validQuestionIds.has(card.qid));
-  const wrongCounts = new Map<string, number>();
-  const lastSeenTs = new Map<string, string>();
-  for (const attempt of state.attempts) {
-    if (undoneAttemptIds.has(attempt.attempt_id)) continue;
-    // 只排除“待评补评的历史记录”：补评追加到末尾造成乱序，且前面已有同题更晚 timestamp 的记录。
-    const isLateBackfilledJudge = attempt.scene === "first_attempt"
-      && attempt.judge_mode === "manual_mark"
-      && attempt.due_after === null
-      && (attempt.basis !== undefined
-        || (lastSeenTs.get(attempt.qid) ?? "") > attempt.timestamp);
-    if (isLateBackfilledJudge) continue;
-    lastSeenTs.set(attempt.qid, (lastSeenTs.get(attempt.qid) ?? "") > attempt.timestamp ? (lastSeenTs.get(attempt.qid) ?? "") : attempt.timestamp);
-    if (!attempt.is_correct) wrongCounts.set(attempt.qid, (wrongCounts.get(attempt.qid) || 0) + 1);
-  }
-  const scheduleMismatches = state.cards.filter(card => {
+  const countWrong = (attempts: typeof state.attempts) => {
+    const wrongCounts = new Map<string, number>();
+    const lastSeenTs = new Map<string, string>();
+    for (const attempt of attempts) {
+      // 只排除“待评补评的历史记录”：补评追加到末尾造成乱序，且前面已有同题更晚 timestamp 的记录。
+      const isLateBackfilledJudge = attempt.scene === "first_attempt"
+        && attempt.judge_mode === "manual_mark"
+        && attempt.due_after === null
+        && (attempt.basis !== undefined
+          || (lastSeenTs.get(attempt.qid) ?? "") > attempt.timestamp);
+      if (isLateBackfilledJudge) continue;
+      lastSeenTs.set(attempt.qid, (lastSeenTs.get(attempt.qid) ?? "") > attempt.timestamp ? (lastSeenTs.get(attempt.qid) ?? "") : attempt.timestamp);
+      if (!attempt.is_correct) wrongCounts.set(attempt.qid, (wrongCounts.get(attempt.qid) || 0) + 1);
+    }
+    return wrongCounts;
+  };
+  const matches = (wrongCounts: Map<string, number>, card: (typeof state.cards)[number]) => {
     const expectedLapses = wrongCounts.get(card.qid) || 0;
-    return card.schedule.lapses !== expectedLapses
-      || card.is_leech !== (expectedLapses >= input.config.leech_threshold);
-  });
+    return card.schedule.lapses === expectedLapses
+      && card.is_leech === (expectedLapses >= input.config.leech_threshold);
+  };
+  // 撤销导入的作答不算错；但备份恢复后卡片会重新包含它们，此时按含有效链接的口径也接受。
+  const linkKeys = new Set(validLinks.map(link => `${link.paper_id}\u0000${link.qid}`));
+  const wrongCounts = countWrong(state.attempts.filter(attempt => !undoneAttemptIds.has(attempt.attempt_id)));
+  const wrongCountsWithLinks = countWrong(state.attempts.filter(attempt =>
+    !undoneAttemptIds.has(attempt.attempt_id) || linkKeys.has(`${attempt.paper_id}\u0000${attempt.qid}`)));
+  const scheduleMismatches = state.cards.filter(card =>
+    !matches(wrongCounts, card) && !matches(wrongCountsWithLinks, card));
   const expectedDaily = rebuildDailyLog(state.attempts);
   const dailyDates = [...new Set([...Object.keys(state.daily_log), ...Object.keys(expectedDaily)])].sort();
   const dailyMismatches = dailyDates.filter(date => {

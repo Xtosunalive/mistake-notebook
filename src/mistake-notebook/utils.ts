@@ -1,4 +1,4 @@
-import type { Attempt, DailyRecord, NotebookState } from "./types";
+import type { Attempt, Card, DailyRecord, NotebookState } from "./types";
 import { t } from "./i18n";
 import { DEFAULT_REVIEW_CONFIG } from "./settings";
 
@@ -19,6 +19,33 @@ export function normalizeChoice(value: unknown): string {
 
 export function stripNumberPrefix(stem: string): string {
   return String(stem || "").replace(/^\s*(q?\d+[\s.、:：)\]-]+)+/i, "").trim();
+}
+
+// 仅一侧带有 source_basis 时先剔除，避免旧备份/撤销记录被误判为已变化
+export function withoutOneSidedBasis<T extends { source_basis?: unknown }>(a: T, b: T): [T, T] {
+  const hasA = "source_basis" in a;
+  const hasB = "source_basis" in b;
+  if (hasA === hasB) return [a, b];
+  const strip = (item: T): T => {
+    const copy = { ...item };
+    delete copy.source_basis;
+    return copy;
+  };
+  return [hasA ? strip(a) : a, hasB ? strip(b) : b];
+}
+
+export function isCardTimestamp(value: unknown): boolean {
+  return value == null || value === ""
+    || (typeof value === "string" && !Number.isNaN(Date.parse(value)));
+}
+
+export function assertCardTimestamps(cards: Card[]): void {
+  for (const card of cards) {
+    if (!isCardTimestamp(card.cleared_at) || !isCardTimestamp(card.mastered_at)
+      || !isCardTimestamp(card.archived_at)) {
+      throw new Error(t("题目 {qid} 的复习卡时间戳无法读取，请修正 cards.json 后重试", { qid: card.qid }));
+    }
+  }
 }
 
 export function hash16(value: string): string {

@@ -1,7 +1,7 @@
 import type { Card, NotebookState, Paper, PaperLink, Question } from "../types";
 import { t } from "../i18n";
 import { questionKey } from "./question-identity";
-import { hash16, stripBom } from "../utils";
+import { assertCardTimestamps, hash16, isCardTimestamp, stripBom } from "../utils";
 
 export const DELETION_REGISTRY_FORMAT_VERSION = 1;
 
@@ -100,18 +100,14 @@ function isPaperLink(value: unknown): value is PaperLink {
     && nonEmptyString(value.local_block_id);
 }
 
-function optionalTimestamp(value: unknown): boolean {
-  return value === null || value === undefined || typeof value === "string";
-}
-
 function isCard(value: unknown): value is Card {
   if (!isRecord(value)) return false;
   return nonEmptyString(value.qid) && nonEmptyString(value.status) && typeof value.in_notebook === "boolean"
     && typeof value.is_leech === "boolean" && typeof value.last_student_answer === "string"
     && isRecord(value.schedule)
-    && optionalTimestamp(value.cleared_at)
-    && optionalTimestamp(value.mastered_at)
-    && optionalTimestamp(value.archived_at);
+    && isCardTimestamp(value.cleared_at)
+    && isCardTimestamp(value.mastered_at)
+    && isCardTimestamp(value.archived_at);
 }
 
 export function createDeletedPaperRecord(
@@ -126,12 +122,15 @@ export function createDeletedPaperRecord(
     return !state.paper_links.some(link => link.qid === question.qid && link.paper_id !== paperId);
   });
   const removedQids = new Set(removedQuestions.map(question => question.qid));
+  const cards = state.cards.filter(card => removedQids.has(card.qid));
+  // 写入登记前先校验时间戳，避免坏数据锁死后续删除恢复
+  assertCardTimestamps(cards);
   return {
     format_version: DELETION_REGISTRY_FORMAT_VERSION,
     paper: structuredClone(paper),
     questions: structuredClone(removedQuestions),
     paper_links: structuredClone(links),
-    cards: structuredClone(state.cards.filter(card => removedQids.has(card.qid))),
+    cards: structuredClone(cards),
     deleted_at: deletedAt,
     source_version: sourceVersion,
   };
@@ -157,7 +156,7 @@ export function parseDeletionRegistry(raw: string): DeletionRegistryParse {
       || !Array.isArray(entry.paper_links) || !entry.paper_links.every(isPaperLink)
       || !Array.isArray(entry.cards) || !entry.cards.every(isCard)
       || !nonEmptyString(entry.deleted_at) || typeof entry.source_version !== "string"
-      || !optionalTimestamp(entry.restored_at)) {
+      || !(entry.restored_at === undefined || isCardTimestamp(entry.restored_at))) {
       errors.push(t("deletion_registry.json 第 {index} 条记录无效，已跳过", { index: index + 1 }));
       return;
     }

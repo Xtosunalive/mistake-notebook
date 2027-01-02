@@ -1,3 +1,4 @@
+import { withoutOneSidedBasis } from "../utils";
 import type {
   Attempt,
   Card,
@@ -335,6 +336,17 @@ export function parseBackup(raw: string): BackupEnvelope {
   const registry = parseDeletionRegistry(serializeDeletionRegistryText(deletionRecords));
   if (registry.errors.length) throw new Error(registry.errors.join(t("；")));
   data.deletion_records = deletionRecords;
+  const knownPaperIds = new Set([
+    ...data.papers.map(paper => paper.id),
+    ...deletionRecords.map(record => record.paper.id),
+  ]);
+  data.pending_reviews.forEach((review, index) => {
+    if (!knownPaperIds.has(review.paper_id)) return;
+    const linked = data.paper_links.some(link => link.paper_id === review.paper_id && link.qid === review.qid)
+      || deletionRecords.some(record => record.paper.id === review.paper_id
+        && record.paper_links.some(link => link.qid === review.qid));
+    if (!linked) throw new Error(t("待评作答第 {index} 条的 {field} 无效", { index: index + 1, field: "qid" }));
+  });
   const undoneImports = array<unknown>(dataValue.undone_imports ?? [], t("备份撤销保留记录数组无效"));
   if (!undoneImports.every(item => isUndoneImport(item))) throw new Error(t("备份撤销保留记录无效"));
   data.undone_imports = undoneImports as UndoneImport[];
@@ -387,7 +399,12 @@ export function planBackupImport(input: BackupImportInput): BackupImportPlan {
     bump(counts, "assets", assetPlan.get(asset.path)!);
   }
 
-  const currentDeletion = new Map(input.deletionRecords.map(item => [item.paper.id, item]));
+  // 同一卷可能有多条删除记录，只保留最新的 deleted_at。
+  const currentDeletion = new Map<string, DeletedPaperRecord>();
+  for (const item of input.deletionRecords) {
+    const current = currentDeletion.get(item.paper.id);
+    if (!current || item.deleted_at > current.deleted_at) currentDeletion.set(item.paper.id, item);
+  }
   const addedDeletionRecords: DeletedPaperRecord[] = [];
   for (const record of input.backup.data.deletion_records) {
     const target = currentDeletion.get(record.paper.id);
@@ -417,7 +434,8 @@ export function planBackupImport(input: BackupImportInput): BackupImportPlan {
   for (const paper of input.backup.data.papers) {
     const current = currentPaper.get(paper.id);
     if (current) {
-      const value = same(current, paper) ? "unchanged" : "conflicts";
+      const [a, b] = withoutOneSidedBasis(current, paper);
+      const value = same(a, b) ? "unchanged" : "conflicts";
       bump(counts, "papers", value);
       paperOk.set(paper.id, value !== "conflicts");
       continue;
@@ -533,6 +551,17 @@ export function planBackupImport(input: BackupImportInput): BackupImportPlan {
       attemptOk.set(attempt.attempt_id, true);
       selection.attempts.push(attempt.attempt_id);
     }
+  }
+
+  // 找不到来源卷（备份和本库都没有）又没有删除记录解释的作答，单独计数提示。
+  const backupPaperIds = new Set(input.backup.data.papers.map(item => item.id));
+  let unexplainedSource = 0;
+  for (const attempt of input.backup.data.attempts) {
+    if (currentAttempt.has(attempt.attempt_id) || attemptOk.has(attempt.attempt_id)) continue;
+    if (!backupPaperIds.has(attempt.paper_id) && !currentPaper.has(attempt.paper_id)) unexplainedSource += 1;
+  }
+  if (unexplainedSource) {
+    messages.push(t("有 {count} 条作答找不到来源卷或删除记录，未导回，原备份文件仍保留这些记录", { count: unexplainedSource }));
   }
 
   const currentAttemptSet = new Set(currentAttempt.keys());
