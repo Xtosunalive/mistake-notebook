@@ -686,4 +686,5 @@ export const ADAPTER_MESSAGES = {
     en: "Could not find the review record. Please refresh and try again.",
     ko: "복습 기록을 찾을 수 없습니다. 새로고침 후 다시 시도해 주세요.",
   },
+  "待评作答": { en: "Pending answer", ko: "평가 대기 답안" },
 } as const satisfies Record<string, { en: string; ko: string }>;

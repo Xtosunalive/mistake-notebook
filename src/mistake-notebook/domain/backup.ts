@@ -8,6 +8,7 @@ import type {
   NotebookState,
   Paper,
   PaperLink,
+  PendingReview,
   PracticePackage,
   Question,
   ReviewConfig,
@@ -18,7 +19,7 @@ import { cleanFolder, stripBom } from "../utils";
 import { questionKey } from "./question-identity";
 
 export const BACKUP_KIND = "mistake-notebook-backup";
-export const BACKUP_FORMAT_VERSION = 1;
+export const BACKUP_FORMAT_VERSION = 2;
 const BACKUP_STALE_DAYS = 90;
 
 export type BackupAssetRole = "paper" | "notebook" | "topic_note" | "practice_student" | "practice_answer";
@@ -56,6 +57,7 @@ export interface BackupData {
   daily_log: Record<string, DailyRecord>;
   config: ReviewConfig;
   practice_packages: PracticePackage[];
+  pending_reviews: PendingReview[];
 }
 
 export interface BackupEnvelope {
@@ -70,7 +72,7 @@ export interface BackupEnvelope {
 
 export type BackupEntityKey =
   | "papers" | "questions" | "paper_links" | "cards" | "attempts" | "rounds"
-  | "topics" | "notes" | "causes" | "config" | "practice_packages";
+  | "topics" | "notes" | "causes" | "config" | "practice_packages" | "pending_reviews";
 
 export interface BackupImportStatus {
   added: number;
@@ -103,6 +105,7 @@ export interface BackupImportSelection {
   notes: string[];
   causes: string[];
   practice_packages: string[];
+  pending_reviews: string[];
   assets: string[];
 }
 
@@ -160,7 +163,7 @@ function bump(counts: Record<BackupEntityKey | "assets", BackupImportStatus>, ke
 function emptySelection(): BackupImportSelection {
   return {
     papers: [], questions: [], paper_links: [], cards: [], attempts: [], rounds: [],
-    topics: [], notes: [], causes: [], practice_packages: [], assets: [],
+    topics: [], notes: [], causes: [], practice_packages: [], pending_reviews: [], assets: [],
   };
 }
 
@@ -189,6 +192,7 @@ export function backupCounts(data: BackupData): Record<string, number> {
     attempts: data.attempts.length,
     rounds: data.rounds.length,
     practice_packages: data.practice_packages.length,
+    pending_reviews: data.pending_reviews.length,
     assets: 0,
   };
 }
@@ -211,13 +215,15 @@ export function createBackupEnvelope(input: {
     daily_log: structuredClone(input.state.daily_log),
     config: structuredClone(input.state.config),
     practice_packages: structuredClone(input.packages),
+    // 备份包含所有尚未评定的待评（含删卷后隐藏的），恢复卷子后仍可见。
+    pending_reviews: structuredClone(input.state.pending_reviews),
   };
   const counts = backupCounts(data);
   counts.assets = input.assets.length;
   validateBackupAssets(input.assets);
   return {
     kind: BACKUP_KIND,
-    format_version: BACKUP_FORMAT_VERSION,
+    format_version: data.pending_reviews.length > 0 ? 2 : 1,
     exported_at: input.exportedAt,
     ...(input.sourceVersion ? { source_version: input.sourceVersion } : {}),
     counts,
@@ -254,6 +260,7 @@ export function parseBackup(raw: string): BackupEnvelope {
       wrong_delay_days: 2, wrong_repeat_count: 2, right_delay_days: 5, right_repeat_count: 1, leech_threshold: 3,
     },
     practice_packages: array<PracticePackage>(dataValue.practice_packages ?? [], t("备份重练卷数组无效")),
+    pending_reviews: array<PendingReview>(dataValue.pending_reviews ?? [], t("备份待评作答数组无效")),
   };
   const exportedAt = id(value.exported_at, t("备份缺少导出时间"));
   const date = new Date(exportedAt);
@@ -280,6 +287,7 @@ export function parseBackup(raw: string): BackupEnvelope {
   uniqueIds(data.attempts, "attempt_id", t("作答 ID 无效"));
   uniqueIds(data.rounds, "round_id", t("轮次 ID 无效"));
   uniqueIds(data.practice_packages, "id", t("重练卷 ID 无效"));
+  uniqueIds(data.pending_reviews, "attempt_id", t("待评作答 ID 无效"));
   const topics = array<KnowledgeTopic>(data.knowledge.topics ?? [], t("知识点实体数组无效"));
   const notes = array<KnowledgeNote>(data.knowledge.notes ?? [], t("知识点登记数组无效"));
   uniqueIds(topics, "id", t("知识点 ID 无效"));
@@ -300,7 +308,7 @@ export function planBackupImport(input: BackupImportInput): BackupImportPlan {
   const counts = {
     papers: status(), questions: status(), paper_links: status(), cards: status(), attempts: status(),
     rounds: status(), topics: status(), notes: status(), causes: status(), config: status(),
-    practice_packages: status(), assets: status(),
+    practice_packages: status(), pending_reviews: status(), assets: status(),
   };
   const messages: string[] = [];
   const selection = emptySelection();
@@ -429,6 +437,30 @@ export function planBackupImport(input: BackupImportInput): BackupImportPlan {
   }
 
   const currentAttemptSet = new Set(currentAttempt.keys());
+  const currentPaperIds = new Set(input.state.papers.map(item => item.id));
+
+  const currentPending = new Map(input.state.pending_reviews.map(item => [item.attempt_id, item]));
+  const evaluatedAttemptIds = new Set(input.state.attempts.map(item => item.attempt_id));
+  for (const review of input.backup.data.pending_reviews) {
+    if (evaluatedAttemptIds.has(review.attempt_id)) {
+      bump(counts, "pending_reviews", "unchanged");
+      continue;
+    }
+    const current = currentPending.get(review.attempt_id);
+    if (current) {
+      bump(counts, "pending_reviews", same(current, review) ? "unchanged" : "conflicts");
+      continue;
+    }
+    if (!paperOk.has(review.paper_id) && !currentPaperIds.has(review.paper_id)) {
+      // 来源卷子在备份和本库都不存在：按设计导入并保持隐藏，日后恢复卷子可见。
+      bump(counts, "pending_reviews", "added");
+      selection.pending_reviews.push(review.attempt_id);
+      continue;
+    }
+    const ready = questionOk.get(review.qid) === true && paperOk.get(review.paper_id) === true;
+    bump(counts, "pending_reviews", ready ? "added" : "invalid");
+    if (ready) selection.pending_reviews.push(review.attempt_id);
+  }
 
   const currentRound = new Map(input.state.rounds.map(item => [item.round_id, item]));
   for (const round of input.backup.data.rounds) {
@@ -525,7 +557,7 @@ export function invalidBackupPlan(error: string): BackupImportPlan {
   const counts = {
     papers: status(), questions: status(), paper_links: status(), cards: status(), attempts: status(),
     rounds: status(), topics: status(), notes: status(), causes: status(), config: status(),
-    practice_packages: status(), assets: status(),
+    practice_packages: status(), pending_reviews: status(), assets: status(),
   };
   return { valid: false, error, exportedAt: "", formatVersion: 0, sourceVersion: "", ageDays: 0, stale: false, counts, selection: emptySelection(), messages: [] };
 }
@@ -549,7 +581,7 @@ function linkKey(link: PaperLink): string {
 }
 
 export function isActionableBackupPlan(plan: BackupImportPlan): boolean {
-  const addable: BackupEntityKey[] = ["papers", "questions", "paper_links", "cards", "attempts", "rounds", "topics", "notes", "causes", "practice_packages"];
+  const addable: BackupEntityKey[] = ["papers", "questions", "paper_links", "cards", "attempts", "rounds", "topics", "notes", "causes", "practice_packages", "pending_reviews"];
   return plan.valid && (plan.counts.assets.added > 0 || addable.some(key => plan.counts[key].added > 0));
 }
 
@@ -570,7 +602,7 @@ export function labelForBackupKey(key: BackupEntityKey | "assets"): string {
   const labels: Record<BackupEntityKey | "assets", string> = {
     papers: t("卷子"), questions: t("题目"), paper_links: t("卷题关联"), cards: t("复习卡"), attempts: t("作答"),
     rounds: t("轮次"), topics: t("知识点实体"), notes: t("知识点笔记"), causes: t("逐次错因"), config: t("复习设置"),
-    practice_packages: t("重练卷"), assets: t("Markdown 资产"),
+    practice_packages: t("重练卷"), pending_reviews: t("待评作答"), assets: t("Markdown 资产"),
   };
   return labels[key];
 }

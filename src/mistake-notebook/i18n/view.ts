@@ -550,4 +550,13 @@ export const VIEW_MESSAGES = {
   "核对后恢复": { en: "Review and restore", ko: "확인 후 복원" },
   "已恢复于 {time}，未采用的版本保存在 deletion_registry.json": { en: "Restored {time}. Versions not used are kept in deletion_registry.json", ko: "{time}에 복원됨. 사용하지 않은 버전은 deletion_registry.json에 보관됩니다" },
   "{count} 张复习卡换回删除前的进度": { en: "{count} review card(s) reverted to the pre-deletion progress", ko: "복습 카드 {count}장을 삭제 전 진도로 되돌렸습니다" },
+  "待评": { en: "Pending", ko: "평가 대기" },
+  "待评 {count} 题": { en: "{count} to grade", ko: "평가 대기 {count}문제" },
+  "待评题数": { en: "Pending grading", ko: "평가 대기 문제 수" },
+  "待评作答 {current} / {total}": { en: "Answer to grade {current} / {total}", ko: "평가 대기 답안 {current} / {total}" },
+  "稍后再评": { en: "Grade later", ko: "나중에 평가" },
+  "同时删除 {count} 条本次导入的待评作答。": {
+    en: "Also delete {count} pending answer(s) imported with it.",
+    ko: "이번 가져오기의 채점 대기 답안 {count}건도 함께 삭제합니다.",
+  },
 } as const satisfies Record<string, { en: string; ko: string }>;

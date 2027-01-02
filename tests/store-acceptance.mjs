@@ -25,6 +25,7 @@ const bundle = await build({
       export { completionUrl, saveConnection } from "./src/mistake-notebook/adapters/topic-model";
       export { parseTarget } from "./src/mistake-notebook/ui/practice-links";
       export { openOriginalQuestion } from "./src/mistake-notebook/ui/open-original";
+      export { openPendingReviews } from "./src/mistake-notebook/domain/pending-review";
       export { TFile, setResponder } from "obsidian";
     `,
     resolveDir: process.cwd(),
@@ -64,7 +65,7 @@ const bundle = await build({
 });
 
 const source = Buffer.from(bundle.outputFiles[0].contents).toString("base64");
-const { MESSAGES, setLocaleForTest, t, parseBatchInput, filterQueueRows, matchesQuestionSearch, DEFAULT_PAGE_SIZE, pageTokens, pagerHtml, paginate, renderRichText, appendGuideToNote, buildTopicGuidePrompt, readPracticeAnswers, practiceRevision, generatePracticePackageMarkdown, practiceRows, questionFingerprint, checkedAnswers, matchesOriginal, resolveOriginal, MistakeNotebookStore, TFile, TopicAnalysis, completionUrl, saveConnection, setResponder, planKnowledgeChangeNotes, todayString, parseTarget, openOriginalQuestion } = await import("data:text/javascript;base64," + source);
+const { MESSAGES, setLocaleForTest, t, parseBatchInput, filterQueueRows, matchesQuestionSearch, DEFAULT_PAGE_SIZE, pageTokens, pagerHtml, paginate, renderRichText, appendGuideToNote, buildTopicGuidePrompt, readPracticeAnswers, practiceRevision, generatePracticePackageMarkdown, practiceRows, questionFingerprint, checkedAnswers, matchesOriginal, resolveOriginal, openPendingReviews, MistakeNotebookStore, TFile, TopicAnalysis, completionUrl, saveConnection, setResponder, planKnowledgeChangeNotes, todayString, parseTarget, openOriginalQuestion } = await import("data:text/javascript;base64," + source);
 
 const question = {
   order: 1, type: "fill_blank", stem: "I ___ here.", answer: "am", student_answer: "is",
@@ -2744,8 +2745,6 @@ test("删除含已答对/已掌握/已归档时间戳卡片的原卷后，删除
 test("主观题按类型限制导入、判分与重练包", async () => {
   const { store } = await memoryVault();
   const sub = { ...question, type: "subjective", stem: "求电阻", answer: "6Ω/6欧姆", student_answer: "电阻为6Ω" };
-  await assert.rejects(store.importPaper("带答", [sub]));
-  assert.equal(store.snapshot.questions.length, 0);
   const { paper } = await store.importPaper("主观混合", [
     { ...sub, student_answer: "" },
     { ...question, order: 2, student_answer: "" },
@@ -2758,6 +2757,201 @@ test("主观题按类型限制导入、判分与重练包", async () => {
   assert.equal(pack.items.length, 1);
   await store.judge(qid, paper.id, true, "6欧姆", "manual_mark");
 });
+
+const pendingSub = overrides => ({ ...question, order: 1, type: "subjective", stem: "求电阻", answer: "6Ω", student_answer: "约6Ω", ...overrides });
+
+test("主观题待评导入与人工评定：评错建卡记因，评对不建卡，重复评定拒绝", async () => {
+  const { store } = await memoryVault();
+  const result = await store.importPaper("混合卷", [
+    pendingSub({ tags: ["物理", "错因/粗心"] }),
+    { ...question, order: 2, student_answer: "" },
+  ]);
+  assert.equal(result.pending, 1);
+  assert.equal(store.snapshot.attempts.length, 0);
+  assert.equal(store.snapshot.cards.length, 0);
+  assert.deepEqual(store.snapshot.daily_log ?? {}, {});
+  const pending = openPendingReviews(store.snapshot);
+  assert.equal(pending.length, 1);
+  const [row] = pending;
+  assert.deepEqual([row.qid, row.student_answer, row.causes], [store.snapshot.questions[0].qid, "约6Ω", ["粗心"]]);
+  await store.gradePending(row.attempt_id, false);
+  assert.equal(store.snapshot.attempts.length, 1);
+  const attempt = store.snapshot.attempts[0];
+  assert.equal(attempt.attempt_id, row.attempt_id);
+  assert.equal(attempt.timestamp, row.timestamp);
+  assert.equal(attempt.judge_mode, "manual_mark");
+  assert.equal(attempt.scene, "first_attempt");
+  assert.equal(openPendingReviews(store.snapshot).length, 0);
+  assert.equal(store.snapshot.cards.length, 1);
+  assert.deepEqual(store.snapshot.knowledge.causes[row.attempt_id], ["粗心"]);
+  await assert.rejects(store.gradePending(row.attempt_id, true));
+
+  const again = await memoryVault();
+  await again.store.importPaper("评对卷", [pendingSub({ stem: "求电容", answer: "1F", student_answer: "约1F" })]);
+  const [pending2] = openPendingReviews(again.store.snapshot);
+  await again.store.gradePending(pending2.attempt_id, true);
+  assert.equal(again.store.snapshot.cards.length, 0);
+});
+
+test("已有更晚作答时人工评定只补历史不改卡", async () => {
+  const { store } = await memoryVault();
+  await store.importPaper("卷A", [pendingSub()]);
+  const qid = store.snapshot.questions[0].qid;
+  const [pending] = openPendingReviews(store.snapshot);
+  await store.importPaper("卷B", [{ ...question, order: 1, stem: "求电阻", answer: "6Ω" }]);
+  const paperB = store.snapshot.papers.find(p => p.title === "卷B");
+  await new Promise(resolve => setTimeout(resolve, 5));
+  await store.judge(qid, paperB.id, false, "6Ω", "manual_mark");
+  const cardBefore = structuredClone(store.snapshot.cards[0]);
+  const attemptsBefore = store.snapshot.attempts.length;
+  await store.gradePending(pending.attempt_id, false);
+  assert.equal(store.snapshot.attempts.length, attemptsBefore + 1);
+  assert.equal(store.snapshot.attempts.at(-1).timestamp, pending.timestamp);
+  assert.equal(store.snapshot.cards.length, 1);
+  assert.deepEqual(store.snapshot.cards[0], cardBefore);
+  const report = await store.reconcile();
+  assert.ok(!report.issues.some(issue => issue.key === "schedule_mismatches" && issue.count > 0));
+});
+
+test("多窗口下待评同步与并发评定拒绝", async () => {
+  const { open, store } = await memoryVault();
+  await store.importPaper("卷A", [pendingSub()]);
+  const other = await open();
+  await other.importPaper("卷B", [pendingSub({ stem: "求电容", answer: "1F", student_answer: "约1F" })]);
+  const [pending] = openPendingReviews(store.snapshot);
+  await store.gradePending(pending.attempt_id, true);
+  const reloaded = await open();
+  const reloadedPending = openPendingReviews(reloaded.snapshot);
+  assert.strictEqual(reloadedPending.length, 1);
+  assert.strictEqual(reloadedPending[0].student_answer, "约1F");
+  await assert.rejects(() => other.gradePending(pending.attempt_id, true));
+  const final = await open();
+  assert.strictEqual(final.snapshot.attempts.length, 1);
+});
+
+test("删卷后备份仍包含待评", async () => {
+  const { adapter, store } = await memoryVault();
+  await store.importPaper("卷A", [pendingSub()]);
+  const [pending] = openPendingReviews(store.snapshot);
+  const paper = store.snapshot.papers.find(p => p.id === pending.paper_id);
+  await adapter.remove(paper.path);
+  await store.removeDeletedPaper(paper.path, paper.id, "2.7.1");
+  const envelope = await store.createBackup();
+  assert.ok(envelope.data.pending_reviews.some(item => item.attempt_id === pending.attempt_id));
+});
+
+test("删卷隐藏待评且记录保留，恢复后重现", async () => {
+  const { adapter, open, store } = await memoryVault();
+  const { paper } = await store.importPaper("待评卷", [pendingSub()]);
+  assert.equal(openPendingReviews(store.snapshot).length, 1);
+  const raw = await adapter.read(store.path("pending_reviews.json"));
+  const source = await adapter.read(paper.path);
+  await adapter.remove(paper.path);
+  await store.removeDeletedPaper(paper.path, paper.id, "2.7.1");
+  assert.equal(openPendingReviews(store.snapshot).length, 0);
+  assert.equal(await adapter.read(store.path("pending_reviews.json")), raw);
+  const reloaded = await open();
+  assert.equal(openPendingReviews(reloaded.snapshot).length, 0);
+  const [entry] = await reloaded.listDeletedPapers();
+  await adapter.write(paper.path, source);
+  const restored = await reloaded.restoreDeletedPaper(entry);
+  assert.ok(restored.questions >= 1);
+  assert.equal(openPendingReviews(reloaded.snapshot).length, 1);
+});
+
+test("撤销导入删除本次待评，任一已评定则撤销预检失败", async () => {
+  const first = await memoryVault();
+  const imported = await first.store.importPaper("撤销卷", [pendingSub()]);
+  assert.equal(imported.pending, 1);
+  const [record] = await first.store.listImportUndos();
+  assert.equal(record.plan.valid, true, record.plan.error);
+  await first.store.undoImport(record);
+  assert.equal(openPendingReviews(first.store.snapshot).length, 0);
+  assert.equal(first.store.snapshot.cards.length, 0);
+
+  const second = await memoryVault();
+  await second.store.importPaper("撤销卷二", [pendingSub({ stem: "求电容", answer: "1F", student_answer: "约1F" })]);
+  const [pending] = openPendingReviews(second.store.snapshot);
+  await second.store.gradePending(pending.attempt_id, true);
+  const [record2] = await second.store.listImportUndos();
+  assert.equal(record2.plan.valid, false);
+  await assert.rejects(second.store.undoImport(record2));
+});
+
+test("待评随备份往返：导出为版本 2，旧备份缺字段解析为空且旧库可加载", async () => {
+  const { store, adapter } = await memoryVault();
+  assert.equal(await adapter.exists(store.path("pending_reviews.json")), true);
+  await store.importPaper("待评卷", [pendingSub()]);
+  const backup = JSON.parse(JSON.stringify(await store.createBackup()));
+  assert.equal(backup.format_version, 2);
+  assert.equal(backup.data.pending_reviews.length, 1);
+
+  const target = await memoryVault();
+  await target.store.importBackup(JSON.stringify(backup));
+  const [pending] = openPendingReviews(target.store.snapshot);
+  await target.store.gradePending(pending.attempt_id, true);
+  assert.equal(target.store.snapshot.attempts.length, 1);
+
+  delete backup.data.pending_reviews;
+  backup.format_version = 1;
+  const legacy = await memoryVault();
+  await legacy.store.importBackup(JSON.stringify(backup));
+  assert.deepEqual(legacy.store.snapshot.pending_reviews, []);
+  assert.equal(openPendingReviews(legacy.store.snapshot).length, 0);
+});
+
+test("旧库缺 pending_reviews.json 可加载", async () => {
+  const { adapter, open, store } = await memoryVault();
+  await store.importPaper("待评卷", [pendingSub()]);
+  const pendingPath = store.path("pending_reviews.json");
+  await adapter.remove(pendingPath);
+  const reloaded = await open();
+  assert.deepEqual(reloaded.snapshot.pending_reviews, []);
+  assert.equal(openPendingReviews(reloaded.snapshot).length, 0);
+  assert.equal(await adapter.exists(pendingPath), true);
+});
+
+test("评定写入中断后重新加载恢复最终一致", async () => {
+  const probe = await memoryVault();
+  await probe.store.importPaper("待评卷", [pendingSub()]);
+  const hooks = ["write", "append", "rename"];
+  const orig = Object.fromEntries(hooks.map(k => [k, probe.adapter[k]]));
+  let n = 0;
+  for (const k of hooks) probe.adapter[k] = async (...args) => { n++; return orig[k](...args); };
+  const [probePending] = openPendingReviews(probe.store.snapshot);
+  await probe.store.gradePending(probePending.attempt_id, true);
+  for (const k of hooks) probe.adapter[k] = orig[k];
+  assert.ok(n >= 1);
+
+  for (let i = 0; i < n; i++) {
+    const { adapter, open, store } = await memoryVault();
+    await store.importPaper("待评卷", [pendingSub()]);
+    const [pending] = openPendingReviews(store.snapshot);
+    const patched = Object.fromEntries(hooks.map(k => [k, adapter[k]]));
+    let call = 0;
+    for (const k of hooks) adapter[k] = async (...args) => {
+      if (call++ === i) throw new Error("写入中断");
+      return patched[k](...args);
+    };
+    await store.gradePending(pending.attempt_id, true).catch(() => {});
+    for (const k of hooks) adapter[k] = patched[k];
+    const recovered = await open();
+    const attempts = recovered.snapshot.attempts.length;
+    const stillPending = openPendingReviews(recovered.snapshot).length;
+    assert.ok(attempts <= 1);
+    assert.ok(stillPending <= 1);
+    if (attempts === 1) {
+      assert.equal(stillPending, 0);
+    } else {
+      assert.equal(attempts, 0);
+      assert.equal(stillPending, 1);
+      await recovered.gradePending(pending.attempt_id, true);
+      assert.equal(recovered.snapshot.attempts.length, 1);
+      assert.equal(openPendingReviews(recovered.snapshot).length, 0);
+    }
+  }
+});
+
 test("题库与复盘库统一支持按 #题号 和 第 N 题 搜索", async () => {
   const { store } = await withOneMistake();
   const q = store.snapshot.questions[0];

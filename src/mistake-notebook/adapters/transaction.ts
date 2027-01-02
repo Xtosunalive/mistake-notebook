@@ -3,7 +3,7 @@ import { t, type MessageKey } from "../i18n";
 import type { NotebookState } from "../types";
 import { hash16, stripBom } from "../utils";
 
-const tables = ["questions", "paper_links", "cards", "papers", "config", "daily_log", "knowledge"] as const;
+const tables = ["questions", "paper_links", "cards", "papers", "config", "daily_log", "knowledge", "pending_reviews"] as const;
 type Table = typeof tables[number];
 const EXTRA_TABLES = ["practice_packages", "deletion_registry", "import_registry"] as const;
 type ExtraTable = typeof EXTRA_TABLES[number];
@@ -43,6 +43,7 @@ const TABLE_LABELS: Record<Table, MessageKey> = {
   config: "复习设置",
   daily_log: "每日统计",
   knowledge: "知识点",
+  pending_reviews: "待评作答",
 };
 const EXTRA_TABLE_LABELS: Record<ExtraTable, MessageKey> = {
   practice_packages: "重练卷清单",

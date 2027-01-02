@@ -14,6 +14,8 @@ export interface ImportUndoRecord {
   new_question_ids: string[];
   affected_question_ids: string[];
   attempt_ids: string[];
+  /** 本次导入暂存的待评作答 id；旧登记可能没有该字段 */
+  pending_ids?: string[];
   before_cards: Card[];
   before_causes: Record<string, string[]>;
   after_cards: Card[];
@@ -114,6 +116,7 @@ export function createImportUndoRecord(
     newQuestionIds: string[];
     affectedQuestionIds: string[];
     attempts: Attempt[];
+    pendingIds?: string[];
     sourcePath: string;
     sourceBefore: string | null;
     sourceAfter: string;
@@ -135,6 +138,7 @@ export function createImportUndoRecord(
     new_question_ids: [...options.newQuestionIds],
     affected_question_ids: [...qids],
     attempt_ids: [...attemptIds],
+    pending_ids: [...(options.pendingIds ?? [])],
     before_cards: structuredClone(before.cards.filter(card => qids.has(card.qid))),
     before_causes: Object.fromEntries(Object.entries(before.knowledge.causes)
       .filter(([attemptId]) => attemptIds.has(attemptId))),
@@ -171,6 +175,7 @@ export function parseImportRegistry(raw: string): ImportRegistryParse {
       || !Array.isArray(entry.new_question_ids) || !entry.new_question_ids.every(nonEmptyString)
       || !Array.isArray(entry.affected_question_ids) || !entry.affected_question_ids.every(nonEmptyString)
       || !Array.isArray(entry.attempt_ids) || !entry.attempt_ids.every(nonEmptyString)
+      || (entry.pending_ids !== undefined && (!Array.isArray(entry.pending_ids) || !entry.pending_ids.every(nonEmptyString)))
       || !Array.isArray(entry.before_cards) || !entry.before_cards.every(isCard)
       || !isCauses(entry.before_causes)
       || !Array.isArray(entry.after_cards) || !entry.after_cards.every(isCard)
@@ -251,6 +256,10 @@ export function planImportUndo(
     if (!current || !sameJson(current, attempt)) attemptConflicts.push(attempt.attempt_id);
   }
 
+  const pendingIds = record.pending_ids ?? [];
+  const gradedPending = pendingIds.filter(id => attemptsById.has(id));
+  if (gradedPending.length) messages.push(t("{count} 条待评作答已评定", { count: gradedPending.length }));
+
   const sourceMatchesBefore = files.source === record.source_before;
   const sourceMatchesAfter = files.source === record.source_after;
   const sourceAction: ImportFileAction = files.source === null
@@ -310,6 +319,8 @@ export function applyImportUndo(
   next.papers = next.papers.filter(item => item.id !== record.paper.id);
   next.paper_links = next.paper_links.filter(link => link.paper_id !== record.paper.id);
   next.cards = next.cards.filter(card => !affected.has(card.qid));
+  const pendingIds = new Set(record.pending_ids ?? []);
+  next.pending_reviews = next.pending_reviews.filter(item => !pendingIds.has(item.attempt_id));
   for (const card of record.before_cards) next.cards.push(structuredClone(card));
   next.cards = next.cards.filter((card, index, rows) =>
     rows.findIndex(item => item.qid === card.qid) === index);

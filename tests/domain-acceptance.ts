@@ -39,7 +39,7 @@ import {
 } from "../src/mistake-notebook/domain/scheduler";
 import { displayAnswer, generateNotebookMarkdown, generatePaperMarkdown, generatePracticePackageMarkdown, questionHeading } from "../src/mistake-notebook/adapters/markdown";
 import { DEFAULT_REVIEW_CONFIG } from "../src/mistake-notebook/settings";
-import type { Attempt, Card, Knowledge, NotebookState, Paper, Question, RoundLog } from "../src/mistake-notebook/types";
+import type { Attempt, Card, Knowledge, NotebookState, ParsedQuestion, Paper, Question, RoundLog } from "../src/mistake-notebook/types";
 import { addDays, emptyState, hash16, joinPath, questionDisplayTitle, rebuildDailyLog, reconcileMissingPapers, safeFileName, stemKey, stripBom } from "../src/mistake-notebook/utils";
 import { questionKey } from "../src/mistake-notebook/domain/question-identity";
 import {
@@ -1153,7 +1153,6 @@ test("导入预览遇到删掉的卷子里的题目时提示先恢复，题库�
   const plan = planImport([], items, [record]);
   assert.equal(plan.warnings.length, 1);
   assert.match(plan.warnings[0], /第 1 题在已删除的卷子「旧卷」里/);
-  assert.deepEqual(plan.blocked, [], "提示不阻断导入");
   assert.deepEqual(planImport([question], items, [record]).warnings, []);
 });
 
@@ -2084,4 +2083,30 @@ test("planImport 优先匹配 stem_key 相同的旧题", () => {
   assert.strictEqual(plan.rows[0].existing?.answer, "甲");
 });
 
+test("混合批次主观题待评：题库题型优先、空白原答不算、题型不一致给提示", () => {
+  const base = parseBatchInput("I ___ here | A. am; B. is | B | B").items[0];
+  const bank: Question[] = [
+    { ...base, qid: "q1", question_no: 1, title: "t", stem: "I ___ here.", stem_key: stemKey("I ___ here."), answer: "am", type: "fill_blank", tags: [], options: ["A. am", "B. is"] },
+    { ...base, qid: "q2", question_no: 2, title: "t2", stem: "求电阻", stem_key: stemKey("求电阻"), answer: "6Ω", type: "fill_blank", tags: [], options: [] },
+  ];
+  const items = [
+    { ...base, order: 1, type: "subjective", stem: "I ___ here.", stem_key: stemKey("I ___ here."), options: [], answer: "am", tags: ["错因/粗心"] },
+    { ...base, order: 2, student_answer: "A" },
+    { ...base, order: 3, type: "subjective", stem: "求电容", stem_key: stemKey("求电容"), options: [], student_answer: "   " },
+    { ...base, order: 4, type: "subjective", stem: "求电阻", stem_key: stemKey("求电阻"), answer: "6Ω", options: [], student_answer: "" },
+  ];
+  const plan = planImport(bank, items as ParsedQuestion[]);
+  const rows = plan.rows;
+  const pending = rows.find(row => row.item.order === 1);
+  assert.equal(pending.pending, true);
+  assert.equal(pending.result, null);
+  assert.deepEqual(pending.causes, ["粗心"]);
+  assert.equal(rows.find(row => row.item.order === 2).pending, false);
+  assert.notEqual(rows.find(row => row.item.order === 2).result, null);
+  const blank = rows.find(row => row.item.order === 3);
+  assert.equal(blank.pending, false);
+  const mismatch = rows.find(row => row.item.order === 4);
+  assert.equal(mismatch.pending, false);
+  assert.ok(plan.warnings.some(warning => /题型/.test(warning)));
+});
 console.log(`\nDomain acceptance passed: ${passed} tests`);

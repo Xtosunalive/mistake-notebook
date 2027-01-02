@@ -104,6 +104,16 @@ export interface Attempt {
   tags: string[];
 }
 
+/** 主观题带原答导入时暂存的待评作答，人工评定后才计入作答记录。 */
+export interface PendingReview {
+  attempt_id: string;
+  qid: string;
+  paper_id: string;
+  timestamp: string;
+  student_answer: string;
+  causes: string[];
+}
+
 export interface PracticePackage {
   id: string;
   studentPath: string;
@@ -172,6 +182,7 @@ export interface NotebookState {
   paper_links: PaperLink[];
   cards: Card[];
   attempts: Attempt[];
+  pending_reviews: PendingReview[];
   daily_log: Record<string, DailyRecord>;
   config: ReviewConfig;
   rounds: RoundLog[];
@@ -195,6 +206,8 @@ export interface ImportResult {
   reused: number;
   wrong: number;
   attempts: number;
+  /** 本次导入暂存为主观题待评的行数 */
+  pending: number;
   /** 同一批输入中因 stem_key 重复而被跳过的行数 */
   skipped: number;
 }

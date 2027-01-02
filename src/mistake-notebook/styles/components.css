@@ -295,6 +295,10 @@
   gap: 20px;
 }
 
+.mn-root button.mn-pending-entry {
+  justify-self: start;
+}
+
 .mn-stack {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -427,6 +431,7 @@
 
 .mn-title-field input,
 .mn-root .mn-text-answer,
+.mn-modal .mn-text-answer,
 .mn-filter-bar select,
 .mn-paper-switch select,
 .mn-vault-toolbar select {
@@ -531,6 +536,7 @@
 .mn-import-input:focus,
 .mn-title-field input:focus,
 .mn-root .mn-text-answer:focus,
+.mn-modal .mn-text-answer:focus,
 .mn-filter-bar select:focus,
 .mn-paper-switch select:focus {
   border-color: var(--mn-accent);

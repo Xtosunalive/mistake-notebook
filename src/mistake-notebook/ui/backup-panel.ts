@@ -243,7 +243,7 @@ export class BackupPanel {
   }
 
   private safeTotals(plan: BackupImportPlan): { data: number; assets: number } {
-    const keys: BackupEntityKey[] = ["papers", "questions", "paper_links", "cards", "attempts", "rounds", "topics", "notes", "causes", "practice_packages"];
+    const keys: BackupEntityKey[] = ["papers", "questions", "paper_links", "cards", "attempts", "rounds", "topics", "notes", "causes", "practice_packages", "pending_reviews"];
     return {
       data: keys.reduce((total, key) => total + plan.counts[key].added, 0),
       assets: plan.counts.assets.added,

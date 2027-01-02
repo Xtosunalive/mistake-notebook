@@ -101,7 +101,15 @@ export function reconcileNotebookState(input: ReconciliationInput): Reconciliati
   });
   const orphanCards = state.cards.filter(card => !validQuestionIds.has(card.qid));
   const wrongCounts = new Map<string, number>();
+  const lastSeenTs = new Map<string, string>();
   for (const attempt of state.attempts) {
+    // 只排除“待评补评的历史记录”：补评追加到末尾造成乱序，且前面已有同题更晚 timestamp 的记录。
+    const isLateBackfilledJudge = attempt.scene === "first_attempt"
+      && attempt.judge_mode === "manual_mark"
+      && attempt.due_after === null
+      && (lastSeenTs.get(attempt.qid) ?? "") > attempt.timestamp;
+    if (isLateBackfilledJudge) continue;
+    lastSeenTs.set(attempt.qid, (lastSeenTs.get(attempt.qid) ?? "") > attempt.timestamp ? (lastSeenTs.get(attempt.qid) ?? "") : attempt.timestamp);
     if (!attempt.is_correct) wrongCounts.set(attempt.qid, (wrongCounts.get(attempt.qid) || 0) + 1);
   }
   const scheduleMismatches = state.cards.filter(card => {
