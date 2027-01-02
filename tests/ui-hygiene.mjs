@@ -29,6 +29,8 @@ const topicManager = ["topic-manager", "topic-questions"].map(name => readFileSy
 const topicEditor = readFileSync(join(sourceRoot, "ui/topic-editor.ts"), "utf8");
 const library = ["question-library", "library-scope", "practice-session", "practice-answer", "library-answers", "library-search", "library-topics", "topic-suggestions", "question-editor", "topic-connection"].map(name => readFileSync(join(sourceRoot, "ui", name + ".ts"), "utf8")).join("\n");
 const backupPanel = readFileSync(join(sourceRoot, "ui/backup-panel.ts"), "utf8");
+const libraryScope = readFileSync(join(sourceRoot, "ui/library-scope.ts"), "utf8");
+const knowledgeLearning = readFileSync(join(sourceRoot, "ui/knowledge-learning.ts"), "utf8");
 const uiSource = [view, components, answerCard, modals, analysisCards, topicManager, topicEditor, library].join("\n");
 const uiTextSource = [uiSource, settings, settingsTab].join("\n");
 
@@ -1328,4 +1330,10 @@ test("知识点学习 K01–K08：共享学习卡、四入口、换题语义、�
   assert.doesNotMatch(learningCss, /\.mn-(?:cover|photo)/, "不得复活旧封面 / 照片样式");
   assert.match(view, /class="mn-receipt-topics"[\s\S]*?本轮错过的知识点/, "小票下方行动区");
   assert.match(css.get("notebook.css") + learningCss, /\.mn-receipt-topics \{/);
+});
+
+test("重练卷选卷器标注可判分题数，学习卡连接弹窗保存后重绘", () => {
+  assert.match(libraryScope, /gradable\.length < pack\.items\.length/, "可判分数应与总题数 pack.items 比较");
+  assert.match(libraryScope, /t\("\{count\} 题可判分（共 \{total\} 题）"/, "可判分数小于总题数时选卷器 label 应显示可判分与总题数");
+  assert.match(knowledgeLearning, /new TopicConnectionModal\(this\.app, \(\) => \{ if \(this\.host\?\.isConnected\) this\.render\(\); \}\)/, "学习卡构造 TopicConnectionModal 应传入保存后重绘回调");
 });

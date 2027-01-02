@@ -53,7 +53,7 @@ function scopeChoices(state: NotebookState, counts: Map<string, Set<string>>, pa
     const gradable = practiceRows(state, pack).filter(row => !row.readOnly);
     const done = gradable.filter(row => row.attempt).length;
     choices.set("practice:" + pack.id, {
-      group: t("重练卷"), pack, label: `${practiceTitle(pack)}　${t("{count} 题", { count: gradable.length })}`,
+      group: t("重练卷"), pack, label: `${practiceTitle(pack)}　${gradable.length < pack.items.length ? t("{count} 题可判分（共 {total} 题）", { count: gradable.length, total: pack.items.length }) : t("{count} 题", { count: gradable.length })}`,
       detail: `${path}${sources}　${formatTime(pack.generatedAt)}　${t("已提交 {count} 题", { count: done })}${dirty(pack) ? t("，有草稿") : ""}`,
     });
   }

@@ -2188,4 +2188,32 @@ test("sanitizeGuideText 路径清理回归：删除已知根目录/多级/UNC �
   }
 });
 
+test("sanitizeGuideText 结合库内文件清单：删除库内路径/后缀路径与绝对路径尾巴，[[链接]] 按别名/文件名输出或整体保留，保留知识点名与矩阵写法，![[嵌入]] 删除", () => {
+  const runStem = (stem: string) => {
+    const s = {
+      questions: [{ qid: "qv", question_no: 1, type: "single_choice", stem, options: [], answer: "x", explain: "", tags: ["数学"] }],
+      attempts: [{ qid: "qv", is_correct: false }],
+    } as unknown as NotebookState;
+    return buildTopicGuidePrompt(s, "数学", "zh", [
+      "资料/私人/图 一.png",
+      "私人/图(1).png",
+      "My Notes/sub/x.png",
+      "知识点/数学/二次函数.md",
+    ]).prompt.split("Stem: ")[1].split("\n   Answer")[0];
+  };
+  assert.equal(runStem("路径 私人/图 一.png"), "路径", "后缀库内路径应整体删除且不残留");
+  assert.equal(runStem("看 My Notes/sub/x.png 后"), "看 后", "含空格目录的库内路径应先于通用路径正则整体删除");
+  const absolute = runStem("见 /Users/me/vault/资料/私人/图 一.png 后");
+  assert.ok(!absolute.includes("图") && !absolute.includes("一.png") && !absolute.includes("私人"), `绝对路径的库内尾巴不应残留: ${absolute}`);
+  assert.equal(runStem("![图](私人/图(1).png)"), "", "嵌套括号的 markdown 图片应整体删除");
+  assert.equal(runStem("嵌入 ![[私人/图(1).png]] 后"), "嵌入 后", "![[ 嵌入应整体删除");
+  assert.equal(runStem("知识点 数学/二次函数"), "知识点 数学/二次函数", "无扩展名知识点名必须保留");
+  assert.equal(runStem("矩阵 [[1,2]]"), "矩阵 [[1,2]]", "非链接的 [[...]] 应原样保留");
+  assert.equal(runStem("见 [[知识点/数学/二次函数]]"), "见 二次函数", "库内文件 wiki 链接应输出不含目录与 .md 的文件名");
+  assert.equal(runStem("见 [[知识点/数学/二次函数.md]]"), "见 二次函数", "带扩展名的库内文件 wiki 链接应输出文件名");
+  assert.equal(runStem("见 [[知识点/数学/二次函数|函数笔记]]"), "见 函数笔记", "带别名的 wiki 链接应输出别名");
+  assert.equal(runStem("见 [[私人/旧日记]]"), "见 旧日记", "悬空的路径 wiki 链接应只输出最后一段");
+  assert.equal(runStem("矩阵 [[1/2, 3/4]]"), "矩阵 [[1/2, 3/4]]", "含逗号的 wiki 链接视为数学写法，保持原样");
+});
+
 console.log(`\nDomain acceptance passed: ${passed} tests`);
