@@ -25,6 +25,7 @@ const bundle = await build({
       export { completionUrl, saveConnection } from "./src/mistake-notebook/adapters/topic-model";
       export { parseTarget } from "./src/mistake-notebook/ui/practice-links";
       export { openOriginalQuestion } from "./src/mistake-notebook/ui/open-original";
+      export { PracticeSession } from "./src/mistake-notebook/ui/practice-session";
       export { openPendingReviews } from "./src/mistake-notebook/domain/pending-review";
       export { hash16 } from "./src/mistake-notebook/utils";
       export { TFile, setResponder } from "obsidian";
@@ -51,6 +52,14 @@ const bundle = await build({
           export class Menu { addSeparator() {} addItem(fn) { fn({ setTitle: () => {}, setIcon: () => {}, onClick: () => {} }); } }
           export class Keymap { static isModEvent() { return false; } }
           export class MarkdownView {}
+          export class Modal { constructor() {} open() {} close() {} }
+          export class SuggestModal { constructor() {} open() {} close() {} }
+          export class FuzzySuggestModal { constructor() {} open() {} close() {} }
+          export class AbstractInputSuggest {}
+          export class Setting { constructor() {} }
+          export class Scope { constructor() {} register() {} }
+          export const setIcon = () => {};
+          export const debounce = fn => fn;
           export class Notice { constructor() {} hide() {} }
           export const getFrontMatterInfo = undefined;
           export const parseYaml = yaml => Object.fromEntries(yaml.split("\\n").map(line => {
@@ -66,7 +75,7 @@ const bundle = await build({
 });
 
 const source = Buffer.from(bundle.outputFiles[0].contents).toString("base64");
-const { MESSAGES, setLocaleForTest, t, parseBatchInput, filterQueueRows, priorityQueueItems, matchesQuestionSearch, DEFAULT_PAGE_SIZE, pageTokens, pagerHtml, paginate, renderRichText, appendGuideToNote, buildTopicGuidePrompt, readPracticeAnswers, practiceRevision, generatePracticePackageMarkdown, practiceRows, questionFingerprint, checkedAnswers, practiceAnswerKeyReady, matchesOriginal, resolveOriginal, openPendingReviews, MistakeNotebookStore, TFile, TopicAnalysis, completionUrl, saveConnection, setResponder, planKnowledgeChangeNotes, todayString, parseTarget, openOriginalQuestion, hash16 } = await import("data:text/javascript;base64," + source);
+const { MESSAGES, setLocaleForTest, t, parseBatchInput, filterQueueRows, priorityQueueItems, matchesQuestionSearch, DEFAULT_PAGE_SIZE, pageTokens, pagerHtml, paginate, renderRichText, appendGuideToNote, buildTopicGuidePrompt, readPracticeAnswers, practiceRevision, generatePracticePackageMarkdown, practiceRows, questionFingerprint, checkedAnswers, practiceAnswerKeyReady, matchesOriginal, resolveOriginal, openPendingReviews, MistakeNotebookStore, PracticeSession, TFile, TopicAnalysis, completionUrl, saveConnection, setResponder, planKnowledgeChangeNotes, todayString, parseTarget, openOriginalQuestion, hash16 } = await import("data:text/javascript;base64," + source);
 
 const question = {
   order: 1, type: "fill_blank", stem: "I ___ here.", answer: "am", student_answer: "is",
@@ -209,6 +218,37 @@ test("重练包生成学生卷和答案解析，且不登记进题库状态", as
   assert.ok(answers.includes("**答案：** am"));
   assert.deepEqual(store.snapshot, before);
   assert.deepEqual(await store.listPracticePackages(), [result]);
+});
+
+test("重练单题立即提交后回调未交草稿保留", async () => {
+  const { store, files, app } = await memoryVault();
+  const { paper } = await store.importPaper("两题卷", [
+    { ...question, stem: "One ___ here.", student_answer: "" },
+    { ...question, stem: "Two ___ there.", order: 2, student_answer: "" },
+  ]);
+  const items = store.snapshot.questions.map(item => ({ qid: item.qid, paperId: paper.id }));
+  const pack = await store.createPracticePackage("两题卷", items, store.dataFolder);
+  const student = files.get(pack.studentPath).replace("______", "am");
+  files.set(pack.studentPath, student);
+  const order = [];
+  const session = new PracticeSession(app, store, () => order.push("redraw"), () => order.push("select"),
+    async () => order.push("saved"));
+  await session.activate(pack, true);
+  session.draft.edit(items[1].qid, "C", true);
+  order.length = 0;
+  let settled = false;
+  session.submit([{ qid: items[0].qid, answer: "am" }], "", {
+    immediate: true,
+    onSettled: () => { settled = true; },
+  });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(settled, true, "onSettled must run after the final redraw");
+  assert.deepEqual(order, ["redraw", "saved", "redraw"]);
+  const attempt = store.snapshot.attempts.find(item => item.qid === items[0].qid);
+  assert.equal(attempt.practice_id, pack.id);
+  assert.equal(attempt.is_correct, true);
+  assert.equal(session.draft.values.get(items[1].qid), "C");
+  session.dispose();
 });
 
 test("跨卷共用题保留本次所选原卷，连点不生成两份，同名重练不覆盖", async () => {

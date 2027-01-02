@@ -404,8 +404,6 @@ export const UI_MESSAGES = {
     ko: "{count}문제를 재연습지 파일의 답안으로 되돌립니다. 이미 제출된 기록은 유지됩니다.",
   },
   "放弃修改": { en: "Discard changes", ko: "변경 사항 버리기" },
-  "提交答案？": { en: "Submit answers?", ko: "답안을 제출할까요?" },
-  "确认提交": { en: "Confirm submit", ko: "제출 확인" },
   "本卷草稿已在其他窗口修改，请重新读取并核对。": {
     en: "This draft was modified in another window. Reload and review before submitting.",
     ko: "이 임시 저장본이 다른 창에서 수정되었습니다. 다시 불러와 확인하세요.",
@@ -422,7 +420,6 @@ export const UI_MESSAGES = {
   "已提交，请核对记录。": { en: "Submitted; please verify records. ", ko: "제출되었습니다. 기록을 확인하세요. " },
   "请重新读取，核对记录后再提交。": { en: "Reload and verify records before submitting. ", ko: "다시 불러와 기록을 확인한 후 제출하세요. " },
   "返回作答 {heading}": { en: "Return to {heading}", ko: "{heading} 풀이로 돌아가기" },
-  "提交答案（{count} 题）": { en: "Submit ({count})", ko: "답안 제출 ({count}문제)" },
   "交回（{count} 题）": { en: "Hand in ({count})", ko: "제출 ({count}문제)" },
   "交回答案？": { en: "Hand in the filled answers?", ko: "작성한 답안을 제출할까요?" },
   "确认交回": { en: "Confirm hand-in", ko: "제출 확인" },

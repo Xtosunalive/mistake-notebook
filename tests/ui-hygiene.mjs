@@ -1161,6 +1161,17 @@ test("静态UI门禁：主观题、只读与题库行为不退化", () => {
   assert.doesNotMatch(practice, /\(\) => move\(1\)\)/);
   assert.doesNotMatch(practice, /data-lib-submit|data-lib-reveal|\.judge\(/);
 });
+
+test("重练交回确认等待保存完成", () => {
+  const practiceSession = readFileSync(join(sourceRoot, "ui/practice-session.ts"), "utf8");
+  const practice = readFileSync(join(sourceRoot, "ui/practice-answer.ts"), "utf8");
+  assert.doesNotMatch(practiceSession, /"确认交回",\s*\(\)\s*=>\s*\{\s*void commit\(\);\s*\}/,
+    "确认回调不得包成 void，保存完成前确认框会提前关闭");
+  assert.match(practiceSession, /"确认交回",\s*commit\)/, "确认回调必须直接传返回 Promise 的 commit");
+  assert.match(practice, /onSettled:[\s\S]*?return move\(1\);[\s\S]*?focusAnswer\(host\);/,
+    "当前题提交完成并重绘后必须推进到下一题，最后一题保持焦点");
+});
+
 test("完整备份独立入口覆盖导出、预检、幂等导回与危险确认", () => {
   assert.match(view, /\["backup", "备份"\]/, "数据文件页要有独立备份模式");
   assert.match(backupPanel, /导出完整备份/, "备份面板要有一键导出");

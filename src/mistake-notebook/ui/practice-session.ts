@@ -289,7 +289,7 @@ export class PracticeSession {
     this.redraw();
   }
 
-  submit(answers: PracticeAnswer[], detail: string, options?: { immediate?: boolean }) {
+  submit(answers: PracticeAnswer[], detail: string, options?: { immediate?: boolean; onSettled?: () => void }) {
     if (this.problem || this.busy || this.switching || !answers.length) return;
     const { pack, revision, generation } = this;
     const version = this.draft.version;
@@ -342,6 +342,7 @@ export class PracticeSession {
           this.busy = false;
           this.confirm = undefined;
           this.redraw();
+          options?.onSettled?.();
         }
       }
     };
@@ -349,7 +350,7 @@ export class PracticeSession {
       void commit();
       return;
     }
-    this.confirm = new ConfirmActionModal(this.app, "交回答案？", detail, "确认交回", () => { void commit(); });
+    this.confirm = new ConfirmActionModal(this.app, "交回答案？", detail, "确认交回", commit);
     this.confirm.open();
   }
 }
