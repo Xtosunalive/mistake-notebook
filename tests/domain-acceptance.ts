@@ -1,5 +1,5 @@
 import { PracticeDraft } from "../src/mistake-notebook/domain/practice-draft";
-import { practiceChoice, practiceSources } from "../src/mistake-notebook/domain/practice-package";
+import { practiceAnswerKeyReady, practiceChoice, practiceEnterAction, practiceFileAnswers, practiceSources } from "../src/mistake-notebook/domain/practice-package";
 import assert from "node:assert/strict";
 import { catalog, changeKnowledge, importPrompt, readKnowledge, topicIndex, topicNotePath, topicNoteTemplate, topicPath, topics } from "../src/mistake-notebook/domain/knowledge";
 import { parseSuggestions, suggestionPrompt } from "../src/mistake-notebook/domain/topic-suggestions";
@@ -208,6 +208,23 @@ test("practiceChoice 单选非法输入和不唯一匹配", () => {
   assert.equal(practiceChoice(unique, "苹果"), "A");
   const fill = { ...unique, type: "fill_blank" } as Question;
   assert.equal(practiceChoice(fill, "A"), "");
+});
+
+test("重练卷回车提交当前题，已交才切题，解析卷须全部可判题入账", () => {
+  assert.equal(practiceEnterAction(false), "submit");
+  assert.equal(practiceEnterAction(true), "next");
+  assert.equal(practiceAnswerKeyReady([{ readOnly: false, attempt: undefined }, { readOnly: true, attempt: undefined }]), false);
+  assert.equal(practiceAnswerKeyReady([{ readOnly: false, attempt: { id: "a" } }, { readOnly: true }]), true);
+  assert.equal(practiceAnswerKeyReady([]), false);
+  const rows = [
+    { qid: "a", readOnly: false, problem: "", attempt: undefined },
+    { qid: "b", readOnly: false, problem: "", attempt: undefined },
+    { qid: "c", readOnly: false, problem: "", attempt: { id: "kept" } },
+    { qid: "d", readOnly: true, problem: "", attempt: undefined },
+  ];
+  const fileValues = new Map([["a", " am "], ["b", "______"], ["c", "is"], ["d", "see"]]);
+  assert.deepEqual(practiceFileAnswers(rows, fileValues, new Set(["b"])), [{ qid: "a", answer: "am" }]);
+  assert.deepEqual(practiceFileAnswers(rows, new Map([["page-only", "local"]]), new Set()), []);
 });
 
 test("PIPE 解析与题型推断", () => {

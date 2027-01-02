@@ -289,11 +289,11 @@ export class PracticeSession {
     this.redraw();
   }
 
-  submit(answers: PracticeAnswer[], detail: string) {
+  submit(answers: PracticeAnswer[], detail: string, options?: { immediate?: boolean }) {
     if (this.problem || this.busy || this.switching || !answers.length) return;
     const { pack, revision, generation } = this;
     const version = this.draft.version;
-    this.confirm = new ConfirmActionModal(this.app, "提交答案？", detail, "确认提交", async () => {
+    const commit = async () => {
       if (!this.current(generation) || this.busy || !this.answering) return;
       if (this.draft.version !== version) {
         this.problem = t("本卷草稿已在其他窗口修改，请重新读取并核对。");
@@ -344,7 +344,12 @@ export class PracticeSession {
           this.redraw();
         }
       }
-    });
+    };
+    if (options?.immediate) {
+      void commit();
+      return;
+    }
+    this.confirm = new ConfirmActionModal(this.app, "交回答案？", detail, "确认交回", () => { void commit(); });
     this.confirm.open();
   }
 }

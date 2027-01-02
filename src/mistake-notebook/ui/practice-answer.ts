@@ -1,4 +1,4 @@
-import { practiceRows, practiceChoice } from "../domain/practice-package";
+import { practiceAnswerKeyReady, practiceChoice, practiceEnterAction, practiceFileAnswers, practiceRows } from "../domain/practice-package";
 import { t } from "../i18n";
 import type { NotebookState } from "../types";
 import { escapeHtml } from "../utils";
@@ -71,9 +71,14 @@ export function renderPractice(root: HTMLElement, state: NotebookState, session:
   const current = () => rows.find(row => row.qid === draft?.current);
   const button = (label: string, attrs: string, primary = false) =>
     actionButton({ label, attrs, size: "sm", variant: primary ? "primary" : "subtle" });
+  const handedAnswers = () => practiceFileAnswers(
+    rows,
+    draft?.base ?? new Map(),
+    new Set(rows.filter(row => row.status === "check").map(row => row.qid)),
+  );
 
   function navigation() {
-    const ready = rows.filter(row => row.status === "ready");
+    const handed = handedAnswers();
     const next = rows.find(row => row.status === "pending");
     const blocked = session.problem || session.busy || rows.some(row => row.status === "check");
     const filterLabel = (key: Filter) => t(filters[key] as "全部" | "未作答" | "未提交" | "已提交" | "需核对" | "失效");
@@ -85,10 +90,10 @@ export function renderPractice(root: HTMLElement, state: NotebookState, session:
       const active = draft?.current === row.qid;
       return button(`${row.heading}　${escapeHtml(filterLabel(row.status))}`, `data-number="${row.heading}" aria-pressed="${active}"`, active);
     });
-    const complete = rows.filter(row => !row.readOnly).every(row => row.attempt);
-    let submit = button(escapeHtml(t("提交答案（{count} 题）", { count: ready.length })), "data-submit" + (blocked || !ready.length ? " disabled" : ""), true);
+    const complete = practiceAnswerKeyReady(rows);
+    let submit = button(escapeHtml(t("交回（{count} 题）", { count: handed.length })), "data-submit" + (blocked || !handed.length ? " disabled" : ""), true);
     if (complete) submit = button("打开重练解析卷", "data-answers" + (blocked ? " disabled" : ""), true);
-    else if (!ready.length && next && current()?.attempt && !blocked) submit = button(escapeHtml(t("继续补录 {heading}", { heading: next.heading })), "data-continue", true);
+    else if (!handed.length && next && current()?.attempt && !blocked) submit = button(escapeHtml(t("继续补录 {heading}", { heading: next.heading })), "data-continue", true);
     const controls = host.querySelector<HTMLElement>("[data-navigation]");
     controls.innerHTML = `<div class="mn-notebook-head">
       <div class="mn-button-row">${counts.join("")}</div>
@@ -112,6 +117,7 @@ export function renderPractice(root: HTMLElement, state: NotebookState, session:
     const conflict = draft.conflicts.get(qid);
     const tools = `<div class="mn-notebook-head">${move(-1, "上一题")}
       ${!attempt && !problem && !readOnly && conflict === undefined ? linkButton({ label: "清除作答", attrs: "data-clear" }) : ""}
+      ${row.status === "ready" ? button("提交本题", "data-practice-submit") : ""}
       ${move(1, "下一题")}</div>`;
     const manual = attempt?.judge_mode === "manual_mark";
     const recorded = manual && /^\[独立勾[对错]\]$/.test(attempt.student_answer) ? t("未记录") : attempt?.student_answer;
@@ -175,7 +181,11 @@ export function renderPractice(root: HTMLElement, state: NotebookState, session:
         el.disabled = !visible[visible.indexOf(current()) + Number(el.dataset.move)];
       });
       if (input.type === "radio") host.querySelector("[data-lib-answer-row] [role=alert]")?.remove();
-    }, () => move(1));
+    }, () => {
+      const row = current();
+      if (practiceEnterAction(Boolean(row?.attempt)) === "next") return move(1);
+      submitCurrent();
+    });
     if (focus) focusAnswer(host);
   }
 
@@ -185,6 +195,14 @@ export function renderPractice(root: HTMLElement, state: NotebookState, session:
     session.cancelSwitch();
     draft.current = row.qid;
     draw(true);
+  }
+
+  function submitCurrent() {
+    const row = current();
+    if (!row || session.problem || session.busy || row.readOnly || row.attempt || row.problem || row.status !== "ready") return;
+    const answer = row.value.trim();
+    if (!answer || answer === "______") return;
+    session.submit([{ qid: row.qid, answer }], "", { immediate: true });
   }
 
   host.onkeydown = event => {
@@ -217,10 +235,12 @@ export function renderPractice(root: HTMLElement, state: NotebookState, session:
     if ("locateSource" in data) return actions.viewPaper(current().item.paperId, current().qid);
     if ("history" in data) return actions.history(current().qid);
     if ("move" in data) return move(Number(data.move));
+    if ("practiceSubmit" in data) return submitCurrent();
     if ("submit" in data) {
-      const ready = rows.filter(row => row.status === "ready");
+      const ready = handedAnswers();
+      const listed = rows.filter(row => ready.some(item => item.qid === row.qid));
       const pending = rows.filter(row => row.status === "pending");
-      const hidden = ready.filter(row => !visible.includes(row)).length;
+      const hidden = listed.filter(row => !visible.includes(row)).length;
       const count = (status: Filter) => rows.filter(row => row.status === status).length;
       const gradable = rows.filter(row => !row.readOnly);
       const sep = t("、");
@@ -228,14 +248,14 @@ export function renderPractice(root: HTMLElement, state: NotebookState, session:
         title: practiceTitle(pack),
         total: gradable.length,
         ready: ready.length,
-        readyList: ready.map(row => row.heading).join(sep),
+        readyList: listed.map(row => row.heading).join(sep),
       })
         + (hidden ? t("其中 {hidden} 题在当前筛选之外。", { hidden }) : "")
         + (pending.length ? t("{pendingList} 可稍后补录。", { pendingList: pending.map(row => row.heading).join(sep) }) : "")
         + (gradable.length
           ? t("已提交 {done} 题，失效 {invalid} 题。提交后自动判分，已交答案不能修改。", { done: count("done"), invalid: count("invalid") })
           : t("无可自动判分题"));
-      session.submit(ready.map(row => ({ qid: row.qid, answer: row.value.trim() })), detail);
+      session.submit(ready, detail);
       return;
     }
     if ("discard" in data) return session.confirmDiscard();
