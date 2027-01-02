@@ -120,6 +120,32 @@ export function practiceRevision(inspection: PracticeInspection): string {
   return hash16(JSON.stringify([inspection.pack, inspection.student, inspection.answer]));
 }
 
+/** 软件内未交的当前题回车即提交，已交才切到下一题。 */
+export function practiceEnterAction(submitted: boolean): "submit" | "next" {
+  return submitted ? "next" : "submit";
+}
+
+/** 解析卷只在全部可判题都有本包记录后可打开。 */
+export function practiceAnswerKeyReady(rows: ReadonlyArray<{ readOnly: boolean; attempt?: unknown }>): boolean {
+  const gradable = rows.filter(row => !row.readOnly);
+  return gradable.length > 0 && gradable.every(row => Boolean(row.attempt));
+}
+
+/** 交回只取学生卷已填且未交的答案。空白、占位、冲突、只读和已交都不入账。 */
+export function practiceFileAnswers(
+  rows: ReadonlyArray<{ qid: string; attempt?: unknown; readOnly: boolean; problem: string }>,
+  fileValues: ReadonlyMap<string, string>,
+  conflicts: ReadonlySet<string>,
+): PracticeAnswer[] {
+  const answers: PracticeAnswer[] = [];
+  for (const row of rows) {
+    const filled = (fileValues.get(row.qid) ?? "").trim();
+    if (row.attempt || row.readOnly || row.problem || conflicts.has(row.qid) || !filled || filled === "______") continue;
+    answers.push({ qid: row.qid, answer: filled });
+  }
+  return answers;
+}
+
 /** 删除只结束一份重练卷。缺文件只去登记；可用卷只删那一对已核验文件。冲突和无法核验直接拒绝。 */
 export function planPracticeRemoval(
   inspections: PracticeInspection[],

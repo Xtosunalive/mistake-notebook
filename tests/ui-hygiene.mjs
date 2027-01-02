@@ -1154,7 +1154,12 @@ test("静态UI门禁：主观题、只读与题库行为不退化", () => {
   const practice = readFileSync(join(sourceRoot, "ui/practice-answer.ts"), "utf8");
   assert.match(practice, /row\.readOnly \? "readonly"/, "旧包只读行不得有输入状态");
   assert.match(practice, /hideInput: readOnly/, "只读行要隐藏输入框");
-  assert.match(practice, /rows\.filter\(row => !row\.readOnly\)\.every\(row => row\.attempt\)/, "完成度要按非只读行计算");
+  assert.match(practice, /practiceAnswerKeyReady\(rows\)/, "解析卷入口按全部可判题是否入账");
+  assert.match(practice, /practiceEnterAction\(Boolean\(row\?\.attempt\)\)/);
+  assert.match(practice, /data-practice-submit/);
+  assert.match(practice, /practiceFileAnswers\(/, "交回只读取学生卷已填答案");
+  assert.doesNotMatch(practice, /\(\) => move\(1\)\)/);
+  assert.doesNotMatch(practice, /data-lib-submit|data-lib-reveal|\.judge\(/);
 });
 test("完整备份独立入口覆盖导出、预检、幂等导回与危险确认", () => {
   assert.match(view, /\["backup", "备份"\]/, "数据文件页要有独立备份模式");

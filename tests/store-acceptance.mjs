@@ -15,7 +15,7 @@ const bundle = await build({
       export { renderRichText } from "./src/mistake-notebook/ui/rich-text";
       export { appendGuideToNote } from "./src/mistake-notebook/domain/topic-guide";
       export { buildTopicGuidePrompt } from "./src/mistake-notebook/domain/topic-guide";
-      export { practiceRevision, practiceRows, questionFingerprint, checkedAnswers } from "./src/mistake-notebook/domain/practice-package";
+      export { practiceRevision, practiceRows, questionFingerprint, checkedAnswers, practiceAnswerKeyReady } from "./src/mistake-notebook/domain/practice-package";
       export { readPracticeAnswers, generatePracticePackageMarkdown } from "./src/mistake-notebook/adapters/markdown";
       export { matchesOriginal, resolveOriginal } from "./src/mistake-notebook/adapters/paper-source";
       export { todayString } from "./src/mistake-notebook/utils";
@@ -66,7 +66,7 @@ const bundle = await build({
 });
 
 const source = Buffer.from(bundle.outputFiles[0].contents).toString("base64");
-const { MESSAGES, setLocaleForTest, t, parseBatchInput, filterQueueRows, priorityQueueItems, matchesQuestionSearch, DEFAULT_PAGE_SIZE, pageTokens, pagerHtml, paginate, renderRichText, appendGuideToNote, buildTopicGuidePrompt, readPracticeAnswers, practiceRevision, generatePracticePackageMarkdown, practiceRows, questionFingerprint, checkedAnswers, matchesOriginal, resolveOriginal, openPendingReviews, MistakeNotebookStore, TFile, TopicAnalysis, completionUrl, saveConnection, setResponder, planKnowledgeChangeNotes, todayString, parseTarget, openOriginalQuestion, hash16 } = await import("data:text/javascript;base64," + source);
+const { MESSAGES, setLocaleForTest, t, parseBatchInput, filterQueueRows, priorityQueueItems, matchesQuestionSearch, DEFAULT_PAGE_SIZE, pageTokens, pagerHtml, paginate, renderRichText, appendGuideToNote, buildTopicGuidePrompt, readPracticeAnswers, practiceRevision, generatePracticePackageMarkdown, practiceRows, questionFingerprint, checkedAnswers, practiceAnswerKeyReady, matchesOriginal, resolveOriginal, openPendingReviews, MistakeNotebookStore, TFile, TopicAnalysis, completionUrl, saveConnection, setResponder, planKnowledgeChangeNotes, todayString, parseTarget, openOriginalQuestion, hash16 } = await import("data:text/javascript;base64," + source);
 
 const question = {
   order: 1, type: "fill_blank", stem: "I ___ here.", answer: "am", student_answer: "is",
@@ -5389,4 +5389,66 @@ test("学习分析列出仍在复习且答错过的题", async () => {
   assert.deepEqual(active(), [qid]);
   await store.markMastered(qid);
   assert.deepEqual(active(), []);
+});
+
+test("交回已填答案入账，答错累计，答对推进复习，另一包同题未交且不新增原卷", async () => {
+  const first = await memoryVault();
+  const { paper } = await first.store.importPaper("甲", [question]);
+  const qid = first.store.snapshot.questions[0].qid;
+  const papersBefore = first.store.snapshot.papers.length;
+  const card = first.store.snapshot.cards.find(item => item.qid === qid);
+  assert.equal(card.schedule.lapses, 1);
+  assert.equal(card.schedule.phase, "wrong_review");
+  assert.equal(card.in_notebook, true);
+  const pack = await first.store.createPracticePackage("甲", [{ qid, paperId: paper.id }], first.store.dataFolder);
+  const student = first.files.get(pack.studentPath).replace("______", "am");
+  first.files.set(pack.studentPath, student);
+  assert.equal(student.includes("**答案：**"), false);
+  await submitPractice(first.store, pack, [{ qid, answer: "am" }], first.store.dataFolder);
+  const attempt = first.store.snapshot.attempts.find(item => item.practice_id === pack.id);
+  assert.equal(attempt.qid, qid);
+  assert.equal(attempt.is_correct, true);
+  assert.equal(attempt.action_taken.includes("保留该题既有复习状态"), false);
+  const nextCard = first.store.snapshot.cards.find(item => item.qid === qid);
+  assert.equal(nextCard.in_notebook, false);
+  assert.equal(nextCard.schedule.phase, "right_consolidate");
+  assert.equal(nextCard.schedule.lapses, 1);
+  assert.equal(first.store.snapshot.papers.length, papersBefore);
+  assert.equal(first.files.get(pack.studentPath), student);
+  assert.equal(practiceAnswerKeyReady(practiceRows(first.store.snapshot, pack)), true);
+  const other = await first.store.createPracticePackage("乙包", [{ qid, paperId: paper.id }], first.store.dataFolder);
+  assert.equal(practiceRows(first.store.snapshot, other)[0].attempt, undefined);
+  assert.equal(practiceAnswerKeyReady(practiceRows(first.store.snapshot, other)), false);
+
+  const wrong = await memoryVault();
+  const imported = await wrong.store.importPaper("乙", [question]);
+  const wrongQid = wrong.store.snapshot.questions[0].qid;
+  const wrongPack = await wrong.store.createPracticePackage("乙", [{ qid: wrongQid, paperId: imported.paper.id }], wrong.store.dataFolder);
+  const wrongSheet = wrong.files.get(wrongPack.studentPath).replace("______", "is");
+  wrong.files.set(wrongPack.studentPath, wrongSheet);
+  await submitPractice(wrong.store, wrongPack, [{ qid: wrongQid, answer: "is" }], wrong.store.dataFolder);
+  assert.equal(wrong.store.snapshot.cards.find(item => item.qid === wrongQid).schedule.lapses, 2);
+  assert.equal(wrong.store.snapshot.papers.length, 1);
+
+  const pair = await memoryVault();
+  const { paper: pairPaper } = await pair.store.importPaper("丙", [
+    question,
+    { ...question, order: 2, stem: "You ___ there.", answer: "are", student_answer: "is" },
+  ]);
+  const [left, right] = pair.store.snapshot.questions;
+  const pairPack = await pair.store.createPracticePackage("丙", [
+    { qid: left.qid, paperId: pairPaper.id },
+    { qid: right.qid, paperId: pairPaper.id },
+  ], pair.store.dataFolder);
+  const filledOnce = pair.files.get(pairPack.studentPath).replace("______", "am");
+  assert.equal(filledOnce.includes("______"), true);
+  pair.files.set(pairPack.studentPath, filledOnce);
+  await submitPractice(pair.store, pairPack, [{ qid: left.qid, answer: "am" }], pair.store.dataFolder);
+  const pairRows = practiceRows(pair.store.snapshot, pairPack);
+  assert.ok(pairRows.find(row => row.item.qid === left.qid).attempt);
+  assert.equal(pairRows.find(row => row.item.qid === right.qid).attempt, undefined);
+  assert.equal(practiceAnswerKeyReady(pairRows), false);
+  assert.equal(pair.files.get(pairPack.studentPath), filledOnce);
+  assert.equal(pair.files.get(pairPack.studentPath).includes("**答案：**"), false);
+  assert.equal(pair.store.snapshot.papers.length, 1);
 });
