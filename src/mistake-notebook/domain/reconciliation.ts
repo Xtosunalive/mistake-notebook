@@ -100,22 +100,40 @@ export function reconcileNotebookState(input: ReconciliationInput): Reconciliati
   });
   const deletionRecords = input.deletionRecords ?? [];
   const undoneImports = input.undoneImports ?? [];
-  const undoneAttemptIds = new Set(undoneImports.flatMap(entry => entry.attempt_ids));
+  const undoneAttemptIds = new Set<string>();
   const historyLinkKeys = new Set(deletionRecords.flatMap(record => record.paper_links.map(link => `${link.paper_id}\u0000${link.qid}`)));
+  const undoneAttemptKeys = new Set(
+    undoneImports.flatMap(entry => entry.attempt_ids.map(id => `${entry.paper_id}\u0000${id}`)),
+  );
+  const linkKeys = new Set(validLinks.map(link => `${link.paper_id}\u0000${link.qid}`));
+  const practiceKeys = new Set<string>();
+  for (const pack of input.practicePackages) {
+    for (const item of pack.items) {
+      practiceKeys.add(JSON.stringify([pack.id, item.paperId, item.qid]));
+      practiceKeys.add(JSON.stringify([null, item.paperId, item.qid]));
+    }
+  }
   const validAttemptIds = new Set<string>();
   const historyAttempts: typeof state.attempts = [];
   const orphanAttempts: typeof state.attempts = [];
-  // 单次遍历同时分类：重复 id 视为孤儿，其余按题目是否存在归类。
   for (const attempt of state.attempts) {
     if (validAttemptIds.has(attempt.attempt_id)) {
       orphanAttempts.push(attempt);
       continue;
     }
     validAttemptIds.add(attempt.attempt_id);
-    if (validQuestionIds.has(attempt.qid)) continue;
-    if (undoneAttemptIds.has(attempt.attempt_id)
-      || historyLinkKeys.has(`${attempt.paper_id}\u0000${attempt.qid}`)) {
-      // 题目已不存在，但作答属于撤销导入或已删除卷（无论是否恢复），视为合法历史。
+    const linkKey = `${attempt.paper_id}\u0000${attempt.qid}`;
+    const wasUndone = undoneAttemptKeys.has(`${attempt.paper_id}\u0000${attempt.attempt_id}`);
+    if (wasUndone) {
+      undoneAttemptIds.add(attempt.attempt_id);
+    }
+    const practiceOk = practiceKeys.has(JSON.stringify([attempt.practice_id ?? null, attempt.paper_id, attempt.qid]));
+    if (attempt.practice_id && !practiceOk) {
+      orphanAttempts.push(attempt);
+      continue;
+    }
+    if (linkKeys.has(linkKey)) continue;
+    if (historyLinkKeys.has(linkKey) || wasUndone || practiceOk) {
       historyAttempts.push(attempt);
     } else {
       orphanAttempts.push(attempt);
@@ -144,7 +162,6 @@ export function reconcileNotebookState(input: ReconciliationInput): Reconciliati
       && card.is_leech === (expectedLapses >= input.config.leech_threshold);
   };
   // 撤销导入的作答不算错；但备份恢复后卡片会重新包含它们，此时按含有效链接的口径也接受。
-  const linkKeys = new Set(validLinks.map(link => `${link.paper_id}\u0000${link.qid}`));
   const wrongCounts = countWrong(state.attempts.filter(attempt => !undoneAttemptIds.has(attempt.attempt_id)));
   const wrongCountsWithLinks = countWrong(state.attempts.filter(attempt =>
     !undoneAttemptIds.has(attempt.attempt_id) || linkKeys.has(`${attempt.paper_id}\u0000${attempt.qid}`)));

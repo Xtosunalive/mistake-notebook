@@ -4232,14 +4232,48 @@ test("R13a: 备份重复导入不重复新增删除记录", async () => {
   assert.equal(await vault.adapter.read("data/deletion_registry.json"), before);
 });
 
-test("R13b: 撤销导入后恢复备份不应产生对账告警", async () => {
+test("R13b: 撤销错答导入后导回备份并重启，资产与状态完全一致", async () => {
   const vault = await memoryVault();
-  await vault.store.importPaper("卷一", [question]);
-  const backup = await vault.store.createBackup("2.11.0");
+  const { paper } = await vault.store.importPaper("卷一", [question]);
+  const qid = vault.store.snapshot.questions[0].qid;
+  assert.equal(vault.store.snapshot.cards.length, 1);
+  const sourceSnapshot = structuredClone(vault.store.snapshot);
+
+  const backup = await vault.store.createBackup("2.12.0");
+  assert.equal(backup.assets.length, 2);
+  const raw = JSON.stringify(backup);
   const record = (await vault.store.listImportUndos()).at(-1);
   await vault.store.undoImport(record);
-  await vault.store.importBackup(JSON.stringify(backup));
-  assert.deepEqual((await vault.store.reconcile()).issues, []);
+  assert.equal(vault.store.snapshot.questions.length, 0);
+
+  await vault.store.importBackup(raw);
+
+  const reopened = await vault.open();
+  const snap = reopened.snapshot;
+  assert.equal(snap.questions.length, 1);
+  assert.equal(snap.questions[0].qid, qid);
+  assert.deepEqual(snap.questions[0], sourceSnapshot.questions[0]);
+  assert.equal(snap.papers.length, 1);
+  assert.equal(snap.papers[0].id, paper.id);
+  assert.deepEqual(snap.paper_links, sourceSnapshot.paper_links);
+  assert.deepEqual(snap.papers, sourceSnapshot.papers);
+  assert.deepEqual(snap.attempts, sourceSnapshot.attempts);
+  assert.deepEqual(snap.cards, sourceSnapshot.cards);
+  assert.deepEqual(snap.daily_log, sourceSnapshot.daily_log);
+  for (const asset of backup.assets) {
+    assert.equal(vault.files.get(asset.path), asset.content);
+  }
+  assert.deepEqual((await reopened.reconcile()).issues, []);
+
+  const second = await reopened.importBackup(raw);
+  assert.equal(second.added, 0);
+  assert.equal(second.assetsCreated, 0);
+  const again = await vault.open();
+  assert.deepEqual(again.snapshot.questions, snap.questions);
+  assert.deepEqual(again.snapshot.papers, snap.papers);
+  assert.deepEqual(again.snapshot.cards, snap.cards);
+  assert.deepEqual(again.snapshot.attempts, snap.attempts);
+  assert.deepEqual((await again.reconcile()).issues, []);
 });
 
 test("R13c: 同批次修正题干后重复导入被拦截", async () => {
@@ -4268,14 +4302,42 @@ test("R13c: 同批次修正题干后重复导入被拦截", async () => {
   await assert.rejects(store.importPaper("甲", items), /已导入过/);
 });
 
-test("R13d: 后续导入共用题目时不阻塞较早的撤销", async () => {
+test("R13d: 撤销甲卷后乙卷复用同题判错，历史归属与卡片唯一", async () => {
   const vault = await memoryVault();
-  await vault.store.importPaper("甲", [question]);
-  await new Promise((resolve) => setTimeout(resolve, 20));
-  await vault.store.importPaper("乙", [{ ...question, student_answer: "" }]);
+  const { paper: paperA } = await vault.store.importPaper("甲", [question]);
+  const { paper: paperB } = await vault.store.importPaper("乙", [{ ...question, student_answer: "" }]);
+  const qid = vault.store.snapshot.questions[0].qid;
+  const before = vault.store.snapshot.attempts.at(-1);
+  assert.equal(before.paper_id, paperA.id);
+
   const records = await vault.store.listImportUndos();
-  const first = records.find((r) => r.paper.title === "甲");
-  assert.deepEqual(first.plan.messages, []);
+  const recordA = records.find(r => r.paper.title === "甲");
+  assert.ok(recordA);
+  assert.deepEqual(recordA.plan.messages, []);
+  const oldA = structuredClone(before);
+  await vault.store.undoImport(recordA);
+
+  const mid = await vault.open();
+  assert.equal(mid.snapshot.papers.length, 1);
+  assert.equal(mid.snapshot.papers[0].id, paperB.id);
+  // 共享题因乙卷仍在，撤销甲不应删题
+  assert.equal(mid.snapshot.questions.length, 1);
+  assert.equal(mid.snapshot.questions[0].qid, qid);
+  assert.deepEqual(mid.snapshot.attempts, [oldA]);
+
+  const newAttempt = await mid.judge(qid, paperB.id, false, "are", "auto");
+  const reopened = await vault.open();
+  const snap = reopened.snapshot;
+  assert.equal(snap.questions.length, 1);
+  assert.equal(snap.questions[0].qid, qid);
+  assert.equal(snap.papers.length, 1);
+  assert.equal(snap.papers[0].id, paperB.id);
+  assert.equal(snap.attempts.length, 2);
+  assert.deepEqual(snap.attempts, [oldA, newAttempt]);
+  assert.equal(newAttempt.paper_id, paperB.id);
+  assert.equal(snap.cards.length, 1);
+  assert.equal(snap.cards[0].qid, qid);
+  assert.deepEqual((await reopened.reconcile()).issues, []);
 });
 
 test("R13e 撤销较晚的共享题目的导入后，早期导入仍可完整撤销", async () => {
@@ -4644,4 +4706,275 @@ test("R13z: 撤销导入后在同一路径重新导入相同草稿必须成功�
   assert.deepEqual(record.plan.messages, []);
   await store.undoImport(record);
   assert.equal(store.snapshot.papers.length, 0);
+});
+
+test("R14L: 时钟回拨后新增正确作答仍阻止撤销", async () => {
+  const vault = await memoryVault();
+  const { paper } = await vault.store.importPaper("甲", [{ ...question, student_answer: "" }]);
+  await vault.store.judge(vault.store.snapshot.questions[0].qid, paper.id, true, "am", "auto");
+  const attempt = JSON.parse(vault.files.get("data/attempts.jsonl"));
+  attempt.timestamp = "2001-01-01T00:00:00.000Z";
+  vault.files.set("data/attempts.jsonl", JSON.stringify(attempt) + "\n");
+  const reopened = await vault.open();
+  assert.equal(reopened.snapshot.attempts[0].timestamp, attempt.timestamp);
+  assert.equal(reopened.snapshot.attempts[0].is_correct, true);
+  const [record] = await reopened.listImportUndos();
+  assert.match(record.plan.error, /导入后已有新的作答记录/);
+  const disk = new Map(vault.files);
+  await assert.rejects(reopened.undoImport(record), /导入后已有新的作答记录/);
+  assert.deepEqual(vault.files, disk);
+});
+
+test("R14B 两轮删除放回恢复后唯一错答流水原字节保持且删除登记消费", async () => {
+  const vault = await withOneMistake();
+  const store0 = vault.store;
+  const qid = store0.snapshot.questions[0].qid;
+  const paperPath = vault.paper.path;
+  const source = await vault.adapter.read(paperPath);
+  const originalAttempts = await vault.adapter.read("data/attempts.jsonl");
+  const oldLinks = structuredClone(store0.snapshot.paper_links);
+
+  let store = store0;
+  for (let i = 0; i < 2; i++) {
+    await vault.adapter.remove(paperPath);
+    await store.removeDeletedPaper(paperPath, vault.paper.id, "2.12.0");
+    // 放回原卷后按登记恢复
+    await vault.adapter.write(paperPath, source);
+    const entries = await store.listDeletedPapers();
+    assert.equal(entries.length, 1);
+    await store.restoreDeletedPaper(entries[0]);
+    store = await vault.open();
+  }
+
+  assert.equal((await store.listDeletedPapers()).length, 0);
+  assert.equal(await vault.adapter.read("data/attempts.jsonl"), originalAttempts);
+  assert.deepEqual(store.snapshot.paper_links, oldLinks);
+  assert.equal(store.snapshot.attempts.length, 1);
+  assert.equal(store.snapshot.cards.length, 1);
+  assert.equal(store.snapshot.cards[0].qid, qid);
+  assert.equal(store.snapshot.questions.length, 1);
+  assert.equal(store.snapshot.questions[0].qid, qid);
+  assert.deepEqual((await store.reconcile()).issues, []);
+});
+
+test("R14I 备份导出导回后数据一致且二次导入零新增", async () => {
+  const vault = await memoryVault();
+  const { paper } = await vault.store.importPaper("卷一", [
+    { ...question, tags: ["语法", "错因/审题"] },
+    pendingSub({ order: 3, stem: "证明勾股定理", tags: ["数学"] }),
+  ]);
+  const qid = vault.store.snapshot.questions[0].qid;
+  await vault.store.judge(qid, paper.id, false, "are", "auto");
+  await vault.store.completeRound();
+  await vault.store.createTopicNote("语法", "# 语法");
+  await vault.store.createPracticePackage("卷一", [{ qid, paperId: paper.id }], vault.store.dataFolder);
+  const backup = await vault.store.createBackup("2.12.0");
+
+  const target = await memoryVault();
+  const raw = JSON.stringify(backup);
+  const first = await target.store.importBackup(raw);
+  assert.ok(first.added > 0);
+  const reopened = await target.open();
+  const second = await reopened.createBackup("2.12.0");
+
+  assert.deepEqual(second.data, backup.data);
+  assert.deepEqual(second.assets, backup.assets);
+  assert.equal(second.assets.length, 5);
+  assert.equal(second.data.rounds.length, 1);
+  assert.equal(second.data.attempts.length, 2);
+  assert.equal(second.data.pending_reviews.length, 1);
+  assert.deepEqual(reopened.snapshot.daily_log, vault.store.snapshot.daily_log);
+  assert.deepEqual(await reopened.listImportUndos(), []);
+  assert.deepEqual((await reopened.reconcile()).issues, []);
+
+  const again = await reopened.importBackup(raw);
+  assert.equal(again.added, 0);
+  assert.equal(again.assetsCreated, 0);
+});
+
+test("d R14J1 备份中找不到来源的作答预检提示且不导回", async () => {
+  const vault = await withOneMistake();
+  const backup = await vault.store.createBackup("2.11.0");
+  const base = backup.data.attempts[0];
+
+  // 用展开运算符构造两条缺来源的作答，不改动原有记录
+  backup.data.attempts.push(
+    { ...base, attempt_id: base.attempt_id + "-no-paper", paper_id: "lost" },
+    { ...base, attempt_id: base.attempt_id + "-no-both", paper_id: "lost", qid: "missing" },
+  );
+  backup.counts.attempts = 3;
+
+  const raw = JSON.stringify(backup);
+  const target = await memoryVault();
+  const plan = await target.store.previewBackupImport(raw);
+  assert.equal(plan.counts.attempts.invalid, 2);
+  assert.ok(plan.messages.some(m => m.includes("2 条作答找不到来源卷")));
+
+  await target.store.importBackup(raw);
+  assert.equal(target.store.snapshot.attempts.length, 1);
+  assert.equal(target.store.snapshot.attempts[0].attempt_id, base.attempt_id);
+
+  // 二次导回无新增
+  const again = await target.store.importBackup(raw);
+  assert.equal(again.added, 0);
+  assert.equal(again.assetsCreated, 0);
+  assert.equal(target.store.snapshot.attempts.length, 1);
+});
+
+test("d R14J2 挂错卷的作答不被认作合法历史", async () => {
+  const vault = await memoryVault();
+  const { paper: paperA } = await vault.store.importPaper("卷一", [{ ...question, student_answer: "" }]);
+  const qidA = vault.store.snapshot.questions[0].qid;
+  await vault.store.importPaper("卷二", [{ ...question, stem: "You ___ there.", answer: "are", student_answer: "" }]);
+  await vault.store.judge(qidA, paperA.id, true, "am", "auto");
+
+  // 导出后把该作答的 paper_id 改为乙卷，qid 仍是甲卷的题
+  const backup = await vault.store.createBackup("2.11.0");
+  assert.equal(backup.data.attempts.length, 1);
+  backup.data.attempts[0].paper_id = backup.data.papers.find(p => p.id !== paperA.id).id;
+  const raw = JSON.stringify(backup);
+
+  const target = await memoryVault();
+  const plan = await target.store.previewBackupImport(raw);
+  assert.equal(plan.counts.attempts.invalid, 1);
+  await target.store.importBackup(raw);
+  assert.equal(target.store.snapshot.attempts.length, 0);
+
+  // 重开后确认仍无作答
+  const reopened = await target.open();
+  assert.equal(reopened.snapshot.attempts.length, 0);
+});
+
+test("d R14J3 篡改撤销记录来源卷后原作答失去合法性", async () => {
+  const undoVault = await withOneMistake();
+  const record = (await undoVault.store.listImportUndos()).at(-1);
+  await undoVault.store.undoImport(record);
+
+  const undoBackup = await undoVault.store.createBackup("2.11.0");
+  assert.equal(undoBackup.data.attempts.length, 1);
+  undoBackup.data.undone_imports[0].paper_id = "different";
+  const raw = JSON.stringify(undoBackup);
+
+  const target = await memoryVault();
+  const plan = await target.store.previewBackupImport(raw);
+  assert.equal(plan.counts.attempts.invalid, 1);
+  await target.store.importBackup(raw);
+  assert.equal(target.store.snapshot.attempts.length, 0);
+});
+
+test("R14M: 同题旧史下 undo/delete 后连续两次空库转移保持一致", async () => {
+  for (const how of ["undo", "delete"]) {
+    const v = await memoryVault();
+    await v.store.importPaper("共用", [{ ...question }]);
+    const draft = await v.store.createPaperDraft("甲");
+    const { paper } = await v.store.importPaper(
+      "甲",
+      [{ ...question }],
+      draft.path,
+      await v.adapter.read(draft.path),
+    );
+
+    if (how === "undo") {
+      await v.store.undoImport(
+        (await v.store.listImportUndos()).find(r => r.paper.title === "甲"),
+      );
+    } else {
+      const nb = v.store.snapshot.papers.find(p => p.id === paper.id).nb_path;
+      await v.adapter.remove(draft.path);
+      await v.store.removeDeletedPaper(draft.path, paper.id, "2.12.0");
+      await v.adapter.remove(nb);
+      await v.store.createPaperDraft("甲");
+    }
+    await v.store.importPaper("甲", [{ ...question, stem: "He ___ there.", answer: "is", student_answer: "are" }], draft.path, await v.adapter.read(draft.path));
+
+    const original = await v.store.createBackup("2.12.0");
+    assert.equal(original.data.attempts.length, 3);
+    let backup = original;
+    for (let i = 0; i < 2; i++) {
+      const target = await memoryVault();
+      await target.store.importBackup(JSON.stringify(backup));
+      const reopened = await target.open();
+      backup = await reopened.createBackup("2.12.0");
+      assert.deepEqual(backup.data.attempts, original.data.attempts);
+      assert.deepEqual(backup.data.cards, original.data.cards);
+      assert.deepEqual(backup.data.deletion_records, original.data.deletion_records);
+      assert.deepEqual(backup.data.undone_imports, original.data.undone_imports);
+      assert.deepEqual((await reopened.reconcile()).issues, []);
+    }
+    const latest = (await v.store.listImportUndos()).at(-1);
+    assert.equal(latest.plan.valid, true, latest.plan.error);
+  }
+});
+
+test("R14N: 同路径重导空白卷允许撤销，后续新增作答则阻断", async () => {
+  const v = await memoryVault();
+  const { path } = await v.store.createPaperDraft("甲");
+  const { paper } = await v.store.importPaper(
+    "甲",
+    [{ ...question }],
+    path,
+    await v.adapter.read(path),
+  );
+  const qid = v.store.snapshot.questions[0].qid;
+
+  await v.adapter.remove(path);
+  await v.store.removeDeletedPaper(path, paper.id, "2.12.0");
+  await v.adapter.remove(paper.nb_path);
+  await v.store.createPaperDraft("甲");
+  await v.store.importPaper(
+    "甲",
+    [{ ...question, student_answer: "" }],
+    path,
+    await v.adapter.read(path),
+  );
+
+  const latest = (await v.store.listImportUndos()).at(-1);
+  assert.equal(latest.plan.valid, true, latest.plan.error);
+
+  await v.store.judge(qid, paper.id, true, "am", "auto");
+
+  await assert.rejects(
+    v.store.undoImport(latest),
+    /导入后已有新的作答/,
+  );
+
+  const reopened = await v.open();
+  assert.equal(reopened.snapshot.attempts.length, 2);
+});
+
+test("R14O: 同路径同日重导两批，先导入的 record 失效后阻断撤销", async () => {
+  const v = await memoryVault();
+  const { path } = await v.store.createPaperDraft("甲");
+  const { paper } = await v.store.importPaper(
+    "甲",
+    [{ ...question, student_answer: "am" }],
+    path,
+    await v.adapter.read(path),
+  );
+
+  // 第一批导入后保留旧 record
+  const [old] = await v.store.listImportUndos();
+
+  await v.adapter.remove(path);
+  await v.store.removeDeletedPaper(path, paper.id, "2.12.0");
+  await v.adapter.remove(paper.nb_path);
+  await v.store.createPaperDraft("甲");
+  await v.store.importPaper(
+    "甲",
+    [{ ...question, student_answer: "" }],
+    path,
+    await v.adapter.read(path),
+  );
+
+  // 第二批导入后：旧 record 失效，最新 record 有效
+  const undos = await v.store.listImportUndos();
+  const latest = undos.at(-1);
+  assert.equal(undos.length, 2);
+  assert.equal(undos[0].plan.valid, false);
+  assert.equal(latest.plan.valid, true, latest.plan.error);
+
+  // 旧 record 撤销被阻断，文件映射不变
+  const before = new Map(v.files);
+  await assert.rejects(v.store.undoImport(old));
+  assert.deepEqual(new Map(v.files), before);
 });

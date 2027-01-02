@@ -417,6 +417,8 @@ export function planBackupImport(input: BackupImportInput): BackupImportPlan {
     }
   }
 
+  const currentAttempt = new Map(input.state.attempts.map(item => [item.attempt_id, item]));
+  const incomingAttempts = new Map(input.backup.data.attempts.map(item => [item.attempt_id, item]));
   const targetUndoneIds = new Set(input.undoneImports.map(item => item.import_id));
   const addedUndoneImports: UndoneImport[] = [];
   for (const entry of input.backup.data.undone_imports) {
@@ -424,7 +426,18 @@ export function planBackupImport(input: BackupImportInput): BackupImportPlan {
       bump(counts, "undone_imports", "unchanged");
       continue;
     }
+    const valid = entry.attempt_ids.every(id => {
+      const local = currentAttempt.get(id);
+      const incoming = incomingAttempts.get(id);
+      return (local || incoming) && (!local || local.paper_id === entry.paper_id)
+        && (!incoming || incoming.paper_id === entry.paper_id);
+    });
+    if (!valid) {
+      bump(counts, "undone_imports", "invalid");
+      continue;
+    }
     bump(counts, "undone_imports", "added");
+    targetUndoneIds.add(entry.import_id);
     addedUndoneImports.push(entry);
     selection.undone_imports.push(entry.import_id);
   }
@@ -474,19 +487,24 @@ export function planBackupImport(input: BackupImportInput): BackupImportPlan {
   }
 
   const currentLink = new Map(input.state.paper_links.map(item => [JSON.stringify([item.paper_id, item.qid]), item]));
+  // 已接受的关联（存在且未变更，或新增就绪），活跃作答必须引用其中之一。
+  const validLinks = new Set<string>();
   for (const link of input.backup.data.paper_links) {
     const key = JSON.stringify([link.paper_id, link.qid]);
     const current = currentLink.get(key);
     if (current) {
-      bump(counts, "paper_links", same(current, link) ? "unchanged" : "conflicts");
+      const value = same(current, link) ? "unchanged" : "conflicts";
+      bump(counts, "paper_links", value);
+      if (value === "unchanged") validLinks.add(key);
       continue;
     }
     const ready = paperOk.get(link.paper_id) === true && questionOk.get(link.qid) === true;
     bump(counts, "paper_links", ready ? "added" : "invalid");
-    if (ready) selection.paper_links.push(linkKey(link));
+    if (ready) {
+      validLinks.add(key);
+      selection.paper_links.push(linkKey(link));
+    }
   }
-
-  const currentAttempt = new Map(input.state.attempts.map(item => [item.attempt_id, item]));
   // 冲突的作答及其题目先收集，供卡片与错因阶段使用。
   const conflictedAttemptIds = new Set<string>();
   const conflictedQids = new Set<string>();
@@ -527,9 +545,10 @@ export function planBackupImport(input: BackupImportInput): BackupImportPlan {
       record.paper_links.some(link => link.paper_id === paperId && link.qid === qid))
     || addedDeletionRecords.some(record =>
       record.paper_links.some(link => link.paper_id === paperId && link.qid === qid));
-  const undoneListsAttempt = (attemptId: string) =>
-    input.undoneImports.some(item => item.attempt_ids.includes(attemptId))
-    || input.backup.data.undone_imports.some(item => item.attempt_ids.includes(attemptId));
+  // 只信任已通过校验的导回登记，被跳过的重复登记不作为依据。
+  const undoneListsAttempt = (paperId: string, attemptId: string) =>
+    input.undoneImports.some(item => item.paper_id === paperId && item.attempt_ids.includes(attemptId))
+    || addedUndoneImports.some(item => item.paper_id === paperId && item.attempt_ids.includes(attemptId));
   for (const attempt of input.backup.data.attempts) {
     const current = currentAttempt.get(attempt.attempt_id);
     if (current) {
@@ -542,10 +561,11 @@ export function planBackupImport(input: BackupImportInput): BackupImportPlan {
     }
     const restoredOnly = removedSource(attempt.paper_id, attempt.qid)
       && registeredSources.has(JSON.stringify([attempt.practice_id ?? null, attempt.paper_id, attempt.qid]));
+    // 撤销/删除登记的历史凭据与 active 独立，普通作答同样允许精确匹配
     const recoveredOnly = !attempt.practice_id
-      && !currentPaper.has(attempt.paper_id) && !paperOk.has(attempt.paper_id)
-      && (deletedLink(attempt.paper_id, attempt.qid) || undoneListsAttempt(attempt.attempt_id));
-    const ready = (questionOk.get(attempt.qid) === true && paperOk.get(attempt.paper_id) === true) || restoredOnly || recoveredOnly;
+      && (deletedLink(attempt.paper_id, attempt.qid) || undoneListsAttempt(attempt.paper_id, attempt.attempt_id));
+    const ready = (questionOk.get(attempt.qid) === true && paperOk.get(attempt.paper_id) === true
+      && validLinks.has(JSON.stringify([attempt.paper_id, attempt.qid]))) || restoredOnly || recoveredOnly;
     bump(counts, "attempts", ready ? "added" : "invalid");
     if (ready) {
       attemptOk.set(attempt.attempt_id, true);

@@ -831,6 +831,19 @@ test("只读对账现算真身与派生差额", () => {
   assert.equal(healthy.healthy, true);
   assert.deepEqual(healthy.issues, []);
 
+  const strayAttempt = { ...state.attempts[0], paper_id: "gone" };
+  const strayInput = { ...input, state: { ...state, attempts: [strayAttempt] } };
+  const undone = {
+    import_id: "i1", paper_id: "gone", attempt_ids: [strayAttempt.attempt_id], undone_at: input.generatedAt,
+  };
+  const withHistory = reconcileNotebookState({ ...strayInput, undoneImports: [undone] });
+  assert.equal(withHistory.counts.find(item => item.key === "history_attempts")?.value, 1);
+
+  for (const undoneImports of [[], [{ ...undone, paper_id: "p1" }]]) {
+    const orphaned = reconcileNotebookState({ ...strayInput, undoneImports });
+    assert.equal(orphaned.issues.find(issue => issue.key === "orphan_attempts")?.count, 1);
+  }
+
   const mismatched = reconcileNotebookState({
     ...input,
     state: {
@@ -1957,6 +1970,16 @@ test("导入撤销登记保留作答并按条回滚派生状态", () => {
 
   const sourceNow = "插件导入后的原卷";
   const notebookNow = `${paper.id}\n插件导入后的错题本`;
+  const rolledBack = structuredClone(after);
+  // 模拟设备时钟回拨：导入后新增的正确作答时间戳早于导入时间，撤销仍必须被拒绝
+  rolledBack.attempts.push({
+    ...attempt("a-rolled", newQuestion.qid),
+    timestamp: "2001-01-01T00:00:00.000Z",
+    student_answer: "am",
+    is_correct: true,
+  });
+  assert.equal(planImportUndo(rolledBack, record, { source: sourceNow, notebook: notebookNow }).valid, false);
+
   const plan = planImportUndo(after, record, { source: sourceNow, notebook: notebookNow });
   assert.equal(plan.valid, true, plan.error);
   assert.equal(plan.attempts_kept, 2);
