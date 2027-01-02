@@ -202,7 +202,15 @@ export function renderPractice(root: HTMLElement, state: NotebookState, session:
     if (!row || session.problem || session.busy || row.readOnly || row.attempt || row.problem || row.status !== "ready") return;
     const answer = row.value.trim();
     if (!answer || answer === "______") return;
-    session.submit([{ qid: row.qid, answer }], "", { immediate: true });
+    session.submit([{ qid: row.qid, answer }], "", {
+      immediate: true,
+      onSettled: () => {
+        if (!session.isActive || !session.answering || session.busy || session.problem) return;
+        if (draft.current !== row.qid) return;
+        if (visible[visible.indexOf(current()) + 1]) return move(1);
+        focusAnswer(host);
+      },
+    });
   }
 
   host.onkeydown = event => {
