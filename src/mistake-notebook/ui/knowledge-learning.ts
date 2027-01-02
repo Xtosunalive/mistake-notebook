@@ -386,10 +386,10 @@ export class KnowledgeLearningView {
     const connection = readConnection(this.app);
     if (!connection.endpoint || !connection.model) {
       new Notice(t("请先在「模型设置」中配置本地或云端 AI 接口。"));
-      new TopicConnectionModal(this.app).open();
+      new TopicConnectionModal(this.app, () => { if (this.host?.isConnected) this.render(); }).open();
       return;
     }
-    const { prompt, questionCount } = buildTopicGuidePrompt(this.entry.state, this.entry.tag, getLocale());
+    const { prompt, questionCount } = buildTopicGuidePrompt(this.entry.state, this.entry.tag, getLocale(), this.app.vault.getFiles().map((file) => file.path));
     if (!questionCount) {
       this.aiError = t("该知识点下暂无可用于生成讲解的题目。");
       this.render();

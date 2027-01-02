@@ -323,6 +323,7 @@ export const UI_MESSAGES = {
   // Library scope
   "选择卷子范围：{name}": { en: "Choose paper scope: {name}", ko: "시험지 범위 선택: {name}" },
   "{count} 题": { en: "{count} questions", ko: "{count}문제" },
+  "{count} 题可判分（共 {total} 题）": { en: "{count} gradable questions (of {total})", ko: "채점 가능 {count}문제 (총 {total}문제)" },
   "全部卷子": { en: "All papers", ko: "전체 시험지" },
   "原卷": { en: "Source papers", ko: "원본 시험지" },
   "原卷登记已失效": { en: "Source paper record invalid", ko: "원본 시험지 등록 무효" },
