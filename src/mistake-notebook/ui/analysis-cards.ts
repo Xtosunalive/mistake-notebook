@@ -79,7 +79,7 @@ export class AnalysisCards {
   private query = "";
   private searchOpen = false;
   private tagState: PageState = { page: 0, size: 0 };
-  private bucket: PriorityBucket = "leech";
+  private bucket: PriorityBucket = "active";
   private priorityState: PageState = { page: 0, size: 0 };
 
   resetTagPage(): void {
@@ -249,22 +249,28 @@ export class AnalysisCards {
   private priorityOrder(): string {
     return this.bucket === "leech" ? t("按累计答错次数排序") : t("按到期时间排序");
   }
-
   private mountPriority(root: HTMLElement, rows: QueueRow[], actions: CardContext): void {
     const { state, today, collapsed } = actions;
+    const wrongQids = new Set(state.attempts.filter(attempt => !attempt.is_correct).map(attempt => attempt.qid));
     const groups = {
+      active: priorityRows(rows, "active", today, wrongQids),
       leech: priorityRows(rows, "leech", today),
       returned: priorityRows(rows, "returned", today),
     };
-    const alternative = this.bucket === "leech" ? "returned" : "leech";
-    if (!groups[this.bucket].length && groups[alternative].length) {
-      this.bucket = alternative;
-      this.priorityState.page = 0;
+    const order: PriorityBucket[] = ["active", "leech", "returned"];
+    if (!groups[this.bucket].length) {
+      const fallback = order.find(name => groups[name].length);
+      if (fallback && fallback !== this.bucket) {
+        this.bucket = fallback;
+        this.priorityState.page = 0;
+      }
     }
     const priorityTabs = getLocale() === "zh"
-      ? `<button type="button" class="mn-seg-btn" data-priority-tab="leech" data-tip="累计答错达到阈值的题" aria-label="累计答错，规则：累计答错达到阈值的题">累计答错 <b>${groups.leech.length}</b></button>
+      ? `<button type="button" class="mn-seg-btn" data-priority-tab="active" data-tip="仍在复习且答错过的题" aria-label="待复习，规则：仍在复习且答错过的题">待复习 <b>${groups.active.length}</b></button>
+          <button type="button" class="mn-seg-btn" data-priority-tab="leech" data-tip="累计答错达到阈值的题" aria-label="累计答错，规则：累计答错达到阈值的题">累计答错 <b>${groups.leech.length}</b></button>
           <button type="button" class="mn-seg-btn" data-priority-tab="returned" data-tip="巩固中且到期该复习的题" aria-label="巩固到期，规则：巩固中且到期该复习的题">巩固到期 <b>${groups.returned.length}</b></button>`
-      : `<button type="button" class="mn-seg-btn" data-priority-tab="leech" data-tip="${escapeHtml(t("累计答错达到阈值的题"))}" aria-label="${escapeHtml(t("累计答错，规则：累计答错达到阈值的题"))}">${escapeHtml(t("累计答错"))} <b>${groups.leech.length}</b></button>
+      : `<button type="button" class="mn-seg-btn" data-priority-tab="active" data-tip="${escapeHtml(t("仍在复习且答错过的题"))}" aria-label="${escapeHtml(t("待复习，规则：仍在复习且答错过的题"))}">${escapeHtml(t("待复习"))} <b>${groups.active.length}</b></button>
+          <button type="button" class="mn-seg-btn" data-priority-tab="leech" data-tip="${escapeHtml(t("累计答错达到阈值的题"))}" aria-label="${escapeHtml(t("累计答错，规则：累计答错达到阈值的题"))}">${escapeHtml(t("累计答错"))} <b>${groups.leech.length}</b></button>
           <button type="button" class="mn-seg-btn" data-priority-tab="returned" data-tip="${escapeHtml(t("巩固中且到期该复习的题"))}" aria-label="${escapeHtml(t("巩固到期，规则：巩固中且到期该复习的题"))}">${escapeHtml(t("巩固到期"))} <b>${groups.returned.length}</b></button>`;
     root.insertAdjacentHTML("beforeend", collapsibleCard({
       id: "analysis-priority",
@@ -289,7 +295,7 @@ export class AnalysisCards {
       const list = slice.items.map(row => priorityRow(row)).join("");
       const body = list
         ? list + pagerHtml("data-priority-page", slice)
-        : `<div class="mn-side-empty">${escapeHtml(this.bucket === "leech" ? t("暂无累计答错的题目") : t("暂无到期的巩固题"))}</div>`;
+        : `<div class="mn-side-empty">${escapeHtml(this.bucket === "active" ? t("暂无仍在复习的错题") : this.bucket === "leech" ? t("暂无累计答错的题目") : t("暂无到期的巩固题"))}</div>`;
       renderList(results, body, "data-priority-page");
     };
     const updateBucket = () => {
@@ -312,9 +318,11 @@ export class AnalysisCards {
       if (!button || button.disabled) return;
       const { priorityTab, priorityPractice, analysisItem } = button.dataset;
       if (priorityTab && priorityTab !== this.bucket) {
-        this.bucket = priorityTab === "returned" ? "returned" : "leech";
-        this.priorityState.page = 0;
-        updateBucket();
+        if (priorityTab === "active" || priorityTab === "leech" || priorityTab === "returned") {
+          this.bucket = priorityTab;
+          this.priorityState.page = 0;
+          updateBucket();
+        }
         return;
       }
       if (analysisItem) {
@@ -330,4 +338,5 @@ export class AnalysisCards {
     });
     updateBucket();
   }
+
 }

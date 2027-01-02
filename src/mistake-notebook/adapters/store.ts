@@ -1167,7 +1167,10 @@ export class MistakeNotebookStore {
       const addedPapers = backup.data.papers.filter(item => plan.selection.papers.includes(item.id));
       const addedQuestions = backup.data.questions.filter(item => plan.selection.questions.includes(item.qid));
       const addedLinks = backup.data.paper_links.filter(item => plan.selection.paper_links.includes(`${item.paper_id}\n${item.qid}`));
-      const addedCards = backup.data.cards.filter(item => plan.selection.cards.includes(item.qid));
+      const cardAdjustments = new Map((plan.cardAdjustments ?? []).map(card => [card.qid, card]));
+      const addedCards = backup.data.cards
+        .filter(item => plan.selection.cards.includes(item.qid))
+        .map(item => cardAdjustments.get(item.qid) ?? item);
       const addedAttempts = backup.data.attempts.filter(item => plan.selection.attempts.includes(item.attempt_id));
       const addedRounds = backup.data.rounds.filter(item => plan.selection.rounds.includes(item.round_id));
       const addedTopics = (backup.data.knowledge.topics ?? []).filter(item => plan.selection.topics.includes(item.id));

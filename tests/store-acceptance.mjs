@@ -9,7 +9,7 @@ const bundle = await build({
       export { MistakeNotebookStore } from "./src/mistake-notebook/adapters/store";
       export { MESSAGES, setLocaleForTest, t } from "./src/mistake-notebook/i18n";
       export { parseBatchInput } from "./src/mistake-notebook/domain/parser";
-      export { filterQueueRows } from "./src/mistake-notebook/domain/review-queue";
+      export { filterQueueRows, priorityQueueItems } from "./src/mistake-notebook/domain/review-queue";
       export { matchesQuestionSearch } from "./src/mistake-notebook/domain/question-search";
       export { DEFAULT_PAGE_SIZE, pageTokens, pagerHtml, paginate } from "./src/mistake-notebook/ui/paging";
       export { renderRichText } from "./src/mistake-notebook/ui/rich-text";
@@ -66,7 +66,7 @@ const bundle = await build({
 });
 
 const source = Buffer.from(bundle.outputFiles[0].contents).toString("base64");
-const { MESSAGES, setLocaleForTest, t, parseBatchInput, filterQueueRows, matchesQuestionSearch, DEFAULT_PAGE_SIZE, pageTokens, pagerHtml, paginate, renderRichText, appendGuideToNote, buildTopicGuidePrompt, readPracticeAnswers, practiceRevision, generatePracticePackageMarkdown, practiceRows, questionFingerprint, checkedAnswers, matchesOriginal, resolveOriginal, openPendingReviews, MistakeNotebookStore, TFile, TopicAnalysis, completionUrl, saveConnection, setResponder, planKnowledgeChangeNotes, todayString, parseTarget, openOriginalQuestion, hash16 } = await import("data:text/javascript;base64," + source);
+const { MESSAGES, setLocaleForTest, t, parseBatchInput, filterQueueRows, priorityQueueItems, matchesQuestionSearch, DEFAULT_PAGE_SIZE, pageTokens, pagerHtml, paginate, renderRichText, appendGuideToNote, buildTopicGuidePrompt, readPracticeAnswers, practiceRevision, generatePracticePackageMarkdown, practiceRows, questionFingerprint, checkedAnswers, matchesOriginal, resolveOriginal, openPendingReviews, MistakeNotebookStore, TFile, TopicAnalysis, completionUrl, saveConnection, setResponder, planKnowledgeChangeNotes, todayString, parseTarget, openOriginalQuestion, hash16 } = await import("data:text/javascript;base64," + source);
 
 const question = {
   order: 1, type: "fill_blank", stem: "I ___ here.", answer: "am", student_answer: "is",
@@ -4933,6 +4933,50 @@ test("R15S 挂错卷的错答整体拒收，错因错挂不影响合法数据", 
   assert.deepEqual((await vReopen.reconcile()).issues, []);
 });
 
+test("R15S 同题两次错答拒收其中一次时按留下的错答保留卡", async () => {
+  const vault = await memoryVault();
+  const imported = await vault.store.importPaper("甲", [{ ...question, tags: ["语法", "错因/审题"] }]);
+  const qid = vault.store.snapshot.questions[0].qid;
+  const keptAttempt = structuredClone(vault.store.snapshot.attempts[0]);
+  const keptCard = structuredClone(vault.store.snapshot.cards[0]);
+  const keptCauses = structuredClone(vault.store.snapshot.knowledge.causes);
+  const keptDaily = structuredClone(vault.store.snapshot.daily_log);
+  const partial = JSON.stringify(await vault.store.createBackup("2.12.0"));
+  await vault.store.judge(qid, imported.paper.id, false, "be", "auto");
+  const backup = await vault.store.createBackup("2.12.0");
+  const rejectedId = backup.data.attempts[1].attempt_id;
+  backup.data.attempts[1].paper_id = "paper-missing";
+  backup.data.knowledge.causes[rejectedId] = ["不该导入"];
+  const raw = JSON.stringify(backup);
+
+  const target = await memoryVault();
+  const plan = await target.store.previewBackupImport(raw);
+  assert.equal(plan.counts.attempts.added, 1);
+  assert.equal(plan.counts.attempts.invalid, 1);
+  assert.equal(plan.counts.cards.added, 1);
+  assert.equal(plan.counts.cards.invalid, 0);
+  assert.equal(plan.counts.causes.added, 1);
+  assert.equal(plan.counts.causes.invalid, 1);
+  await target.store.importBackup(raw);
+  const reopened = await target.open();
+  assert.deepEqual(reopened.snapshot.attempts, [keptAttempt]);
+  assert.deepEqual(reopened.snapshot.cards, [keptCard]);
+  assert.deepEqual(reopened.snapshot.knowledge.causes, keptCauses);
+  assert.deepEqual(reopened.snapshot.daily_log, keptDaily);
+  assert.equal(Object.hasOwn(reopened.snapshot.knowledge.causes, rejectedId), false);
+  assert.deepEqual((await reopened.reconcile()).issues, []);
+
+  const local = await memoryVault();
+  await local.store.importBackup(partial);
+  const localCards = structuredClone(local.store.snapshot.cards);
+  const localAttempts = structuredClone(local.store.snapshot.attempts);
+  await local.store.importBackup(raw);
+  const localReopened = await local.open();
+  assert.deepEqual(localReopened.snapshot.cards, localCards);
+  assert.deepEqual(localReopened.snapshot.attempts, localAttempts);
+  assert.equal(Object.hasOwn(localReopened.snapshot.knowledge.causes, rejectedId), false);
+});
+
 test("d R14J2 挂错卷的作答不被认作合法历史", async () => {
   const vault = await memoryVault();
   const { paper: paperA } = await vault.store.importPaper("卷一", [{ ...question, student_answer: "" }]);
@@ -5261,4 +5305,25 @@ test("R14O: 同路径同日重导两批，先导入的 record 失效后阻断撤
   const before = new Map(v.files);
   await assert.rejects(v.store.undoImport(old));
   assert.deepEqual(new Map(v.files), before);
+});
+
+test("学习分析列出仍在复习且答错过的题", async () => {
+  const { store } = await memoryVault();
+  const imported = await store.importPaper("甲", [{ ...question, tags: ["语法"] }]);
+  const qid = store.snapshot.questions[0].qid;
+  const today = todayString();
+  const active = () => priorityQueueItems(store.snapshot, "active", today).map(item => item.qid);
+  assert.deepEqual(active(), [qid]);
+  assert.equal(new Set(active()).size, active().length);
+  assert.deepEqual(priorityQueueItems(store.snapshot, "leech", today), []);
+  assert.deepEqual(priorityQueueItems(store.snapshot, "returned", today), []);
+  const pack = await store.createPracticePackage("甲", [{ qid, paperId: imported.paper.id }], store.dataFolder);
+  assert.deepEqual(active(), [qid]);
+  const inspection = (await store.inspectPracticePackages()).find(item => item.pack.id === pack.id);
+  await store.submitPracticeAnswers(pack, [{ qid, answer: "is" }], store.dataFolder, practiceRevision(inspection));
+  assert.deepEqual(active(), [qid]);
+  await store.importPaper("乙", [{ ...question, stem: "You ___ there.", answer: "are", student_answer: "are", tags: ["语法"] }]);
+  assert.deepEqual(active(), [qid]);
+  await store.markMastered(qid);
+  assert.deepEqual(active(), []);
 });

@@ -4,7 +4,7 @@ import { matchesQuestionSearch } from "./question-search";
 import { belongsTo, topics } from "./knowledge";
 
 export type QueueFilter = "review" | "scheduled" | "leech" | "mastered" | "archived";
-export type PriorityBucket = "leech" | "returned";
+export type PriorityBucket = "leech" | "returned" | "active";
 
 export interface ReviewSessionItem {
   qid: string;
@@ -120,17 +120,31 @@ export function tagQueueItems(state: NotebookState, tag: string): ReviewSessionI
 }
 
 /** 每个分组只收录能开练的题，沿用复习队列的到期顺序，反复错优先展示错误次数多的题。 */
-export function priorityRows(rows: QueueRow[], bucket: PriorityBucket, today: string): QueueRow[] {
+export function priorityRows(rows: QueueRow[], bucket: PriorityBucket, today: string, wrongQids: ReadonlySet<string> = new Set()): QueueRow[] {
   if (bucket === "leech") {
     return rows.filter(({ card }) => card.is_leech)
       .sort((left, right) => right.card.schedule.lapses - left.card.schedule.lapses);
   }
-  return rows.filter(({ card }) => card.schedule.phase === "right_consolidate"
-    && (card.in_notebook || (card.status === "scheduled" && card.schedule.due_date <= today)));
+  if (bucket === "returned") {
+    return rows.filter(({ card }) => card.schedule.phase === "right_consolidate"
+      && (card.in_notebook || (card.status === "scheduled" && card.schedule.due_date <= today)));
+  }
+  const seen = new Set<string>();
+  const result: QueueRow[] = [];
+  for (const row of rows) {
+    const { card } = row;
+    if (card.status === "mastered" || card.status === "archived") continue;
+    if (!wrongQids.has(card.qid)) continue;
+    if (seen.has(card.qid)) continue;
+    seen.add(card.qid);
+    result.push(row);
+  }
+  return result;
 }
 
 export function priorityQueueItems(state: NotebookState, bucket: PriorityBucket, today: string): ReviewSessionItem[] {
   const index = queueIndex(state);
   const rows = filterQueueRows(state, "review", "all", "", index);
-  return itemsForRows(state, priorityRows(rows, bucket, today), index);
+  const wrongQids = new Set(state.attempts.filter(attempt => !attempt.is_correct).map(attempt => attempt.qid));
+  return itemsForRows(state, priorityRows(rows, bucket, today, wrongQids), index);
 }
