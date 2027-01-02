@@ -485,19 +485,23 @@ export class MistakeNotebookStore {
   // 撤销登记认可导入后文本，或题目未变的按当前状态重新渲染文本（忽略 updated_at）。
   private async undoNotebookText(record: ImportUndoRecord, actual: string | null): Promise<string | null> {
     if (actual === null) return null;
+    // 标签与导入后不一致（如新的作答记录带来的分类）时维持严格比对，不返回宽容结果
+    const tagsDiffer =
+      record.question_snapshot !== undefined &&
+      record.question_snapshot.some(snapshot => {
+        const current = this.state.questions.find(item => item.qid === snapshot.qid);
+        return !current || JSON.stringify(current.tags) !== JSON.stringify(snapshot.tags);
+      });
+    if (record.question_snapshot === undefined || tagsDiffer) {
+      // 旧登记没有题目快照，维持严格比对，不返回宽容结果，避免误删已编辑的题目
+      return actual;
+    }
     const paper = this.state.papers.find(p => p.id === record.paper.id) ?? record.paper;
     const template = await this.readTemplate(NOTEBOOK_TEMPLATE_FILE, defaultNotebookTemplate());
     const rendered = generateNotebookMarkdown(this.state, paper, template);
-    // 只回溯导入时点之前的答题记录，检测题目（答案/解析）是否被用户改过
-    const asOfImport = generateNotebookMarkdown(
-      { ...this.state, attempts: this.state.attempts.filter(item => item.timestamp <= record.created_at) },
-      paper,
-      template,
-    );
+    // 题目快照已保证题目未被改动，文本与导入后或当前渲染一致即可回溯
     if (matchesIgnoringUpdatedAt(actual, record.notebook_after)) return record.notebook_after;
-    if (matchesIgnoringUpdatedAt(actual, rendered) && matchesIgnoringUpdatedAt(asOfImport, record.notebook_after)) {
-      return record.notebook_after;
-    }
+    if (matchesIgnoringUpdatedAt(actual, rendered)) return record.notebook_after;
     return actual;
   }
 

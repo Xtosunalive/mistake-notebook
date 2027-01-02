@@ -578,6 +578,14 @@ export const VIEW_MESSAGES = {
     en: "Cannot read the review card timestamps of question {qid}; fix cards.json and retry",
     ko: "문제 {qid}의 복습 카드 타임스탬프를 읽을 수 없습니다. cards.json을 수정한 후 다시 시도하세요",
   },
+  "题目在导入后已被修改，已阻止撤销": {
+    en: "The question was edited after import; undo has been blocked",
+    ko: "문제를 가져온 후 수정되어 실행 취소가 차단되었습니다",
+  },
+  "导入后已有新的作答记录，已阻止撤销": {
+    en: "New attempt records exist after import; undo has been blocked",
+    ko: "가져온 후 새로운 풀이 기록이 있어 실행 취소가 차단되었습니다",
+  },
   "「{title}」第 {orders} 题依赖本批题目，请先在删除恢复中恢复该卷": { en: "Questions {orders} of \"{title}\" depend on this batch; restore that paper in deletion recovery first", ko: "\"{title}\"의 {orders}번 문제가 이 일괄 항목에 의존합니다. 먼저 삭제 복원에서 해당 시험지를 복원하세요" },
   "原题依据缺失，这条作答无法评定。撤销该批导入后可重新导入": {
     en: "The original question snapshot is missing, so this answer cannot be graded. Undo that import batch and import again.",

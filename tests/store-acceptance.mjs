@@ -4536,7 +4536,7 @@ test("R13r: 导入后题库题目被编辑时，撤销导入必须被拒绝", as
   const previous = store.snapshot.questions[0];
   await store.saveQuestion({ ...previous, answer: "was", explain: "手写解析", tags: ["新标签"] }, previous);
   const record = (await store.listImportUndos()).find(record => record.paper.title === "甲");
-  assert.ok(record.plan.messages.some(message => /随卷错题本已被修改/.test(message)));
+  assert.ok(record.plan.messages.some(message => /题目在导入后已被修改/.test(message)));
   await assert.rejects(() => store.undoImport(record));
   assert.ok(store.snapshot.questions.some(q => q.id === previous.id));
 });
@@ -4553,4 +4553,95 @@ test("R13s: 升级前文件与题库已同步改题的旧手写卷，升级后�
   const reopened = await open();
   const preview = await reopened.previewMarkdown(paper.id, "paper");
   assert.equal(preview.body, editedPaper);
+});
+
+test("R13t: 题库未展示的题目被编辑时，撤销导入必须被拒绝", async () => {
+  const { store } = await memoryVault();
+  await store.importPaper("甲", [{ ...question, student_answer: "am" }]);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  const previous = store.snapshot.questions[0];
+  await store.saveQuestion({ ...previous, explain: "手写解析", tags: ["新标签"] }, previous);
+  const record = (await store.listImportUndos()).find(record => record.paper.title === "甲");
+  assert.ok(record.plan.messages.some(message => /题目在导入后已被修改/.test(message)));
+  await assert.rejects(() => store.undoImport(record));
+  assert.ok(store.snapshot.questions.some(q => q.explain === "手写解析"));
+});
+
+test("R13u: 旧注册记录缺少 question_snapshot 时保持严格拒绝", async () => {
+  const { adapter, store } = await memoryVault();
+  await store.importPaper("甲", [{ ...question, student_answer: "am" }]);
+  const registryPath = store.path("import_registry.json");
+  const registry = JSON.parse(await adapter.read(registryPath));
+  delete registry.records[0].question_snapshot;
+  await adapter.write(registryPath, JSON.stringify(registry));
+  await new Promise(resolve => setTimeout(resolve, 20));
+  const previous = store.snapshot.questions[0];
+  await store.saveQuestion({ ...previous, explain: "手写解析", tags: ["新标签"] }, previous);
+  const record = (await store.listImportUndos()).find(record => record.paper.title === "甲");
+  await assert.rejects(() => store.undoImport(record));
+  assert.ok(store.snapshot.questions.some(q => q.explain === "手写解析"));
+});
+
+test("R13v: 导入后产生复习卡片时，撤销导入必须被拒绝", async () => {
+  const { store } = await memoryVault();
+  const { paper } = await store.importPaper("甲", [{ ...question, student_answer: "am" }]);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  const qid = store.snapshot.questions[0].qid;
+  await store.judge(qid, paper.id, false, "are", "auto");
+  const record = (await store.listImportUndos()).find(record => record.paper.title === "甲");
+  assert.ok(record.plan.messages.some(message => /复习计划在导入后已变化/.test(message)));
+  await assert.rejects(() => store.undoImport(record));
+  assert.ok(store.snapshot.cards.some(card => card.qid === qid));
+});
+
+test("R13w: 其他导入产生复习卡片时，撤销导入必须被拒绝", async () => {
+  const { store } = await memoryVault();
+  await store.importPaper("甲", [{ ...question, student_answer: "am" }]);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  // 导入乙（答错的题目）本身就会创建复习卡片，无需判分
+  await store.importPaper("乙", [question]);
+  const record = (await store.listImportUndos()).find(record => record.paper.title === "甲");
+  assert.ok(record.plan.messages.some(message => /复习计划在导入后已变化/.test(message)));
+  await assert.rejects(() => store.undoImport(record));
+  assert.ok(store.snapshot.cards.length > 0);
+});
+
+test("R13x: 仅标签变更且未重写题库时不阻止撤销导入", async () => {
+  const { adapter, store, open } = await memoryVault();
+  const { paper } = await store.importPaper("甲", [question]);
+  const path = store.path("questions.json");
+  const list = JSON.parse(await adapter.read(path));
+  list[0].tags = ["时态"];
+  await adapter.write(path, JSON.stringify(list, null, 2));
+  const reopened = await open();
+  const record = (await reopened.listImportUndos()).find(r => r.paper.title === "甲");
+  assert.deepEqual(record.plan.messages, []);
+  await reopened.undoImport(record);
+  assert.equal(reopened.snapshot.papers.length, 0);
+  assert.ok(paper);
+});
+
+test("R13y: 导入后新增正确作答记录时撤销导入必须被拒绝", async () => {
+  const { store } = await memoryVault();
+  const { paper } = await store.importPaper("甲", [{ ...question, student_answer: "am" }]);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  await store.judge(store.snapshot.questions[0].qid, paper.id, false, "am", "auto");
+  const record = (await store.listImportUndos()).find(r => r.paper.title === "甲");
+  assert.ok(record.plan.messages.some(message => /导入后已有新的作答记录/.test(message)));
+  await assert.rejects(() => store.undoImport(record));
+  assert.equal(store.snapshot.papers.length, 1);
+});
+
+test("R13z: 撤销导入后在同一路径重新导入相同草稿必须成功且撤销记录无警告", async () => {
+  const { adapter, store } = await memoryVault();
+  const { path } = await store.createPaperDraft("甲");
+  await store.importPaper("甲", [question], path, await adapter.read(path));
+  const first = (await store.listImportUndos()).find(r => r.paper.title === "甲");
+  await store.undoImport(first);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  await store.importPaper("甲", [question], path, await adapter.read(path));
+  const record = (await store.listImportUndos()).find(r => r.paper.title === "甲");
+  assert.deepEqual(record.plan.messages, []);
+  await store.undoImport(record);
+  assert.equal(store.snapshot.papers.length, 0);
 });

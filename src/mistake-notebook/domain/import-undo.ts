@@ -1,4 +1,4 @@
-import type { Attempt, Card, NotebookState, Paper, PaperLink } from "../types";
+import type { Attempt, Card, NotebookState, Paper, PaperLink, Question } from "../types";
 import { t } from "../i18n";
 import { assertCardTimestamps, hash16, isCardTimestamp, stripBom, withoutOneSidedBasis } from "../utils";
 import type { DeletedPaperRecord } from "./deletion-recovery";
@@ -17,6 +17,8 @@ export interface ImportUndoRecord {
   attempt_ids: string[];
   /** 本次导入暂存的待评作答 id；旧登记可能没有该字段 */
   pending_ids?: string[];
+  /** 导入后新题的快照；旧登记可能没有该字段 */
+  question_snapshot?: Question[];
   before_cards: Card[];
   before_causes: Record<string, string[]>;
   after_cards: Card[];
@@ -158,6 +160,7 @@ export function createImportUndoRecord(
     affected_question_ids: [...qids],
     attempt_ids: [...attemptIds],
     pending_ids: [...(options.pendingIds ?? [])],
+    question_snapshot: structuredClone(after.questions.filter(question => options.newQuestionIds.includes(question.qid))),
     before_cards: structuredClone(before.cards.filter(card => qids.has(card.qid))),
     before_causes: Object.fromEntries(Object.entries(before.knowledge.causes)
       .filter(([attemptId]) => attemptIds.has(attemptId))),
@@ -222,6 +225,12 @@ export function parseImportRegistry(raw: string): ImportRegistryParse {
       || !nonEmptyString(entry.source_path) || (entry.source_before !== null && typeof entry.source_before !== "string")
       || typeof entry.source_after !== "string" || !nonEmptyString(entry.notebook_path)
       || typeof entry.notebook_after !== "string") {
+      errors.push(t("import_registry.json 第 {index} 条记录无效，已跳过", { index: index + 1 }));
+      return;
+    }
+    if (entry.question_snapshot !== undefined
+      && (!Array.isArray(entry.question_snapshot)
+        || !entry.question_snapshot.every(item => isRecord(item) && typeof item.qid === "string"))) {
       errors.push(t("import_registry.json 第 {index} 条记录无效，已跳过", { index: index + 1 }));
       return;
     }
@@ -297,10 +306,37 @@ export function planImportUndo(
     }
     cards += 1;
   }
-  if (state.cards.some(card => record.before_cards.some(item => item.qid === card.qid)
+  // 使用受影响题目集合判断，避免漏掉导入后才新建的卡片
+  if (state.cards.some(card => record.affected_question_ids.includes(card.qid)
     && !record.after_cards.some(item => item.qid === card.qid))) {
     cardConflicts.push(t("新增卡片"));
   }
+
+  // 用导入后的题目快照检测用户改动，比按渲染结果比对更可靠
+  const otherPaperQids = new Set(
+    state.paper_links.filter(link => link.paper_id !== record.paper.id).map(link => link.qid),
+  );
+  for (const snapshot of record.question_snapshot ?? []) {
+    const removable = record.new_question_ids.includes(snapshot.qid) && !otherPaperQids.has(snapshot.qid);
+    if (!removable) continue;
+    const current = state.questions.find(item => item.qid === snapshot.qid);
+    // 仅标签变更（知识重命名/自动分类）不视为题目被修改
+    if (current) {
+      const { tags: _snapshotTags, ...snapshotRest } = snapshot;
+      const { tags: _currentTags, ...currentRest } = current;
+      if (!sameJson(currentRest, snapshotRest)) messages.push(t("题目在导入后已被修改，已阻止撤销"));
+    }
+  }
+
+  // 撤销后 paper_id 会被复用且 attempts 只增不删，需按时间过滤掉上次导入的旧作答记录
+  const hasNewerAttempt = state.attempts.some(
+    attempt =>
+      attempt.paper_id === record.paper.id &&
+      !record.attempt_ids.includes(attempt.attempt_id) &&
+      !(record.pending_ids ?? []).includes(attempt.attempt_id) &&
+      attempt.timestamp >= record.created_at,
+  );
+  if (hasNewerAttempt) messages.push(t("导入后已有新的作答记录，已阻止撤销"));
 
   for (const [attemptId, afterCauses] of Object.entries(record.after_causes)) {
     const current = state.knowledge.causes[attemptId];
