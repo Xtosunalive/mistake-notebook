@@ -6,6 +6,7 @@ import {
   writeAtomic,
   STREAMS,
   tables,
+  type Extra,
   type FileAction,
   type PendingSave,
   type SaveReceipt,
@@ -471,7 +472,7 @@ export class MistakeNotebookStore {
 
   private async readImportRegistry(): Promise<ImportRegistryParse> {
     const path = this.path("import_registry.json");
-    if (!(await this.app.vault.adapter.exists(path))) return { records: [], errors: [] };
+    if (!(await this.app.vault.adapter.exists(path))) return { records: [], undone: [], errors: [] };
     return parseImportRegistry(await this.app.vault.adapter.read(path));
   }
 
@@ -484,12 +485,13 @@ export class MistakeNotebookStore {
     return this.serialize(async () => {
       const registry = await this.readImportRegistry();
       if (registry.errors.length) throw new Error(registry.errors.join(t("；")));
+      const deletions = await this.readDeletionRegistry();
       return Promise.all(registry.records.map(async record => ({
         ...record,
         plan: planImportUndo(this.state, record, {
           source: await this.sourceText(record.source_path),
           notebook: await this.sourceText(record.notebook_path),
-        }),
+        }, deletions.records),
       })));
     });
   }
@@ -509,7 +511,8 @@ export class MistakeNotebookStore {
         source: await this.sourceText(record.source_path),
         notebook: await this.sourceText(record.notebook_path),
       };
-      const plan = planImportUndo(this.state, current, files);
+      const deletions = await this.readDeletionRegistry();
+      const plan = planImportUndo(this.state, current, files, deletions.records);
       if (!plan.valid) throw new Error(plan.error);
       const next = applyImportUndo(this.state, current, plan);
       const records = registry.records.filter(item => item.import_id !== current.import_id);
@@ -530,7 +533,12 @@ export class MistakeNotebookStore {
         await this.persist(next, current.affected_question_ids, undefined, [], true, [{
           name: "import_registry",
           before: hash16(raw),
-          text: serializeImportRegistryText(records),
+          text: serializeImportRegistryText(records, [...registry.undone, {
+            import_id: current.import_id,
+            paper_id: current.paper.id,
+            attempt_ids: this.state.attempts.filter(a => a.paper_id === current.paper.id).map(a => a.attempt_id),
+            undone_at: undoAt,
+          }]),
           generated_at: undoAt,
         }], undefined, { importId: current.import_id, actions });
         return {
@@ -921,6 +929,10 @@ export class MistakeNotebookStore {
     return this.serialize(async () => {
       this.state = (await this.readTables()).state;
       const inspections = await this.readPracticeInspections();
+      const deletions = await this.readDeletionRegistry();
+      if (deletions.errors.length) throw new Error(deletions.errors.join(t("；")));
+      const importReg = await this.readImportRegistry();
+      if (importReg.errors.length) throw new Error(importReg.errors.join(t("；")));
       const assets: BackupAsset[] = [];
       const linkedById = new Map<string, { note_id: string; last_seen_path: string }>();
       try {
@@ -978,10 +990,23 @@ export class MistakeNotebookStore {
           content: content ? inspection.answer ?? null : null,
         });
       }
+      // attempts.jsonl 中本就没有 tags 的行导出时保持无 tags，避免把内存补全写进备份。
+      const rawAttempts = await this.readJsonLines<Attempt>(this.path("attempts.jsonl"));
+      const untagged = new Set(rawAttempts.filter(item => !Array.isArray(item.tags)).map(item => item.attempt_id));
+      const exportState: NotebookState = {
+        ...this.state,
+        attempts: this.state.attempts.map(item => {
+          if (!untagged.has(item.attempt_id)) return item;
+          const { tags: _tags, ...rest } = item;
+          return rest as Attempt;
+        }),
+      };
       return createBackupEnvelope({
-        state: this.state,
+        state: exportState,
         packages: inspections.map(item => item.pack),
         assets,
+        deletionRecords: deletions.records,
+        undoneImports: importReg.undone,
         exportedAt: nowIso(),
         ...(sourceVersion ? { sourceVersion } : {}),
       });
@@ -1020,11 +1045,22 @@ export class MistakeNotebookStore {
     alignPracticeBackup(backup, inspections);
     await checkPracticeBackup(this.app, this.paperFolder, state, packages, backup, "preview");
     const files = await this.currentFiles(backup.assets.filter(asset => asset.content !== null).map(asset => asset.path));
-    const plan = planBackupImport({ state, packages, backup, files });
+    // 先读原文再解析，保证解析与后续写入基于同一份文本，避免两次读取间被改动。
+    const deletionRaw = await this.deletionRegistryRaw();
+    const importRaw = await this.importRegistryRaw();
+    const deletions = parseDeletionRegistry(deletionRaw);
+    if (deletions.errors.length) throw new Error(deletions.errors.join(t("；")));
+    const importReg = parseImportRegistry(importRaw);
+    if (importReg.errors.length) throw new Error(importReg.errors.join(t("；")));
+    const plan = planBackupImport({
+      state, packages, backup, files,
+      deletionRecords: deletions.records,
+      undoneImports: importReg.undone,
+    });
     if (plan.counts.practice_packages.conflicts || plan.counts.practice_packages.invalid) {
       throw new Error(t("重练卷文件或来源与当前题库冲突，请核对后重新导入"));
     }
-    return { backup, packages, state, files, plan };
+    return { backup, packages, state, files, plan, deletions, importReg, deletionRaw, importRaw };
   }
 
   async importBackup(raw: string): Promise<BackupImportResult> {
@@ -1035,7 +1071,7 @@ export class MistakeNotebookStore {
       const adapter = this.app.vault.adapter;
       const readManifest = async () => await adapter.exists(manifest) ? await adapter.read(manifest) : "";
       const before = await readManifest();
-      const { backup, packages, state, files, plan } = await this.prepareBackupImport(raw);
+      const { backup, packages, state, files, plan, deletions, importReg, deletionRaw, importRaw } = await this.prepareBackupImport(raw);
       if (!plan.valid) throw new Error(plan.error || t("备份导回预检失败"));
       this.state = state;
       if (await this.app.vault.adapter.exists(this.path("pending-save.json"))) {
@@ -1091,7 +1127,8 @@ export class MistakeNotebookStore {
         : undefined;
       const changed = addedPapers.length + addedQuestions.length + addedLinks.length + addedCards.length
         + addedAttempts.length + addedRounds.length + addedTopics.length + addedNotes.length
-        + Object.keys(addedCauses).length + addedPackages.length + addedPendingReviews.length;
+        + Object.keys(addedCauses).length + addedPackages.length + addedPendingReviews.length
+        + plan.deletionRecords.length + plan.undoneImports.length;
       const conflicts = Object.values(plan.counts).reduce((total, item) => total + item.conflicts, 0);
       const invalid = Object.values(plan.counts).reduce((total, item) => total + item.invalid, 0);
       const created: CreatedMarkdown[] = [];
@@ -1110,10 +1147,21 @@ export class MistakeNotebookStore {
         if (backup.data.practice_packages.length) {
           await checkPracticeBackup(this.app, paperFolder, next, packages, backup, "written", created);
         }
+        const extras: Extra[] = [];
+        if (packageRaw) extras.push({ name: "practice_packages", before: hash16(before), text: packageRaw });
+        if (plan.deletionRecords.length) extras.push({
+          name: "deletion_registry",
+          before: hash16(deletionRaw),
+          text: serializeDeletionRegistryText([...deletions.records, ...plan.deletionRecords]),
+        });
+        if (plan.undoneImports.length) extras.push({
+          name: "import_registry",
+          before: hash16(importRaw),
+          text: serializeImportRegistryText(importReg.records, [...importReg.undone, ...plan.undoneImports]),
+        });
         if (changed) {
-          await this.persist(next, [], undefined, [], true, packageRaw ? [{
-            name: "practice_packages", before: hash16(before), text: packageRaw,
-          }] : undefined, assertCurrent);
+          await this.persist(next, [], undefined, [], true, extras.length ? extras : undefined, assertCurrent);
+          this.state = (await this.readTables()).state;
         } else await assertCurrent();
       } catch (error) {
         if (await adapter.exists(joinPath(folder, "pending-save.json"))) throw error;
@@ -1592,7 +1640,7 @@ export class MistakeNotebookStore {
     await this.persist(next, qids, !normalizedSourcePath || generated ? { paperId, original: raw } : undefined, [], true, [{
       name: "import_registry",
       before: hash16(importRegistryRaw),
-      text: serializeImportRegistryText(importRecords),
+      text: serializeImportRegistryText(importRecords, parsedRegistry.undone),
       generated_at: timestamp,
     }]);
     return { paper, added, reused, wrong, attempts: newAttempts.length, pending, skipped };

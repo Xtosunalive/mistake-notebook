@@ -1,6 +1,7 @@
 import type { Attempt, Card, NotebookState, Paper, PaperLink } from "../types";
 import { t } from "../i18n";
 import { hash16, stripBom } from "../utils";
+import type { DeletedPaperRecord } from "./deletion-recovery";
 
 export const IMPORT_REGISTRY_FORMAT_VERSION = 1;
 
@@ -28,13 +29,23 @@ export interface ImportUndoRecord {
   notebook_after: string;
 }
 
+/** 撤销后保留的作答依据，只用于解释历史，无权恢复或删除任何内容。 */
+export interface UndoneImport {
+  import_id: string;
+  paper_id: string;
+  attempt_ids: string[];
+  undone_at: string;
+}
+
 export interface ImportRegistry {
   format_version: number;
   records: ImportUndoRecord[];
+  undone?: UndoneImport[];
 }
 
 export interface ImportRegistryParse {
   records: ImportUndoRecord[];
+  undone: UndoneImport[];
   errors: string[];
 }
 
@@ -157,20 +168,39 @@ export function createImportUndoRecord(
   };
 }
 
+export function isUndoneImport(value: unknown): value is UndoneImport {
+  return isRecord(value) && nonEmptyString(value.import_id) && nonEmptyString(value.paper_id)
+    && nonEmptyString(value.undone_at) && Array.isArray(value.attempt_ids)
+    && value.attempt_ids.every(nonEmptyString);
+}
+
 export function parseImportRegistry(raw: string): ImportRegistryParse {
   const text = stripBom(raw).trim();
-  if (!text) return { records: [], errors: [] };
+  if (!text) return { records: [], undone: [], errors: [] };
   let value: unknown;
   try {
     value = JSON.parse(text);
   } catch (error) {
-    return { records: [], errors: [t("import_registry.json 解析失败：{error}", { error: error instanceof Error ? error.message : String(error) })] };
+    return { records: [], undone: [], errors: [t("import_registry.json 解析失败：{error}", { error: error instanceof Error ? error.message : String(error) })] };
   }
   if (!isRecord(value) || value.format_version !== IMPORT_REGISTRY_FORMAT_VERSION || !Array.isArray(value.records)) {
-    return { records: [], errors: [t("import_registry.json 是较新或无效格式，插件不会覆盖它")] };
+    return { records: [], undone: [], errors: [t("import_registry.json 是较新或无效格式，插件不会覆盖它")] };
   }
   const records: ImportUndoRecord[] = [];
   const errors: string[] = [];
+  const undone: UndoneImport[] = [];
+  const undoneValue = value.undone ?? [];
+  if (Array.isArray(undoneValue)) {
+    undoneValue.forEach((entry, index) => {
+      if (!isUndoneImport(entry)) {
+        errors.push(t("import_registry.json 第 {index} 条记录无效，已跳过", { index: index + 1 }));
+        return;
+      }
+      undone.push(entry);
+    });
+  } else {
+    errors.push(t("import_registry.json 第 {index} 条记录无效，已跳过", { index: 1 }));
+  }
   value.records.forEach((entry, index) => {
     if (!isRecord(entry) || entry.format_version !== IMPORT_REGISTRY_FORMAT_VERSION
       || !nonEmptyString(entry.import_id) || !nonEmptyString(entry.created_at) || typeof entry.source_version !== "string"
@@ -192,11 +222,15 @@ export function parseImportRegistry(raw: string): ImportRegistryParse {
     }
     records.push(entry as unknown as ImportUndoRecord);
   });
-  return { records, errors };
+  return { records, undone, errors };
 }
 
-export function serializeImportRegistryText(records: ImportUndoRecord[]): string {
-  const registry: ImportRegistry = { format_version: IMPORT_REGISTRY_FORMAT_VERSION, records };
+export function serializeImportRegistryText(records: ImportUndoRecord[], undone: UndoneImport[]): string {
+  const registry: ImportRegistry = {
+    format_version: IMPORT_REGISTRY_FORMAT_VERSION,
+    records,
+    ...(undone.length ? { undone } : {}),
+  };
   return JSON.stringify(registry, null, 2) + "\n";
 }
 
@@ -231,6 +265,7 @@ export function planImportUndo(
   state: NotebookState,
   record: ImportUndoRecord,
   files: { source: string | null; notebook: string | null },
+  deletions: DeletedPaperRecord[] = [],
 ): ImportUndoPlan {
   const messages: string[] = [];
   const paper = state.papers.find(item => item.id === record.paper.id);
@@ -281,6 +316,20 @@ export function planImportUndo(
   const pendingIds = record.pending_ids ?? [];
   const gradedPending = pendingIds.filter(id => attemptsById.has(id));
   if (gradedPending.length) messages.push(t("{count} 条待评作答已评定", { count: gradedPending.length }));
+  // 撤销保留的题目仍被未恢复的删除卷依赖时，先要求恢复该卷。
+  const unrestored = deletions.filter(item => !item.restored_at);
+  const dependentQids = (record.new_question_ids ?? []).filter(qid =>
+    !state.paper_links.some(link =>
+      link.paper_id !== record.paper.id && link.qid === qid)
+    && !unrestored.some(item => item.questions.some(question => question.qid === qid)));
+  for (const deletion of unrestored) {
+    const orders = deletion.paper_links.filter(link => dependentQids.includes(link.qid)).map(link => link.order);
+    if (orders.length) {
+      messages.push(t("「{title}」第 {orders} 题依赖本批题目，请先在删除恢复中恢复该卷", {
+        title: deletion.paper.title, orders: orders.join(t("、")),
+      }));
+    }
+  }
 
   const sourceMatchesBefore = files.source === record.source_before;
   const sourceMatchesAfter = files.source === record.source_after;

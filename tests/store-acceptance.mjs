@@ -3937,3 +3937,198 @@ test("未选题型但题库已有同题时无需选择，正常导入", async ()
   assert.equal(result.pending, 1);
   assert.equal(store.snapshot.questions.length, 1);
 });
+
+
+// dR05a：删除论文随备份迁移，恢复后待复习可评分，重复导入不复活已评分项。
+test("d R05a 删除论文随备份迁移且恢复后可评分", async () => {
+  const vault = await memoryVault();
+  const { paper } = await vault.store.importPaper("卷一", [question, pendingSub({ order: 2, stem: "求电阻", tags: ["物理"] })]);
+  const source = await vault.adapter.read(paper.path);
+  await vault.adapter.remove(paper.path);
+  await vault.store.removeDeletedPaper(paper.path, paper.id, "2.11.0");
+  const backup = await vault.store.createBackup("2.11.0");
+  assert.equal(backup.data.deletion_records.length, 1);
+
+  const target = await memoryVault();
+  const plan = await target.store.previewBackupImport(JSON.stringify(backup));
+  assert.equal(plan.valid, true);
+  assert.equal(plan.counts.attempts.invalid, 0);
+  await target.store.importBackup(JSON.stringify(backup));
+  assert.equal(target.store.snapshot.attempts.length, 1);
+  assert.equal(target.store.snapshot.pending_reviews.length, 1);
+  assert.equal(openPendingReviews(target.store.snapshot).length, 0);
+  assert.equal((await target.store.listDeletedPapers()).length, 1);
+
+  const entry = (await target.store.listDeletedPapers())[0];
+  await target.adapter.write(entry.paper.path, source);
+  await target.store.restoreDeletedPaper(entry);
+  const visible = openPendingReviews(target.store.snapshot);
+  assert.equal(visible.length, 1);
+  await target.store.gradePending(visible[0].attempt_id, true);
+  assert.equal(target.store.snapshot.attempts.length, 2);
+
+  await target.store.importBackup(JSON.stringify(backup));
+  assert.equal(target.store.snapshot.attempts.length, 2);
+  assert.equal(target.store.snapshot.pending_reviews.length, 0);
+  assert.equal(openPendingReviews(target.store.snapshot).length, 0);
+  assert.equal((await target.store.listDeletedPapers()).length, 0);
+});
+
+// dR05b：先恢复再删除后，导入旧备份不得回退删除记录的 deleted_at。
+test("d R05b 重复删除后导入旧备份保留较新的删除记录", async () => {
+  const vault = await memoryVault();
+  const { paper } = await vault.store.importPaper("卷一", [question, pendingSub({ order: 2, stem: "求电阻", tags: ["物理"] })]);
+  const source = await vault.adapter.read(paper.path);
+  await vault.adapter.remove(paper.path);
+  await vault.store.removeDeletedPaper(paper.path, paper.id, "2.11.0");
+  const firstDeletedAt = (await vault.store.listDeletedPapers())[0].deleted_at;
+  const backup = await vault.store.createBackup("2.11.0");
+  await vault.adapter.write(paper.path, source);
+  await vault.store.restoreDeletedPaper((await vault.store.listDeletedPapers())[0]);
+  assert.equal((await vault.store.listDeletedPapers()).length, 0);
+
+  await vault.adapter.remove(paper.path);
+  await vault.store.removeDeletedPaper(paper.path, paper.id, "2.11.0");
+  const newerDeletedAt = (await vault.store.listDeletedPapers())[0].deleted_at;
+
+  await vault.store.importBackup(JSON.stringify(backup));
+  const entries = await vault.store.listDeletedPapers();
+  assert.equal(entries.length, 1);
+  assert.ok(entries[0].deleted_at >= firstDeletedAt);
+  assert.equal(entries[0].deleted_at, newerDeletedAt);
+});
+
+// dR05c：旧版无 tags 的 attempt 行在改题、导出、导入后都不应带上 tags。
+test("d R05c 旧版无 tags 的 attempt 保持无 tags", async () => {
+  const vault = await memoryVault();
+  const { paper } = await vault.store.importPaper("卷一", [question]);
+  const qid = vault.store.snapshot.questions[0].qid;
+  const path = vault.store.path("attempts.jsonl");
+  const stripped = (await vault.adapter.read(path)).trim().split("\n")
+    .map(line => {
+      const row = JSON.parse(line);
+      delete row.tags;
+      return JSON.stringify(row);
+    })
+    .join("\n") + "\n";
+  await vault.adapter.write(path, stripped);
+
+  const reopened = await vault.open();
+  const previous = reopened.snapshot.questions.find(item => item.qid === qid);
+  await reopened.saveQuestion({ ...previous, tags: ["新标签"] }, previous);
+  const backup = await reopened.createBackup("2.11.0");
+  assert.ok(!("tags" in backup.data.attempts[0]));
+
+  const target = await memoryVault();
+  await target.store.importBackup(JSON.stringify(backup));
+  const reexported = await target.store.createBackup("2.11.0");
+  assert.ok(!("tags" in reexported.data.attempts[0]));
+
+  const plan = await target.store.previewBackupImport(JSON.stringify(backup));
+  assert.equal(plan.counts.attempts.conflicts, 0);
+});
+
+// dR05d：撤销导入后，记录仍随备份迁移且可在新库继续接力导出。
+test("d R05d 撤销导入的记录仍可跨库迁移", async () => {
+  const vault = await memoryVault();
+  await vault.store.importPaper("卷一", [question]);
+  const record = (await vault.store.listImportUndos()).at(-1);
+  await vault.store.undoImport(record);
+  const backup = await vault.store.createBackup("2.11.0");
+
+  const mid = await memoryVault();
+  const plan = await mid.store.previewBackupImport(JSON.stringify(backup));
+  assert.equal(plan.counts.attempts.invalid, 0);
+  await mid.store.importBackup(JSON.stringify(backup));
+  assert.equal(mid.store.snapshot.attempts.length, 1);
+
+  const backup2 = await mid.store.createBackup("2.11.0");
+  const third = await memoryVault();
+  await third.store.importBackup(JSON.stringify(backup2));
+  assert.equal(third.store.snapshot.attempts.length, 1);
+});
+
+// dR06：同题双向导入，冲突时各自保留自己的评分、卡片与错因。
+test("d R06 同题双向导入各自保留评分结果", async () => {
+  const vault = await memoryVault();
+  await vault.store.importPaper("卷一", [pendingSub({ tags: ["物理", "错因/粗心"] })]);
+  const backup = await vault.store.createBackup("2.11.0");
+
+  const a = await memoryVault();
+  await a.store.importBackup(JSON.stringify(backup));
+  const b = await memoryVault();
+  await b.store.importBackup(JSON.stringify(backup));
+  const attemptA = a.store.snapshot.pending_reviews[0].attempt_id;
+  const attemptB = b.store.snapshot.pending_reviews[0].attempt_id;
+  await a.store.gradePending(attemptA, true);
+  await b.store.gradePending(attemptB, false);
+
+  const backupB = await b.store.createBackup("2.11.0");
+  const plan = await a.store.previewBackupImport(JSON.stringify(backupB));
+  assert.equal(plan.counts.attempts.conflicts, 1);
+  await a.store.importBackup(JSON.stringify(backupB));
+  const snapA = a.store.snapshot;
+  assert.equal(snapA.attempts.length, 1);
+  assert.equal(snapA.attempts[0].is_correct, true);
+  assert.equal(snapA.cards.length, 0);
+  assert.equal((snapA.knowledge.causes[attemptA] ?? []).length, 0);
+
+  await b.store.importBackup(JSON.stringify(backup));
+  const snapB = b.store.snapshot;
+  assert.equal(snapB.attempts.length, 1);
+  assert.equal(snapB.attempts[0].is_correct, false);
+  assert.equal(snapB.cards.length, 1);
+  assert.ok((snapB.knowledge.causes[attemptB] ?? []).length > 0);
+});
+
+async function dExpectRejected(target, mutated, keyword) {
+  const plan = await target.store.previewBackupImport(JSON.stringify(mutated));
+  assert.equal(plan.valid, false);
+  assert.ok(plan.error.includes(keyword));
+  await assert.rejects(target.store.importBackup(JSON.stringify(mutated)));
+  assert.equal(target.store.snapshot.attempts.length, 0);
+  assert.equal(target.store.snapshot.pending_reviews.length, 0);
+}
+
+// dR12：待复习缺少或携带非法 causes/timestamp 时备份必须整体被拒绝。
+test("d R12 非法 causes 或 timestamp 的备份被拒绝", async () => {
+  const vault = await memoryVault();
+  await vault.store.importPaper("卷一", [pendingSub({ tags: ["物理", "错因/粗心"] })]);
+  const text = JSON.stringify(await vault.store.createBackup("2.11.0"));
+
+  const noCauses = JSON.parse(text);
+  delete noCauses.data.pending_reviews[0].causes;
+  await dExpectRejected(await memoryVault(), noCauses, "causes");
+
+  const badCauses = JSON.parse(text);
+  badCauses.data.pending_reviews[0].causes = "x";
+  await dExpectRejected(await memoryVault(), badCauses, "causes");
+
+  const badTimestamp = JSON.parse(text);
+  badTimestamp.data.pending_reviews[0].timestamp = "not-a-date";
+  await dExpectRejected(await memoryVault(), badTimestamp, "timestamp");
+});
+
+// dR09：撤销被后续导入复用的题目时，撤销必须拒绝且不产生任何写入。
+test("d R09 撤销被后续导入复用题目时拒绝且不写入", async () => {
+  const vault = await memoryVault();
+  await vault.store.importPaper("甲", [pendingSub({ student_answer: "" })]);
+  const { paper: paperB } = await vault.store.importPaper("乙", [pendingSub({ student_answer: "约6Ω" })]);
+  const sourceB = await vault.adapter.read(paperB.path);
+  await vault.adapter.remove(paperB.path);
+  await vault.store.removeDeletedPaper(paperB.path, paperB.id, "2.11.0");
+
+  const recordA = (await vault.store.listImportUndos()).find(record => record.paper.title === "甲");
+  const undoCount = (await vault.store.listImportUndos()).length;
+  const snapshotBefore = JSON.stringify(vault.store.snapshot);
+  await assert.rejects(
+    vault.store.undoImport(recordA),
+    error => error.message.includes("乙"),
+  );
+  assert.equal(JSON.stringify(vault.store.snapshot), snapshotBefore);
+  assert.equal((await vault.store.listImportUndos()).length, undoCount);
+
+  await vault.adapter.write(paperB.path, sourceB);
+  await vault.store.restoreDeletedPaper((await vault.store.listDeletedPapers())[0]);
+  assert.equal(openPendingReviews(vault.store.snapshot).length, 1);
+});
