@@ -2,7 +2,7 @@ import type { NotebookState, Question } from "../types";
 import { questionInTopic } from "./knowledge-learning";
 
 // 常见文档扩展名，用于判断链接地址
-const linkExt = "(?:png|jpe?g|gif|svg|webp|bmp|md|pdf|txt|tex|mp[34]|html?|docx?|xlsx?|pptx|csv|canvas|zip|rar|7z|tar|t?gz|wav|flac|ogg|avi|mkv|mov|webm|json|xml|ya?ml|toml|ini|log|db|sqlite|js|jsx|ts|tsx|py|ipynb|sh|css|sql)";
+const linkExt = "(?:png|jpe?g|gif|svg|webp|bmp|md|pdf|txt|tex|mp[34]|html?|docx?|xlsx?|pptx?|csv|canvas|zip|rar|7z|tar|t?gz|wav|flac|ogg|avi|mkv|mov|webm|json|xml|ya?ml|toml|ini|log|db|sqlite|js|jsx|ts|tsx|py|ipynb|sh|css|sql|c|cpp|h|hpp|java|go|rs|rb|php|swift|kt|r|m4a|heic|epub|rtf|odt|ods)";
 
 /** 链接地址带协议（协议名至少 2 个字符）或以常见文件扩展名结尾；允许 <...> 包裹、引号或括号标题、#锚点。 */
 function isLinkAddress(target: string): boolean {
@@ -42,11 +42,7 @@ function sanitizeGuideText(input: string): string {
     .replace(/<a\s[^>]*?href\s*=\s*["']([^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi,
       (whole: string, href: string, label: string) => (isLinkAddress(href) ? label : whole))
     .replace(/\[((?:[^[\]]|\[[^[\]]*\])*)\]\(((?:[^()]|\([^()]*\))*)\)/g,
-      (whole: string, label: string, target: string, offset: number, text: string) => {
-        const previous = offset > 0 ? text[offset - 1] : "";
-        if (/[A-Za-z0-9_\]]/.test(previous) && !/^[A-Za-z][A-Za-z0-9+.-]+:/.test(target)) return whole;
-        return isLinkAddress(target) ? label : whole;
-      })
+      (whole: string, label: string, target: string) => (isLinkAddress(target) ? label : whole))
     // 引用式链接定义行
     .replace(/^\[[^\]\n]+\]:[ \t]*(<[^>\n]*>|[^\s<]+)(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?[ \t\r]*$/gm,
       (whole: string, target: string) => (isLinkAddress(target) ? "" : whole))
